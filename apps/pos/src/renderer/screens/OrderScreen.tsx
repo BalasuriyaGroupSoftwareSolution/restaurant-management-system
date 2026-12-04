@@ -73,7 +73,7 @@ export function OrderScreen({ menuVersion, online, cardProvider }: { menuVersion
   };
 
   return (
-    <section className="flex min-h-0 flex-1 gap-4">
+    <section className="flex min-h-[36rem] flex-1 gap-4">
       {/* Open orders */}
       <aside className="flex w-56 flex-col gap-2 overflow-y-auto">
         {(['DINE_IN', 'TAKEAWAY', 'DELIVERY'] as const).map((c) => (
@@ -135,7 +135,7 @@ export function OrderScreen({ menuVersion, online, cardProvider }: { menuVersion
       </div>
 
       {/* Cart */}
-      <aside className="flex w-96 flex-col gap-2 rounded-xl bg-white p-4 shadow">
+      <aside className="flex w-96 flex-col gap-2 overflow-y-auto rounded-xl bg-white p-4 shadow">
         {!order ? (
           <p className="text-slate-600">Pick an open order or start a new one.</p>
         ) : (
