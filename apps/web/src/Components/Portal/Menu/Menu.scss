@@ -1,0 +1,62 @@
+@use '../../../Styles/variables' as *;
+
+.menu-page {
+  max-width: 1100px;
+
+  .menu-toolbar {
+    display: flex;
+    gap: 24px;
+    flex-wrap: wrap;
+
+    label {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      font-size: 13px;
+      font-weight: 600;
+    }
+  }
+
+  .menu-form {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    align-items: center;
+
+    .section-title {
+      width: 100%;
+      margin: 0 0 4px;
+    }
+  }
+
+  input,
+  select {
+    padding: 8px 10px;
+    border: 1px solid $color-border;
+    border-radius: 6px;
+    font-size: 14px;
+  }
+
+  .menu-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 14px;
+
+    th,
+    td {
+      text-align: left;
+      padding: 8px 6px;
+      border-bottom: 1px solid $color-border;
+    }
+  }
+
+  .btn-small {
+    padding: 4px 10px;
+    font-size: 12px;
+  }
+
+  .menu-error {
+    color: $color-danger;
+    margin: 0 0 16px;
+  }
+}

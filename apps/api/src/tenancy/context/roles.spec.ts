@@ -1,6 +1,6 @@
 import { ForbiddenException } from '@nestjs/common';
 import { StaffRole } from '@dineflow/shared-types';
-import { assertBranchAccess, assertCanGrantRole } from './roles.js';
+import { assertBranchAccess, assertCanGrantRole, assertTenantWideAccess } from './roles.js';
 import type { TenantContext } from './tenant-context.js';
 
 const ctx = (role: StaffRole, branchId: string | null = null): TenantContext => ({
@@ -26,5 +26,10 @@ describe('roles', () => {
     expect(() => assertBranchAccess(ctx(StaffRole.MANAGER, 'b1'), 'b1')).not.toThrow();
     expect(() => assertBranchAccess(ctx(StaffRole.MANAGER, 'b1'), 'b2')).toThrow(ForbiddenException);
     expect(() => assertBranchAccess(ctx(StaffRole.ADMIN, null), 'b2')).not.toThrow();
+  });
+
+  it('keeps the shared menu to staff who work across all branches', () => {
+    expect(() => assertTenantWideAccess(ctx(StaffRole.ADMIN, null))).not.toThrow();
+    expect(() => assertTenantWideAccess(ctx(StaffRole.MANAGER, 'b1'))).toThrow(ForbiddenException);
   });
 });

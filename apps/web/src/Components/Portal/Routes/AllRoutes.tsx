@@ -2,6 +2,7 @@ import { Routes, Route, Navigate } from 'react-router-dom';
 import { ProtectedRoute } from '../../../ProtectedRoute';
 import { Dashboard } from '../Dashboard/Dashboard';
 import { Settings } from '../Settings/Settings';
+import { MenuPage } from '../Menu/MenuPage';
 import { AuthRoutes } from './AuthRoutes';
 import { PORTAL_ROUTES } from './definitions/portal-routes.def';
 
@@ -22,6 +23,14 @@ export function AllRoutes() {
         element={
           <ProtectedRoute>
             <Settings />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path={PORTAL_ROUTES.MENU}
+        element={
+          <ProtectedRoute>
+            <MenuPage />
           </ProtectedRoute>
         }
       />

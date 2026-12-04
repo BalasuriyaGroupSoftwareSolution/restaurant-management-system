@@ -27,7 +27,10 @@ export const Dashboard = () => {
             Account metadata, profile photo management, credential security, and active device sessions are accessible from your account settings.
           </p>
 
-          <Link to={`/${PORTAL_ROUTES.SETTINGS}`} className="btn btn-primary">
+          <Link to={`/${PORTAL_ROUTES.MENU}`} className="btn btn-primary">
+            Manage the menu
+          </Link>{' '}
+          <Link to={`/${PORTAL_ROUTES.SETTINGS}`} className="btn btn-outline">
             Open Account Settings
           </Link>
         </div>

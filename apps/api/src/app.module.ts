@@ -19,6 +19,7 @@ import { CryptoModule } from './crypto/crypto.module.js';
 import { SeedModule } from './seed/seed.module.js';
 import { UserModule } from './user-domain/user/user.module.js';
 import { TenancyModule } from './tenancy/tenancy.module.js';
+import { CatalogModule } from './catalog/catalog.module.js';
 import { RequestContextMiddleware } from './common/request-context.middleware.js';
 import { EnrichContextGuard } from './common/enrich-context.guard.js';
 import { EmailModule } from './email/email.module.js';
@@ -47,6 +48,7 @@ import { HealthModule } from './health/health.module.js';
     AuthModule,
     UserModule,
     TenancyModule,
+    CatalogModule,
     SeedModule,
     StorageModule,
     MediaModule,

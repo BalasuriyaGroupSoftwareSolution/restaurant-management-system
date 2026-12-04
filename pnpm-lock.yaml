@@ -203,6 +203,12 @@ importers:
       '@dineflow/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
+      '@dineflow/tax-core':
+        specifier: workspace:*
+        version: link:../../packages/tax-core
+      '@dineflow/tax-country-lk':
+        specifier: workspace:*
+        version: link:../../packages/tax-country-lk
       '@dineflow/validation':
         specifier: workspace:*
         version: link:../../packages/validation
@@ -411,6 +417,9 @@ importers:
       '@dineflow/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
+      '@dineflow/tax-core':
+        specifier: workspace:*
+        version: link:../../packages/tax-core
       react:
         specifier: ^19.2.8
         version: 19.3.1
@@ -469,6 +478,28 @@ importers:
       typescript:
         specifier: ~6.0.2
         version: 6.0.3
+
+  packages/tax-core:
+    devDependencies:
+      typescript:
+        specifier: ~6.0.2
+        version: 6.0.3
+      vitest:
+        specifier: ^4.1.2
+        version: 4.1.12(@types/node@24.19.4)(@vitest/coverage-v8@4.1.12)(vite@8.4.1(@types/node@24.19.4)(sass-embedded@1.108.2)(sass@1.108.2))
+
+  packages/tax-country-lk:
+    dependencies:
+      '@dineflow/tax-core':
+        specifier: workspace:*
+        version: link:../tax-core
+    devDependencies:
+      typescript:
+        specifier: ~6.0.2
+        version: 6.0.3
+      vitest:
+        specifier: ^4.1.2
+        version: 4.1.12(@types/node@24.19.4)(@vitest/coverage-v8@4.1.12)(vite@8.4.1(@types/node@24.19.4)(sass-embedded@1.108.2)(sass@1.108.2))
 
   packages/validation:
     devDependencies:

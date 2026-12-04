@@ -31,3 +31,10 @@ export function assertBranchAccess(ctx: TenantContext, branchId: string): void {
     throw new ForbiddenException('You do not have access to this branch');
   }
 }
+
+/** Tenant-wide data (such as the shared menu) can only be changed by staff who work across all branches. */
+export function assertTenantWideAccess(ctx: TenantContext): void {
+  if (ctx.branchId !== null) {
+    throw new ForbiddenException('Only staff who work across all branches can change this');
+  }
+}

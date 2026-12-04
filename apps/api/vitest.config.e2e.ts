@@ -7,5 +7,7 @@ export default defineConfig({
     globals: true,
     root: './',
     include: ['**/*.e2e-spec.ts'],
+    // Each e2e file drops and rebuilds the same test database, so run them one at a time.
+    fileParallelism: false,
   },
 });
