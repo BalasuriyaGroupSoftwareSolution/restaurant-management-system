@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { formatMinor, parseToMinor, rateOn, TaxCategory, TaxPackRegistry, validatePack, type CountryTaxPack } from './index.js';
 
 const pack: CountryTaxPack = {
+  receiptNotice: { lines: ['Not a tax invoice'], source: 'test' },
   countryCode: 'XX',
   currencyCode: 'XXX',
   currencyDecimals: 2,

@@ -12,7 +12,13 @@ import { BackupService } from './backup.js';
 import { MenuSync } from '../cloud/menu-sync.js';
 import { OutboxPusher } from '../cloud/outbox-push.js';
 import { POS_TAX_PACKS } from './tax-packs.js';
-import { OrderService, type OrderContext } from './order-service.js';
+import { OrderError, OrderService, type OrderContext } from './order-service.js';
+import { ShiftService } from './shift-service.js';
+import { NoCardProvider, type CardProvider } from './card-provider.js';
+import { NetworkPrinter, NoPrinter, validPrinterConfig, type Printer, type PrinterConfig } from '../printing/printers.js';
+import { receiptDoc, shiftDoc, type PrintDoc } from '../printing/receipt.js';
+import { toHtml } from '../printing/receipt-html.js';
+import type { PayInput, PosOrder } from '../../shared/orders.js';
 import type { BranchMenu } from '@dineflow/shared-types';
 
 const HOUR_MS = 3_600_000;
@@ -24,6 +30,17 @@ export interface PosServiceOptions {
   cloud?: CloudClient;
   now?: () => number;
   appVersion?: string;
+  /** A card provider connected to DineFlow. Default: none. */
+  cards?: CardProvider;
+  /** Prints an HTML page on a Windows printer (set by the Electron main process). */
+  systemPrint?: (html: string, deviceName: string) => Promise<void>;
+}
+
+/** What a payment returns to the screen: the order, and whether the receipt printed. */
+export interface PayOutcome {
+  order: PosOrder;
+  printed: boolean;
+  printMessage: string | null;
 }
 
 /**
@@ -38,6 +55,7 @@ export class PosService {
   private menus: MenuSync;
   private outbox: OutboxPusher;
   private orderService: OrderService;
+  private shiftService: ShiftService;
   private readonly backups: BackupService;
   private readonly cloud: CloudClient;
   private readonly now: () => number;
@@ -53,6 +71,7 @@ export class PosService {
     this.menus = new MenuSync(this.db, this.cloud);
     this.outbox = new OutboxPusher(this.db, this.cloud, this.now);
     this.orderService = this.makeOrders();
+    this.shiftService = this.makeShifts();
   }
 
   get database(): PosDatabase {
@@ -65,6 +84,14 @@ export class PosService {
 
   get orders(): OrderService {
     return this.orderService;
+  }
+
+  get shifts(): ShiftService {
+    return this.shiftService;
+  }
+
+  private makeShifts(): ShiftService {
+    return new ShiftService(this.db, this.auth, () => this.menus.settings()?.timeZone ?? 'UTC', this.now);
   }
 
   private makeOrders(): OrderService {
@@ -86,7 +113,119 @@ export class PosService {
       menu,
       canSell: state.canSell,
       blocks: state.blocks,
+      shiftId: this.shiftService?.current()?.id ?? null,
+      online: this.online,
+      currencyCode: settings.currencyCode,
+      cards: this.options.cards ?? new NoCardProvider(),
     };
+  }
+
+  // ---------- payments, receipts, printer (Stage 8) ----------
+
+  /** Takes a payment; when the order is fully paid, prints the receipt (and opens the drawer for cash). */
+  async pay(orderId: string, input: PayInput): Promise<PayOutcome> {
+    const order = await this.orderService.pay(orderId, input);
+    if (order.status !== 'PAID') return { order, printed: false, printMessage: null };
+    const printed = await this.printReceipt(order.id);
+    return { order, printed: printed.ok, printMessage: printed.ok ? null : (printed.message ?? null) };
+  }
+
+  /** Prints (or reprints) a paid order's receipt. A failed print never undoes the sale. */
+  async printReceipt(orderId: string): Promise<ActionResult> {
+    try {
+      const order = this.orderService.get(orderId);
+      if (order.status !== 'PAID' && order.status !== 'REFUNDED') return { ok: false, message: 'Only paid orders have a receipt' };
+      const settings = this.menus.settings();
+      const pack = settings ? POS_TAX_PACKS.get(settings.countryCode) : undefined;
+      if (!settings?.receiptHeader || !pack) return { ok: false, message: 'Connect to DineFlow Cloud once to download the receipt header' };
+      const count = this.orderService.countPrint(order.id);
+      const cashier = this.db.prepare('SELECT display_name AS n FROM staff WHERE id = ?').get(order.payments[0]?.takenBy ?? order.openedBy) as { n: string } | undefined;
+      const doc = receiptDoc(order, {
+        header: settings.receiptHeader,
+        currencyCode: settings.currencyCode,
+        taxName: pack.taxName,
+        notice: pack.receiptNotice.lines,
+        cashierName: cashier?.n ?? '',
+        timeZone: settings.timeZone,
+        copy: count > 1,
+      });
+      await this.printer().print(doc);
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, message: describe(error) };
+    }
+  }
+
+  /** Prints the X report (open shift) or the Z report (closed shift). */
+  async printShift(shiftId: string): Promise<ActionResult> {
+    try {
+      const settings = this.menus.settings();
+      const terminal = this.terminals.get();
+      if (!settings?.receiptHeader || !terminal) return { ok: false, message: 'Connect to DineFlow Cloud once first' };
+      const doc: PrintDoc = shiftDoc(this.shiftService.get(shiftId), {
+        header: settings.receiptHeader,
+        currencyCode: settings.currencyCode,
+        timeZone: settings.timeZone,
+        tillCode: terminal.terminalCode,
+      });
+      await this.printer().print(doc);
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, message: describe(error) };
+    }
+  }
+
+  async openDrawer(): Promise<ActionResult> {
+    try {
+      await this.printer().openDrawer();
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, message: describe(error) };
+    }
+  }
+
+  printerConfig(): PrinterConfig {
+    const raw = getMeta(this.db, 'printer');
+    return raw ? (JSON.parse(raw) as PrinterConfig) : { type: 'NONE' };
+  }
+
+  setPrinter(input: unknown): ActionResult {
+    if (!this.auth.can('settings.manage')) return { ok: false, message: 'Only a manager with settings permission can change the printer' };
+    try {
+      const config = validPrinterConfig(input);
+      setMeta(this.db, 'printer', JSON.stringify(config));
+      audit(this.db, 'printer.changed', this.auth.current()?.staffId ?? null, config);
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, message: describe(error) };
+    }
+  }
+
+  async testPrint(): Promise<ActionResult> {
+    try {
+      await this.printer().print({
+        parts: [{ kind: 'title', text: 'DineFlow' }, { kind: 'center', text: 'Printer test' }, { kind: 'rule' }, { kind: 'text', text: new Date(this.now()).toISOString() }, { kind: 'feed' }],
+        openDrawer: false,
+      });
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, message: describe(error) };
+    }
+  }
+
+  private printer(): Printer {
+    const config = this.printerConfig();
+    if (config.type === 'NETWORK') return new NetworkPrinter(config);
+    if (config.type === 'SYSTEM') {
+      const print = this.options.systemPrint;
+      if (!print) return new NoPrinter();
+      return {
+        print: (doc) => print(toHtml(doc, config.widthMm), config.deviceName),
+        // A Windows driver opens the drawer itself if set to ("open drawer after printing" in the printer's settings).
+        openDrawer: () => Promise.resolve(),
+      };
+    }
+    return new NoPrinter();
   }
 
   close(): void {
@@ -123,6 +262,8 @@ export class PosService {
       canSell: blocks.length === 0,
       session: this.auth.current(),
       outbox: this.outbox.counts(),
+      cardProvider: this.options.cards?.configured() ?? false,
+      currencyCode: settings?.currencyCode ?? null,
       appVersion: this.options.appVersion ?? '0.0.0',
     };
   }
@@ -259,6 +400,7 @@ export class PosService {
       this.menus = new MenuSync(this.db, this.cloud);
       this.outbox = new OutboxPusher(this.db, this.cloud, this.now);
       this.orderService = this.makeOrders();
+      this.shiftService = this.makeShifts();
       setMeta(this.db, 'needs_resync', new Date(this.now()).toISOString());
       audit(this.db, 'backup.restored', null, { file: name });
       return { ok: true };
@@ -269,6 +411,7 @@ export class PosService {
 }
 
 function describe(error: unknown): string {
+  if (error instanceof OrderError) return error.message;
   if (error instanceof DeviceRevokedError) return 'This till was disabled in the dashboard. Ask a manager.';
   if (error instanceof CloudUnreachableError) return 'Cannot reach DineFlow Cloud. Check the internet connection.';
   if (error instanceof CloudRequestError) return error.message;

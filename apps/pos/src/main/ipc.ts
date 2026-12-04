@@ -3,7 +3,9 @@ import { IpcChannel } from '../shared/ipc-contract.js';
 import { isTrustedSender } from './security.js';
 import type { PosService } from './pos/pos-service.js';
 import { OrderError } from './pos/order-service.js';
-import type { AddLineInput, Approval, NewOrderInput, OrderDiscountInput, OrderResult, PosOrder } from '../shared/orders.js';
+import type { AddLineInput, Approval, NewOrderInput, OrderDiscountInput, OrderResult, PayInput, PosOrder } from '../shared/orders.js';
+import type { PayResult, ShiftResult } from '../shared/ipc-contract.js';
+import type { PosShift } from '@dineflow/shared-types';
 
 function id(value: unknown): string {
   return text(value, 64);
@@ -62,6 +64,34 @@ async function orderAction(work: () => PosOrder | Promise<PosOrder>): Promise<Or
   }
 }
 
+function payInput(value: unknown): PayInput {
+  const v = obj<Record<string, unknown>>(value);
+  if (v.method === 'CASH') return { method: 'CASH', tenderedMinor: int(v.tenderedMinor) };
+  if (v.method === 'CARD_TERMINAL') {
+    return { method: 'CARD_TERMINAL', amountMinor: int(v.amountMinor), reference: text(v.reference, 20), cardLast4: optText(v.cardLast4, 4) ?? null };
+  }
+  if (v.method === 'CARD_INTEGRATED') return { method: 'CARD_INTEGRATED', amountMinor: int(v.amountMinor) };
+  throw new Error('Invalid input');
+}
+
+async function payAction(work: () => Promise<{ order: PosOrder; printed: boolean; printMessage: string | null }>): Promise<PayResult> {
+  try {
+    return { ok: true, ...(await work()) };
+  } catch (error) {
+    if (error instanceof OrderError) return { ok: false, message: error.message, needsApproval: error.needsApproval };
+    throw error;
+  }
+}
+
+async function shiftAction(work: () => PosShift | Promise<PosShift>): Promise<ShiftResult> {
+  try {
+    return { ok: true, shift: await work() };
+  } catch (error) {
+    if (error instanceof OrderError) return { ok: false, message: error.message, needsApproval: error.needsApproval };
+    throw error;
+  }
+}
+
 function text(value: unknown, max: number): string {
   if (typeof value !== 'string' || value.length === 0 || value.length > max) throw new Error('Invalid input');
   return value;
@@ -72,7 +102,12 @@ function text(value: unknown, max: number): string {
  * calling and what it was given; nothing is passed to the database or the
  * file system without that check.
  */
-export function registerIpc(ipcMain: IpcMain, pos: () => PosService, appUrl: () => string): void {
+export function registerIpc(
+  ipcMain: IpcMain,
+  pos: () => PosService,
+  appUrl: () => string,
+  listSystemPrinters: () => Promise<string[]> = () => Promise.resolve([]),
+): void {
   const handle = (channel: IpcChannel, handler: (...args: unknown[]) => unknown) => {
     ipcMain.handle(channel, (event: IpcMainInvokeEvent, ...args: unknown[]) => {
       const frame = event.senderFrame;
@@ -142,6 +177,27 @@ export function registerIpc(ipcMain: IpcMain, pos: () => PosService, appUrl: () 
   );
   handle(IpcChannel.ORDER_SEND, (orderId) => orderAction(() => pos().orders.sendToKitchen(id(orderId))));
   handle(IpcChannel.ORDER_VOID, (orderId, reason, appr) => orderAction(() => pos().orders.voidOrder(id(orderId), text(reason, 400), approval(appr))));
+  handle(IpcChannel.PAY, (orderId, input) => payAction(() => pos().pay(id(orderId), payInput(input))));
+  handle(IpcChannel.PAY_CHECK_CARD, (orderId) => orderAction(() => pos().orders.checkPendingCard(id(orderId))));
+  handle(IpcChannel.REFUND, (orderId, reason, appr) => orderAction(() => pos().orders.refund(id(orderId), text(reason, 400), approval(appr))));
+  handle(IpcChannel.LIST_RECENT, () => pos().orders.listRecent());
+  handle(IpcChannel.PRINT_RECEIPT, (orderId) => pos().printReceipt(id(orderId)));
+  handle(IpcChannel.SHIFT_CURRENT, () => pos().shifts.current());
+  handle(IpcChannel.SHIFT_OPEN, (amount) => shiftAction(() => pos().shifts.open(int(amount))));
+  handle(IpcChannel.SHIFT_CLOSE, (amount, note) => shiftAction(() => pos().shifts.close(int(amount), optText(note, 400) ?? null)));
+  handle(IpcChannel.SHIFT_CASH, (type, amount, reason, appr) =>
+    shiftAction(async () => {
+      if (type !== 'PAY_IN' && type !== 'PAY_OUT' && type !== 'NO_SALE') throw new Error('Invalid input');
+      const shift = await pos().shifts.cashMovement(type, int(amount), text(reason, 400), approval(appr));
+      await pos().openDrawer();
+      return shift;
+    }),
+  );
+  handle(IpcChannel.SHIFT_PRINT, (shiftId) => pos().printShift(id(shiftId)));
+  handle(IpcChannel.PRINTER_GET, () => pos().printerConfig());
+  handle(IpcChannel.PRINTER_SET, (config) => pos().setPrinter(obj(config)));
+  handle(IpcChannel.PRINTER_TEST, () => pos().testPrint());
+  handle(IpcChannel.PRINTER_LIST_SYSTEM, () => listSystemPrinters());
   handle(IpcChannel.LIST_BACKUPS, () => pos().listBackups());
   handle(IpcChannel.RESTORE_BACKUP, (file) => {
     if (!pos().pin.can('settings.manage')) {

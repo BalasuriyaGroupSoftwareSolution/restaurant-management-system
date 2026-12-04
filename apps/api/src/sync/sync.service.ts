@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, In, Repository } from 'typeorm';
 import { MenuEntity, type MenuChange, type SyncPullResponse } from '@dineflow/shared-types';
 import { TenantEntity } from '../tenancy/entities/tenant.entity.js';
+import { BranchEntity } from '../tenancy/entities/branch.entity.js';
 import type { TerminalEntity } from '../tenancy/entities/terminal.entity.js';
 import {
   BranchProductEntity,
@@ -43,6 +44,7 @@ export class SyncService {
   constructor(
     private readonly dataSource: DataSource,
     @InjectRepository(TenantEntity) private readonly tenants: Repository<TenantEntity>,
+    @InjectRepository(BranchEntity) private readonly branches: Repository<BranchEntity>,
   ) {}
 
   async pull(terminal: TerminalEntity, rawCursor: string | undefined, limit: number): Promise<SyncPullResponse> {
@@ -72,6 +74,7 @@ export class SyncService {
       : { v: 1, lo: hi, hi: null, t: '0', e: '', i: '' };
 
     const tenant = await this.tenants.findOneByOrFail({ id: terminal.tenantId });
+    const branch = await this.branches.findOneByOrFail({ id: terminal.branchId, tenantId: terminal.tenantId });
     return {
       changes,
       cursor: encodeCursor(next),
@@ -81,6 +84,7 @@ export class SyncService {
         countryCode: tenant.countryCode,
         timeZone: tenant.timeZone,
         taxPackVersion: TAX_PACKS.get(tenant.countryCode)?.version ?? 'none',
+        receiptHeader: { businessName: tenant.name, branchName: branch.name, address: branch.address, phone: branch.phone },
       },
       serverTime: new Date().toISOString(),
     };

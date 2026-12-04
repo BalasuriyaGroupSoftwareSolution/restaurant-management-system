@@ -1,5 +1,7 @@
 import type { BranchMenu } from '@dineflow/shared-types';
-import type { AddLineInput, Approval, NewOrderInput, OrderDiscountInput, OrderResult, OrderSummary, PosOrder } from './orders.js';
+import type { PosShift } from '@dineflow/shared-types';
+import type { AddLineInput, Approval, NewOrderInput, OrderDiscountInput, OrderResult, OrderSummary, PayInput, PosOrder } from './orders.js';
+import type { PrinterConfig } from './printer.js';
 
 /**
  * The only things the screens (renderer) can ask the main process to do.
@@ -30,6 +32,20 @@ export const IpcChannel = {
   ORDER_DISCOUNT: 'pos:order-discount',
   ORDER_SEND: 'pos:order-send',
   ORDER_VOID: 'pos:order-void',
+  PAY: 'pos:pay',
+  PAY_CHECK_CARD: 'pos:pay-check-card',
+  REFUND: 'pos:refund',
+  LIST_RECENT: 'pos:list-recent',
+  PRINT_RECEIPT: 'pos:print-receipt',
+  SHIFT_CURRENT: 'pos:shift-current',
+  SHIFT_OPEN: 'pos:shift-open',
+  SHIFT_CLOSE: 'pos:shift-close',
+  SHIFT_CASH: 'pos:shift-cash',
+  SHIFT_PRINT: 'pos:shift-print',
+  PRINTER_GET: 'pos:printer-get',
+  PRINTER_SET: 'pos:printer-set',
+  PRINTER_TEST: 'pos:printer-test',
+  PRINTER_LIST_SYSTEM: 'pos:printer-list-system',
 } as const;
 export type IpcChannel = (typeof IpcChannel)[keyof typeof IpcChannel];
 
@@ -56,8 +72,16 @@ export interface PosState {
   session: StaffSession | null;
   /** Orders saved on this till and not yet in the cloud (Stage 7). */
   outbox: { pending: number; rejected: number; oldestPendingAt: string | null };
+  /** Whether a card provider is connected to this till (Stage 8). */
+  cardProvider: boolean;
+  /** From the cloud's settings; null until the first menu download. */
+  currencyCode: string | null;
   appVersion: string;
 }
+
+export type PayResult = { ok: true; order: PosOrder; printed: boolean; printMessage: string | null } | { ok: false; message: string; needsApproval?: boolean };
+export type ShiftResult = { ok: true; shift: PosShift } | { ok: false; message: string; needsApproval?: boolean };
+export type { PrinterConfig };
 
 export interface StaffSession {
   staffId: string;
@@ -115,5 +139,25 @@ export interface DineflowBridge {
     setOrderDiscount(orderId: string, discount: OrderDiscountInput, approval?: Approval): Promise<OrderResult>;
     sendToKitchen(orderId: string): Promise<OrderResult>;
     voidOrder(orderId: string, reason: string, approval?: Approval): Promise<OrderResult>;
+  };
+  payments: {
+    pay(orderId: string, input: PayInput): Promise<PayResult>;
+    checkCard(orderId: string): Promise<OrderResult>;
+    refund(orderId: string, reason: string, approval?: Approval): Promise<OrderResult>;
+    listRecent(): Promise<OrderSummary[]>;
+    printReceipt(orderId: string): Promise<ActionResult>;
+  };
+  shifts: {
+    current(): Promise<PosShift | null>;
+    open(openingFloatMinor: number): Promise<ShiftResult>;
+    close(countedCashMinor: number, note: string | null): Promise<ShiftResult>;
+    cash(type: 'PAY_IN' | 'PAY_OUT' | 'NO_SALE', amountMinor: number, reason: string, approval?: Approval): Promise<ShiftResult>;
+    print(shiftId: string): Promise<ActionResult>;
+  };
+  printer: {
+    get(): Promise<PrinterConfig>;
+    set(config: PrinterConfig): Promise<ActionResult>;
+    test(): Promise<ActionResult>;
+    listSystem(): Promise<string[]>;
   };
 }

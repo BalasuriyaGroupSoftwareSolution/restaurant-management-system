@@ -146,4 +146,62 @@ export const POS_MIGRATIONS: readonly PosMigration[] = [
       CREATE INDEX idx_outbox_status ON outbox(status, seq);
     `,
   },
+  {
+    id: 4,
+    name: 'payments-and-shifts',
+    sql: `
+      -- A shift is one cash drawer session: opened with a float, closed with a count.
+      CREATE TABLE shifts (
+        id                   TEXT PRIMARY KEY,         -- UUIDv7
+        status               TEXT NOT NULL,            -- OPEN, CLOSED
+        business_date        TEXT NOT NULL,
+        opened_by            TEXT NOT NULL,
+        opened_at            TEXT NOT NULL,
+        opening_float_minor  INTEGER NOT NULL,
+        closed_by            TEXT,
+        closed_at            TEXT,
+        counted_cash_minor   INTEGER,
+        expected_cash_minor  INTEGER,
+        variance_minor       INTEGER,
+        close_note           TEXT,
+        totals               TEXT,                     -- JSON ShiftTotals, fixed when the shift closes
+        version              INTEGER NOT NULL DEFAULT 0
+      );
+      -- Only one open shift per till.
+      CREATE UNIQUE INDEX one_open_shift ON shifts(status) WHERE status = 'OPEN';
+
+      CREATE TABLE cash_movements (
+        id            TEXT PRIMARY KEY,
+        shift_id      TEXT NOT NULL REFERENCES shifts(id),
+        type          TEXT NOT NULL,                   -- PAY_IN, PAY_OUT, NO_SALE
+        amount_minor  INTEGER NOT NULL,
+        reason        TEXT NOT NULL,
+        by_staff      TEXT NOT NULL,
+        at            TEXT NOT NULL
+      );
+
+      -- Payments and refunds. Never updated after APPROVED or DECLINED; a refund is a new row with a negative amount.
+      CREATE TABLE payments (
+        id              TEXT PRIMARY KEY,
+        order_id        TEXT NOT NULL REFERENCES orders(id),
+        shift_id        TEXT NOT NULL REFERENCES shifts(id),
+        method          TEXT NOT NULL,                 -- CASH, CARD_TERMINAL, CARD_INTEGRATED
+        status          TEXT NOT NULL,                 -- PENDING, APPROVED, DECLINED
+        amount_minor    INTEGER NOT NULL,
+        tendered_minor  INTEGER,
+        change_minor    INTEGER NOT NULL DEFAULT 0,
+        reference       TEXT,
+        card_last4      TEXT,
+        taken_by        TEXT NOT NULL,
+        taken_at        TEXT NOT NULL,
+        refund_of       TEXT REFERENCES payments(id)
+      );
+      CREATE INDEX idx_payments_order ON payments(order_id);
+      CREATE INDEX idx_payments_shift ON payments(shift_id);
+
+      ALTER TABLE orders ADD COLUMN paid_at TEXT;
+      ALTER TABLE orders ADD COLUMN shift_id TEXT;
+      ALTER TABLE orders ADD COLUMN print_count INTEGER NOT NULL DEFAULT 0;
+    `,
+  },
 ];

@@ -6,7 +6,8 @@ import { TenantEntity } from '../tenancy/entities/tenant.entity.js';
 import { BranchEntity } from '../tenancy/entities/branch.entity.js';
 import { SyncService } from './sync.service.js';
 import { SyncPushService } from './sync-push.service.js';
-import { BranchOrdersController, SyncController } from './sync.controller.js';
+import { BranchOrdersController, BranchShiftsController, SyncController } from './sync.controller.js';
+import { TillShiftEntity } from './entities/till-shift.entity.js';
 import { SalesOrderEntity } from './entities/sales-order.entity.js';
 import { SyncEventEntity } from './entities/sync-event.entity.js';
 
@@ -15,9 +16,9 @@ import { SyncEventEntity } from './entities/sync-event.entity.js';
   imports: [
     TenancyModule,
     CatalogModule,
-    TypeOrmModule.forFeature([TenantEntity, BranchEntity, SalesOrderEntity, SyncEventEntity]),
+    TypeOrmModule.forFeature([TenantEntity, BranchEntity, SalesOrderEntity, SyncEventEntity, TillShiftEntity]),
   ],
-  controllers: [SyncController, BranchOrdersController],
+  controllers: [SyncController, BranchOrdersController, BranchShiftsController],
   providers: [SyncService, SyncPushService],
   exports: [SyncService, SyncPushService],
 })

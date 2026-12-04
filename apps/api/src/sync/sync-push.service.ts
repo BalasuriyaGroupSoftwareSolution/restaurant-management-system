@@ -5,6 +5,7 @@ import {
   orderTaxInput,
   SyncPushStatus,
   type PosOrder,
+  type PosShift,
   type SyncPushResponse,
   type SyncPushResult,
 } from '@dineflow/shared-types';
@@ -19,7 +20,8 @@ import { generateShortId } from '../utils/id-generator.util.js';
 import { TAX_PACKS } from '../catalog/tax/tax-pack.service.js';
 import { SalesOrderEntity, TaxCheck } from './entities/sales-order.entity.js';
 import { SyncEventEntity } from './entities/sync-event.entity.js';
-import { orderSnapshotProblem } from './order-snapshot.js';
+import { orderSnapshotProblem, shiftSnapshotProblem } from './order-snapshot.js';
+import { TillShiftEntity } from './entities/till-shift.entity.js';
 import type { SyncPushEventDto } from './sync-push.dto.js';
 
 /**
@@ -110,7 +112,7 @@ export class SyncPushService {
     if (inserted.length === 0) return { idempotencyKey: key, status: SyncPushStatus.Duplicate };
     const eventId = inserted[0]!.id;
 
-    const outcome = await this.applyOrder(m, terminal, pack, event);
+    const outcome = event.type.startsWith('shift.') ? await this.applyShift(m, terminal, event) : await this.applyOrder(m, terminal, pack, event);
     await m.update(SyncEventEntity, { id: eventId }, { status: outcome.status, error: outcome.error ?? null });
     return { idempotencyKey: key, ...outcome };
   }
@@ -155,12 +157,67 @@ export class SyncPushService {
       businessDate: order.businessDate,
       openedAt: new Date(order.openedAt),
       version: order.version,
+      paidAt: order.paidAt ? new Date(order.paidAt) : null,
       snapshot: order,
       taxCheck: check.taxCheck,
       taxCheckDetail: check.detail,
     });
     await m.save(row);
     return { status: SyncPushStatus.Applied };
+  }
+
+  private async applyShift(m: EntityManager, terminal: TerminalEntity, event: SyncPushEventDto): Promise<Omit<SyncPushResult, 'idempotencyKey'>> {
+    const problem = shiftSnapshotProblem(event.payload, event.aggregateId);
+    if (problem) return { status: SyncPushStatus.Rejected, error: `Shift is incomplete or invalid: ${problem}` };
+    const shift = event.payload as unknown as PosShift;
+    const existing = await m.findOne(TillShiftEntity, {
+      where: { tenantId: terminal.tenantId, posShiftId: shift.id },
+      lock: { mode: 'pessimistic_write' },
+    });
+    if (existing && existing.terminalId !== terminal.id) return { status: SyncPushStatus.Rejected, error: 'This shift belongs to another till' };
+    if (existing && existing.version >= shift.version) return { status: SyncPushStatus.Stale };
+    await m.save(
+      m.create(TillShiftEntity, {
+        ...(existing ? { id: existing.id } : {}),
+        tenantId: terminal.tenantId,
+        branchId: terminal.branchId,
+        terminalId: terminal.id,
+        posShiftId: shift.id,
+        status: shift.status,
+        businessDate: shift.businessDate,
+        openedAt: new Date(shift.openedAt),
+        closedAt: shift.closedAt ? new Date(shift.closedAt) : null,
+        openingFloatMinor: shift.openingFloatMinor,
+        expectedCashMinor: shift.expectedCashMinor,
+        countedCashMinor: shift.countedCashMinor,
+        varianceMinor: shift.varianceMinor,
+        version: shift.version,
+        snapshot: shift,
+      }),
+    );
+    return { status: SyncPushStatus.Applied };
+  }
+
+  /** Till shifts for one branch and trading day (dashboard). */
+  async shiftsForBranch(ctx: TenantContext, branchId: string, businessDate: string) {
+    assertBranchAccess(ctx, branchId);
+    if (!(await this.branches.existsBy({ id: branchId, tenantId: ctx.tenantId }))) throw new NotFoundException('Branch not found');
+    const rows = await this.dataSource.getRepository(TillShiftEntity).find({
+      where: { tenantId: ctx.tenantId, branchId, businessDate },
+      order: { openedAt: 'ASC' },
+    });
+    return rows.map((s) => ({
+      id: s.id,
+      terminalId: s.terminalId,
+      status: s.status,
+      openedAt: s.openedAt,
+      closedAt: s.closedAt,
+      openingFloatMinor: s.openingFloatMinor,
+      expectedCashMinor: s.expectedCashMinor,
+      countedCashMinor: s.countedCashMinor,
+      varianceMinor: s.varianceMinor,
+      totals: s.snapshot.totals,
+    }));
   }
 
   /** Recalculates with the cloud's copy of the same tax pack. */

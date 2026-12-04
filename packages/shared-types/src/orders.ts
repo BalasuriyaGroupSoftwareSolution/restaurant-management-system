@@ -12,6 +12,8 @@ export const OrderStatus = {
   SentToKitchen: 'SENT_TO_KITCHEN',
   Paid: 'PAID',
   Voided: 'VOIDED',
+  /** Paid, then fully refunded (Stage 8). */
+  Refunded: 'REFUNDED',
 } as const;
 export type OrderStatus = (typeof OrderStatus)[keyof typeof OrderStatus];
 
@@ -82,6 +84,78 @@ export interface PosOrder {
   version: number;
   voidReason: string | null;
   lines: PosOrderLine[];
+  /** Payments and refunds, oldest first (Stage 8). A refund has a negative amount. */
+  payments: PosPayment[];
+  paidAt: string | null;
+  /** The till shift the order was paid in. */
+  shiftId: string | null;
+}
+
+/**
+ * How a payment was taken.
+ * - CASH
+ * - CARD_TERMINAL: on the bank's own card machine. The cashier types the
+ *   approval code from the machine's slip. DineFlow only records it.
+ * - CARD_INTEGRATED: through a card provider connected to DineFlow. Needs the
+ *   internet; APPROVED only when the provider says so.
+ */
+export const PaymentMethod = {
+  Cash: 'CASH',
+  CardTerminal: 'CARD_TERMINAL',
+  CardIntegrated: 'CARD_INTEGRATED',
+} as const;
+export type PaymentMethod = (typeof PaymentMethod)[keyof typeof PaymentMethod];
+
+export interface PosPayment {
+  id: string;
+  method: PaymentMethod;
+  status: PaymentStatus;
+  /** What this payment covers. Negative for a refund. */
+  amountMinor: number;
+  /** Cash handed over by the customer (cash only). */
+  tenderedMinor: number | null;
+  changeMinor: number;
+  /** Approval code from the card machine, or the provider's reference. */
+  reference: string | null;
+  cardLast4: string | null;
+  takenBy: string;
+  takenAt: string;
+  shiftId: string;
+  /** For a refund: the payment it reverses. */
+  refundOf: string | null;
+}
+
+/** A till shift (cash drawer session), as the till sends it to the cloud. */
+export interface PosShift {
+  id: string;
+  status: 'OPEN' | 'CLOSED';
+  businessDate: string;
+  openedBy: string;
+  openedAt: string;
+  openingFloatMinor: number;
+  closedBy: string | null;
+  closedAt: string | null;
+  countedCashMinor: number | null;
+  expectedCashMinor: number | null;
+  varianceMinor: number | null;
+  closeNote: string | null;
+  version: number;
+  movements: { id: string; type: 'PAY_IN' | 'PAY_OUT' | 'NO_SALE'; amountMinor: number; reason: string; by: string; at: string }[];
+  totals: ShiftTotals;
+}
+
+export interface ShiftTotals {
+  orders: number;
+  salesMinor: number;
+  taxMinor: number;
+  discountMinor: number;
+  voidedOrders: number;
+  refundsMinor: number;
+  byMethod: Record<PaymentMethod, number>;
+  payInsMinor: number;
+  payOutsMinor: number;
+  /** Float + cash sales - cash refunds + pay-ins - pay-outs. */
+  expectedCashMinor: number;
 }
 
 /**

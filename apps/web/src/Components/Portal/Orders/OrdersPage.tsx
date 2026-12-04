@@ -24,6 +24,18 @@ interface CloudOrder {
   updatedAt: string;
 }
 
+interface CloudShift {
+  id: string;
+  status: string;
+  openedAt: string;
+  closedAt: string | null;
+  openingFloatMinor: number;
+  expectedCashMinor: number | null;
+  countedCashMinor: number | null;
+  varianceMinor: number | null;
+  totals: { orders: number; salesMinor: number; byMethod: Record<string, number> };
+}
+
 const today = () => new Date().toLocaleDateString('en-CA'); // YYYY-MM-DD in the browser's time zone
 
 /**
@@ -38,6 +50,7 @@ export const OrdersPage = () => {
   const [branchId, setBranchId] = useState('');
   const [date, setDate] = useState(today);
   const [orders, setOrders] = useState<CloudOrder[]>([]);
+  const [shifts, setShifts] = useState<CloudShift[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
 
@@ -74,10 +87,14 @@ export const OrdersPage = () => {
   useEffect(() => {
     if (!tenantId || !branchId) return;
     let live = true;
-    dfApi<CloudOrder[]>('get', `/branches/${branchId}/orders?date=${date}`, tenantId)
-      .then((rows) => {
+    Promise.all([
+      dfApi<CloudOrder[]>('get', `/branches/${branchId}/orders?date=${date}`, tenantId),
+      dfApi<CloudShift[]>('get', `/branches/${branchId}/shifts?date=${date}`, tenantId),
+    ])
+      .then(([rows, shiftRows]) => {
         if (!live) return;
         setOrders(rows);
+        setShifts(shiftRows);
         setError(null);
       })
       .catch((e: unknown) => live && setError(String(e instanceof Error ? e.message : e)));
@@ -94,7 +111,7 @@ export const OrdersPage = () => {
 
   const currency = memberships.find((m) => m.tenant.id === tenantId)?.tenant.currencyCode ?? '';
   const money = (minor: number) => `${currency} ${formatMinor(minor, 2)}`;
-  const live = orders.filter((o) => o.status !== 'VOIDED');
+  const live = orders.filter((o) => o.status === 'PAID');
   const flagged = orders.filter((o) => o.taxCheck === 'MISMATCH');
 
   return (
@@ -136,7 +153,7 @@ export const OrdersPage = () => {
 
         <div className="card">
           <p>
-            <strong>{live.length}</strong> orders, total <strong>{money(live.reduce((n, o) => n + o.totalMinor, 0))}</strong> (includes tax{' '}
+            <strong>{live.length}</strong> paid orders, total <strong>{money(live.reduce((n, o) => n + o.totalMinor, 0))}</strong> (includes tax{' '}
             {money(live.reduce((n, o) => n + o.taxMinor, 0))}). These are till receipts, not VAT tax invoices.
           </p>
           {flagged.length > 0 && (
@@ -173,6 +190,43 @@ export const OrdersPage = () => {
             </tbody>
           </table>
           {orders.length === 0 && <p>No orders uploaded for this day yet.</p>}
+        </div>
+
+        <div className="card">
+          <h3>Till shifts</h3>
+          <table className="menu-table">
+            <thead>
+              <tr>
+                <th>Opened</th>
+                <th>Closed</th>
+                <th>Orders</th>
+                <th>Sales</th>
+                <th>Cash</th>
+                <th>Card</th>
+                <th>Float</th>
+                <th>Cash expected</th>
+                <th>Counted</th>
+                <th>Difference</th>
+              </tr>
+            </thead>
+            <tbody>
+              {shifts.map((s) => (
+                <tr key={s.id}>
+                  <td>{new Date(s.openedAt).toLocaleTimeString()}</td>
+                  <td>{s.closedAt ? new Date(s.closedAt).toLocaleTimeString() : 'Open'}</td>
+                  <td>{s.totals.orders}</td>
+                  <td>{money(s.totals.salesMinor)}</td>
+                  <td>{money(s.totals.byMethod.CASH ?? 0)}</td>
+                  <td>{money((s.totals.byMethod.CARD_TERMINAL ?? 0) + (s.totals.byMethod.CARD_INTEGRATED ?? 0))}</td>
+                  <td>{money(s.openingFloatMinor)}</td>
+                  <td>{s.expectedCashMinor === null ? '' : money(s.expectedCashMinor)}</td>
+                  <td>{s.countedCashMinor === null ? '' : money(s.countedCashMinor)}</td>
+                  <td>{s.varianceMinor === null ? '' : money(s.varianceMinor)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {shifts.length === 0 && <p>No shifts uploaded for this day yet.</p>}
         </div>
       </main>
     </div>

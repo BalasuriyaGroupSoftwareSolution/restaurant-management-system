@@ -64,7 +64,26 @@ function startPos(): PosService {
     backupDir: join(data, 'backups'),
     keys,
     appVersion: app.getVersion(),
+    systemPrint,
   });
+}
+
+/** Prints a receipt page on a Windows printer from a hidden window with no scripts. */
+async function systemPrint(html: string, deviceName: string): Promise<void> {
+  const printWindow = new BrowserWindow({
+    show: false,
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false },
+  });
+  try {
+    await printWindow.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(html)}`);
+    await new Promise<void>((resolve, reject) =>
+      printWindow.webContents.print({ silent: true, deviceName, printBackground: false }, (ok, reason) =>
+        ok ? resolve() : reject(new Error(`Printing failed: ${reason}`)),
+      ),
+    );
+  } finally {
+    printWindow.destroy();
+  }
 }
 
 function createWindow(): BrowserWindow {
@@ -122,7 +141,12 @@ void app.whenReady().then(() => {
     app.exit(1);
     return;
   }
-  registerIpc(ipcMain, () => pos!, () => appUrl);
+  registerIpc(
+    ipcMain,
+    () => pos!,
+    () => appUrl,
+    async () => (win ? (await win.webContents.getPrintersAsync()).map((p) => p.name) : []),
+  );
   win = createWindow();
 
   void pos.checkIn();

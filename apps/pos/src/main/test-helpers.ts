@@ -14,6 +14,8 @@ import type {
 import { KeyStore, type Protector } from './secrets.js';
 import { PosService } from './pos/pos-service.js';
 import { CloudClient } from './cloud/cloud-client.js';
+import type { CardProvider, CardResult } from './pos/card-provider.js';
+import { createServer, type AddressInfo } from 'node:net';
 
 /** Stands in for Windows DPAPI: a per-"PC" XOR key. Another FakeProtector cannot read this one's data. */
 export class FakeProtector implements Protector {
@@ -29,6 +31,8 @@ export class FakeProtector implements Protector {
     return Buffer.from(cipher.subarray(1).map((b) => b ^ this.machineKey)).toString('utf8');
   }
 }
+
+export const RECEIPT_HEADER = { businessName: 'Lanka Bites', branchName: 'Colombo 3', address: '12 Galle Road, Colombo 3', phone: '011 234 5678' };
 
 export function tempDir(): string {
   return mkdtempSync(join(tmpdir(), 'dineflow-pos-'));
@@ -108,7 +112,7 @@ export class FakeCloud {
           changes: page,
           cursor: String(from + page.length),
           hasMore: from + page.length < this.menuLog.length,
-          settings: { currencyCode: 'LKR', countryCode: 'LK', timeZone: 'Asia/Colombo', taxPackVersion: this.taxPackVersion },
+          settings: { currencyCode: 'LKR', countryCode: 'LK', timeZone: 'Asia/Colombo', taxPackVersion: this.taxPackVersion, receiptHeader: RECEIPT_HEADER },
           serverTime: new Date().toISOString(),
         };
         return json(200, body);
@@ -171,13 +175,18 @@ export function sampleMenu(): MenuChange[] {
 export const PRODUCT_BASE = base;
 
 /** A paired till with a menu, the cashier Nimal signed in, and Stage 6 permissions. */
-export async function setUpSellingTill() {
+export async function setUpSellingTill(options: { cards?: CardProvider } = {}) {
   const dir = tempDir();
   const cloud = new FakeCloud();
   // Give the cashier and manager the permissions Stage 6 checks.
   cloud.snapshot.roles = [
-    { role: 'CASHIER', permissions: ['order.take', 'order.void_before_send', 'discount.apply', 'payment.take'], maxDiscountPercent: 10, version: 0 },
-    { role: 'MANAGER', permissions: ['order.take', 'order.void_before_send', 'order.void_after_send', 'discount.apply', 'settings.manage'], maxDiscountPercent: 100, version: 0 },
+    { role: 'CASHIER', permissions: ['order.take', 'order.void_before_send', 'discount.apply', 'payment.take', 'shift.open_close'], maxDiscountPercent: 10, version: 0 },
+    {
+      role: 'MANAGER',
+      permissions: ['order.take', 'order.void_before_send', 'order.void_after_send', 'discount.apply', 'payment.take', 'refund.issue', 'drawer.open_no_sale', 'shift.open_close', 'settings.manage'],
+      maxDiscountPercent: 100,
+      version: 0,
+    },
     { role: 'WAITER', permissions: ['order.take'], maxDiscountPercent: 0, version: 0 },
   ];
   const protector = new FakeProtector(3);
@@ -189,9 +198,43 @@ export async function setUpSellingTill() {
       keys: keyStore(dir, protector),
       cloud: new CloudClient(cloud.fetch),
       now: () => clock.now,
+      cards: options.cards,
     });
   const pos = make();
   await pos.pair('https://api.dineflow.example.com', 'ABCD2345');
   await pos.pin.signIn('staff0000001', '2580');
   return { dir, cloud, clock, make, pos, protector };
+}
+
+/** A thermal printer on the network: keeps every job it receives. */
+export async function fakeNetworkPrinter() {
+  const jobs: Buffer[] = [];
+  const server = createServer((socket) => {
+    const chunks: Buffer[] = [];
+    socket.on('data', (c) => chunks.push(c));
+    socket.on('end', () => jobs.push(Buffer.concat(chunks)));
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const port = (server.address() as AddressInfo).port;
+  const settle = () => new Promise((r) => setTimeout(r, 50));
+  return { jobs, port, settle, close: () => new Promise((r) => server.close(r)) };
+}
+
+/** A card provider for tests: answers what `next` says, or never answers (timeout). */
+export class FakeCardProvider implements CardProvider {
+  readonly name = 'fake';
+  next: CardResult | 'NO_ANSWER' = { status: 'APPROVED', reference: 'PRV-1', cardLast4: '4242' };
+  later: CardResult = { status: 'APPROVED', reference: 'PRV-2', cardLast4: '4242' };
+  onCharge: (() => void) | null = null;
+  configured() {
+    return true;
+  }
+  charge(): Promise<CardResult> {
+    this.onCharge?.();
+    const n = this.next;
+    return n === 'NO_ANSWER' ? Promise.reject(new Error('timeout')) : Promise.resolve(n);
+  }
+  status(): Promise<CardResult> {
+    return Promise.resolve(this.later);
+  }
 }

@@ -1,6 +1,8 @@
 import type { PosOrder } from '@dineflow/shared-types';
 
-const STATUSES = new Set(['OPEN', 'SENT_TO_KITCHEN', 'PAID', 'VOIDED']);
+const STATUSES = new Set(['OPEN', 'SENT_TO_KITCHEN', 'PAID', 'VOIDED', 'REFUNDED']);
+const METHODS = new Set(['CASH', 'CARD_TERMINAL', 'CARD_INTEGRATED']);
+const PAYMENT_STATUSES = new Set(['PENDING', 'APPROVED', 'DECLINED', 'REFUNDED']);
 const CHANNELS = new Set(['DINE_IN', 'TAKEAWAY', 'DELIVERY']);
 
 const isInt = (v: unknown, min = 0) => typeof v === 'number' && Number.isSafeInteger(v) && v >= min;
@@ -39,6 +41,17 @@ export function orderSnapshotProblem(p: unknown, aggregateId: string): string | 
     if (l.priceMode !== 'INCLUSIVE' && l.priceMode !== 'EXCLUSIVE') return `lines[${i}].priceMode`;
     if (!isStr(l.taxCategory, 32)) return `lines[${i}].taxCategory`;
   }
+  // Payments arrive from Stage 8 tills; older tills do not send them.
+  if (o.payments !== undefined) {
+    if (!Array.isArray(o.payments) || o.payments.length > 50) return 'payments';
+    for (const [i, raw] of (o.payments as unknown[]).entries()) {
+      const pay = raw as Record<string, unknown>;
+      if (typeof pay !== 'object' || pay === null || !isStr(pay.id, 36)) return `payments[${i}]`;
+      if (!METHODS.has(pay.method as string) || !PAYMENT_STATUSES.has(pay.status as string)) return `payments[${i}].method`;
+      if (typeof pay.amountMinor !== 'number' || !Number.isSafeInteger(pay.amountMinor)) return `payments[${i}].amountMinor`;
+      if (!isOptStr(pay.reference, 64) || !isOptStr(pay.cardLast4, 4)) return `payments[${i}].reference`;
+    }
+  }
   const d = o.orderDiscount as Record<string, unknown> | null;
   if (d !== null && d !== undefined) {
     if (d.type === 'PERCENT' ? !isInt(d.basisPoints) || (d.basisPoints as number) > 10000 : d.type !== 'AMOUNT' || !isInt(d.amountMinor)) {
@@ -50,4 +63,17 @@ export function orderSnapshotProblem(p: unknown, aggregateId: string): string | 
 
 export function asOrder(p: unknown): PosOrder {
   return p as PosOrder;
+}
+
+/** Checks a till shift (cash drawer session) the till sent. */
+export function shiftSnapshotProblem(p: unknown, aggregateId: string): string | null {
+  if (typeof p !== 'object' || p === null) return 'payload is not a shift';
+  const s = p as Record<string, unknown>;
+  if (s.id !== aggregateId || !isStr(s.id, 36)) return 'payload id does not match aggregateId';
+  if (s.status !== 'OPEN' && s.status !== 'CLOSED') return 'status';
+  if (typeof s.businessDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s.businessDate)) return 'businessDate';
+  if (!isDate(s.openedAt) || !isInt(s.openingFloatMinor) || !isInt(s.version, 1)) return 'opening';
+  if (s.status === 'CLOSED' && (!isDate(s.closedAt) || !isInt(s.countedCashMinor))) return 'closing';
+  if (!Array.isArray(s.movements) || typeof s.totals !== 'object' || s.totals === null) return 'totals';
+  return null;
 }

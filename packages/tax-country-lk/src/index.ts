@@ -17,6 +17,12 @@ export const SRI_LANKA_PACK: CountryTaxPack = {
   timeZone: 'Asia/Colombo',
   version: 'lk-2026.12.1',
   taxName: 'VAT',
+  receiptNotice: {
+    lines: ['This is not a tax invoice.', 'VAT registered? Ask for a VAT tax invoice.'],
+    source:
+      'VAT Act s.20(6)(a): an invoice to a person who is not registered shows the total including tax and says it is not a tax invoice. ' +
+      'Whether VAT may be shown separately on it is open (IRD question Q4), so it is not shown.',
+  },
   categories: [
     {
       category: TaxCategory.STANDARD,

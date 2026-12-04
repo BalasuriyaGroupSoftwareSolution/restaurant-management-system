@@ -214,8 +214,17 @@ export interface SyncPullResponse {
     timeZone: string;
     /** The POS must have the same country tax pack version, or it stops and asks for an update. */
     taxPackVersion: string;
+    /** What the till prints at the top of a receipt (Stage 8). */
+    receiptHeader: ReceiptHeader;
   };
   serverTime: string;
+}
+
+export interface ReceiptHeader {
+  businessName: string;
+  branchName: string;
+  address: string;
+  phone: string | null;
 }
 
 /** How often an online POS pulls the menu. A price change reaches the till within about this long. */

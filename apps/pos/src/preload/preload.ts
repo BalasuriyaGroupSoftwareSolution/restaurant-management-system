@@ -28,6 +28,26 @@ const bridge: DineflowBridge = {
     sendToKitchen: (orderId) => ipcRenderer.invoke(IpcChannel.ORDER_SEND, orderId),
     voidOrder: (orderId, reason, approval) => ipcRenderer.invoke(IpcChannel.ORDER_VOID, orderId, reason, approval),
   }),
+  payments: Object.freeze({
+    pay: (orderId, input) => ipcRenderer.invoke(IpcChannel.PAY, orderId, input),
+    checkCard: (orderId) => ipcRenderer.invoke(IpcChannel.PAY_CHECK_CARD, orderId),
+    refund: (orderId, reason, approval) => ipcRenderer.invoke(IpcChannel.REFUND, orderId, reason, approval),
+    listRecent: () => ipcRenderer.invoke(IpcChannel.LIST_RECENT),
+    printReceipt: (orderId) => ipcRenderer.invoke(IpcChannel.PRINT_RECEIPT, orderId),
+  }),
+  shifts: Object.freeze({
+    current: () => ipcRenderer.invoke(IpcChannel.SHIFT_CURRENT),
+    open: (openingFloatMinor) => ipcRenderer.invoke(IpcChannel.SHIFT_OPEN, openingFloatMinor),
+    close: (countedCashMinor, note) => ipcRenderer.invoke(IpcChannel.SHIFT_CLOSE, countedCashMinor, note),
+    cash: (type, amountMinor, reason, approval) => ipcRenderer.invoke(IpcChannel.SHIFT_CASH, type, amountMinor, reason, approval),
+    print: (shiftId) => ipcRenderer.invoke(IpcChannel.SHIFT_PRINT, shiftId),
+  }),
+  printer: Object.freeze({
+    get: () => ipcRenderer.invoke(IpcChannel.PRINTER_GET),
+    set: (config) => ipcRenderer.invoke(IpcChannel.PRINTER_SET, config),
+    test: () => ipcRenderer.invoke(IpcChannel.PRINTER_TEST),
+    listSystem: () => ipcRenderer.invoke(IpcChannel.PRINTER_LIST_SYSTEM),
+  }),
 };
 
 contextBridge.exposeInMainWorld('dineflow', Object.freeze(bridge));

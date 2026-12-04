@@ -4,6 +4,8 @@ import { usePos } from '../store';
 import { StatusBar } from './StatusBar';
 import { MenuBrowser } from './MenuBrowser';
 import { OrderScreen } from './OrderScreen';
+import { ShiftPanel } from './ShiftPanel';
+import { PrinterSettings } from './PrinterSettings';
 
 const BLOCK_TEXT: Record<SellBlock, string> = {
   NOT_PAIRED: 'This till is not paired.',
@@ -21,6 +23,7 @@ export function HomeScreen({ state }: { state: PosState }) {
   const session = state.session!;
   const [backups, setBackups] = useState<BackupInfo[]>([]);
   const [message, setMessage] = useState<string | null>(null);
+  const [shiftOpen, setShiftOpen] = useState(false);
   const canRestore = session.permissions.includes('settings.manage');
 
   useEffect(() => {
@@ -69,10 +72,16 @@ export function HomeScreen({ state }: { state: PosState }) {
           <button type="button" className="rounded-lg bg-white px-5 py-3 font-bold shadow" onClick={() => void act(() => window.dineflow.backupNow(), 'Backup made')}>
             Back up now
           </button>
+          <button type="button" className="rounded-lg bg-white px-5 py-3 font-bold shadow" onClick={() => setShiftOpen(true)}>
+            Shift
+          </button>
         </div>
         {message && <p>{message}</p>}
 
-        {state.canSell ? <OrderScreen menuVersion={state.menuPulledAt} /> : <MenuBrowser version={state.menuPulledAt} />}
+        {state.canSell ? <OrderScreen menuVersion={state.menuPulledAt} online={state.online} cardProvider={state.cardProvider} /> : <MenuBrowser version={state.menuPulledAt} />}
+
+        {shiftOpen && <ShiftPanel currency={state.currencyCode ?? ''} onClose={() => setShiftOpen(false)} onChanged={() => void refresh()} />}
+        {canRestore && <PrinterSettings />}
 
         <details className="rounded-xl bg-white p-6 shadow">
           <summary className="cursor-pointer text-lg font-bold">Backups on this till</summary>

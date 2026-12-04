@@ -3,7 +3,7 @@
 import type { OrderChannel, OrderStatus as PosOrderStatus, PosOrder } from '@dineflow/shared-types';
 
 // The order itself is shared with the cloud, which receives it in Stage 7.
-export type { OrderChannel, OrderDiscountInput, PosOrder, PosOrderLine, OrderStatus as PosOrderStatus } from '@dineflow/shared-types';
+export type { OrderChannel, OrderDiscountInput, PosOrder, PosOrderLine, PosPayment, OrderStatus as PosOrderStatus } from '@dineflow/shared-types';
 
 /** Someone with more rights approving an action with their PIN (e.g. a manager for a void). */
 export interface Approval {
@@ -43,3 +43,9 @@ export interface AddLineInput {
 
 /** Every order action answers with the order as saved, or the reason it was refused. */
 export type OrderResult = { ok: true; order: PosOrder } | { ok: false; message: string; needsApproval?: boolean };
+
+/** What the cashier enters to take a payment (Stage 8). */
+export type PayInput =
+  | { method: 'CASH'; tenderedMinor: number }
+  | { method: 'CARD_TERMINAL'; amountMinor: number; reference: string; cardLast4?: string | null }
+  | { method: 'CARD_INTEGRATED'; amountMinor: number };

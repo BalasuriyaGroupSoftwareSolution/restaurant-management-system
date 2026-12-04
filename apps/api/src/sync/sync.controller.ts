@@ -60,3 +60,16 @@ export class BranchOrdersController {
     return this.pushes.listForBranch(ctx, branchId, date);
   }
 }
+
+/** Till shifts (cash drawer sessions) that tills have sent, for the dashboard. */
+@Controller('branches/:branchId/shifts')
+export class BranchShiftsController {
+  constructor(private readonly pushes: SyncPushService) {}
+
+  @Get()
+  @TenantScoped()
+  list(@CurrentTenant() ctx: TenantContext, @Param('branchId') branchId: string, @Query('date') date?: string) {
+    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new BadRequestException('date must be YYYY-MM-DD');
+    return this.pushes.shiftsForBranch(ctx, branchId, date);
+  }
+}

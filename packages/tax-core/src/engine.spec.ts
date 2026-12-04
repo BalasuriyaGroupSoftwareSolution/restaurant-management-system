@@ -3,6 +3,7 @@ import { allocate, calculateOrder } from './engine.js';
 import type { CountryTaxPack } from './pack.js';
 
 const PACK: CountryTaxPack = {
+  receiptNotice: { lines: ['Not a tax invoice'], source: 'test' },
   countryCode: 'XX',
   currencyCode: 'XXX',
   currencyDecimals: 2,

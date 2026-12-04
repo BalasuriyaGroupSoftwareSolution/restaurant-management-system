@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { BranchMenu, BranchMenuProduct } from '@dineflow/shared-types';
 import { formatMinor } from '@dineflow/tax-core';
-import type { StaffTile } from '../../shared/ipc-contract';
+import type { PayResult, StaffTile } from '../../shared/ipc-contract';
+import { PayDialog } from './PayDialog';
 import type { Approval, NewOrderInput, OrderChannel, OrderResult, OrderSummary, PosOrder } from '../../shared/orders';
 
 const CHANNEL_TEXT: Record<OrderChannel, string> = { DINE_IN: 'Dine in', TAKEAWAY: 'Takeaway', DELIVERY: 'Delivery' };
@@ -14,7 +15,7 @@ type Pending = { title: string; run: (approval?: Approval) => Promise<OrderResul
  * Stage 6 order screen. Every change goes to the main process, which saves it
  * (with its outbox entry) before answering, so what is on screen is always what is on disk.
  */
-export function OrderScreen({ menuVersion }: { menuVersion: string | null }) {
+export function OrderScreen({ menuVersion, online, cardProvider }: { menuVersion: string | null; online: boolean; cardProvider: boolean }) {
   const [menu, setMenu] = useState<BranchMenu | null>(null);
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const [open, setOpen] = useState<OrderSummary[]>([]);
@@ -24,6 +25,10 @@ export function OrderScreen({ menuVersion }: { menuVersion: string | null }) {
   const [pending, setPending] = useState<Pending | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
+  const [paying, setPaying] = useState(false);
+  const [paid, setPaid] = useState<Extract<PayResult, { ok: true }> | null>(null);
+  const [showPaid, setShowPaid] = useState(false);
+  const [recent, setRecent] = useState<OrderSummary[]>([]);
 
   useEffect(() => {
     let live = true;
@@ -36,6 +41,7 @@ export function OrderScreen({ menuVersion }: { menuVersion: string | null }) {
   useEffect(() => {
     let live = true;
     void window.dineflow.orders.listOpen().then((rows) => live && setOpen(rows));
+    void window.dineflow.payments.listRecent().then((rows) => live && setRecent(rows));
     return () => {
       live = false;
     };
@@ -75,8 +81,15 @@ export function OrderScreen({ menuVersion }: { menuVersion: string | null }) {
             New {CHANNEL_TEXT[c].toLowerCase()}
           </button>
         ))}
-        <h2 className="mt-2 font-bold">Open orders ({open.length})</h2>
-        {open.map((o) => (
+        <div className="mt-2 flex gap-1">
+          <button type="button" className={`flex-1 rounded px-2 py-1 font-bold ${!showPaid ? 'bg-slate-900 text-white' : 'bg-white'}`} onClick={() => setShowPaid(false)}>
+            Open ({open.length})
+          </button>
+          <button type="button" className={`flex-1 rounded px-2 py-1 font-bold ${showPaid ? 'bg-slate-900 text-white' : 'bg-white'}`} onClick={() => setShowPaid(true)}>
+            Paid
+          </button>
+        </div>
+        {(showPaid ? recent : open).map((o) => (
           <button
             key={o.id}
             type="button"
@@ -126,7 +139,7 @@ export function OrderScreen({ menuVersion }: { menuVersion: string | null }) {
         {!order ? (
           <p className="text-slate-600">Pick an open order or start a new one.</p>
         ) : (
-          <Cart order={order} money={money} apply={apply} />
+          <Cart order={order} money={money} apply={apply} onPay={() => setPaying(true)} />
         )}
         {message && (
           <p role="alert" className="rounded bg-amber-50 p-2 text-amber-900">
@@ -157,6 +170,46 @@ export function OrderScreen({ menuVersion }: { menuVersion: string | null }) {
           }}
         />
       )}
+      {paying && order && (
+        <PayDialog
+          order={order}
+          online={online}
+          cardProvider={cardProvider}
+          money={money}
+          onClose={() => {
+            setPaying(false);
+            void window.dineflow.orders.get(order.id).then(setOrder);
+            setTick((t) => t + 1);
+          }}
+          onDone={(result) => {
+            setPaying(false);
+            setTick((t) => t + 1);
+            if (result.order.status === 'PAID') {
+              setPaid(result);
+              setOrder(null);
+            } else setOrder(result.order);
+          }}
+        />
+      )}
+      {paid && (
+        <div className="fixed inset-0 flex items-center justify-center bg-black/40" role="dialog" aria-label="Paid">
+          <div className="flex w-[26rem] flex-col gap-3 rounded-xl bg-white p-6 text-center">
+            <h2 className="text-2xl font-bold">Paid {paid.order.receiptNo}</h2>
+            {paid.order.payments.some((p) => p.changeMinor > 0) && (
+              <p className="text-3xl font-bold" data-testid="change">
+                Change {money(paid.order.payments.reduce((s, p) => s + p.changeMinor, 0))}
+              </p>
+            )}
+            {!paid.printed && <p className="rounded bg-amber-50 p-2 text-amber-900">Receipt not printed: {paid.printMessage}</p>}
+            <button type="button" className={`${btn} bg-slate-100`} onClick={() => void window.dineflow.payments.printReceipt(paid.order.id).then((r) => !r.ok && setMessage(r.message))}>
+              Print receipt again
+            </button>
+            <button type="button" className={`${btn} bg-emerald-700 text-white`} onClick={() => setPaid(null)}>
+              Next order
+            </button>
+          </div>
+        </div>
+      )}
       {pending && (
         <ApprovalDialog
           title={pending.title}
@@ -172,10 +225,12 @@ function Cart({
   order,
   money,
   apply,
+  onPay,
 }: {
   order: PosOrder;
   money: (n: number) => string;
   apply: (title: string, run: (a?: Approval) => Promise<OrderResult>) => Promise<void>;
+  onPay: () => void;
 }) {
   const [discount, setDiscount] = useState('');
   const [reason, setReason] = useState('');
@@ -237,8 +292,43 @@ function Cart({
         <dt className="text-sm text-slate-500">Includes tax</dt>
         <dd className="text-right text-sm text-slate-500">{money(order.taxMinor)}</dd>
       </dl>
+      {order.payments.length > 0 && (
+        <ul className="text-sm" data-testid="payments">
+          {order.payments.map((p) => (
+            <li key={p.id} className="flex justify-between">
+              <span>
+                {p.method === 'CASH' ? 'Cash' : p.method === 'CARD_TERMINAL' ? 'Card machine' : 'Card'} {p.status !== 'APPROVED' ? `(${p.status.toLowerCase()})` : ''}
+              </span>
+              <span>{money(p.amountMinor)}</span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {order.payments.some((p) => p.status === 'PENDING') && (
+        <button type="button" className={`${btn} bg-amber-100`} onClick={() => void apply('Check card payment', () => window.dineflow.payments.checkCard(order.id))}>
+          Card payment waiting: check again
+        </button>
+      )}
+      {(order.status === 'PAID' || order.status === 'REFUNDED') && (
+        <div className="flex gap-2">
+          <button type="button" className={`${btn} flex-1 bg-slate-100`} onClick={() => void window.dineflow.payments.printReceipt(order.id)}>
+            Reprint receipt
+          </button>
+          {order.status === 'PAID' && (
+            <button type="button" className={`${btn} bg-red-50 text-red-700`} onClick={() => void apply('Refund', (a) => window.dineflow.payments.refund(order.id, reason || 'Refund', a))}>
+              Refund
+            </button>
+          )}
+        </div>
+      )}
+      {(order.status === 'PAID' || order.status === 'REFUNDED') && (
+        <input aria-label="Reason" className="rounded border p-2" placeholder="Reason for refund" value={reason} onChange={(e) => setReason(e.target.value)} />
+      )}
       {editable && (
         <>
+          <button type="button" className={`${btn} bg-emerald-700 text-white`} disabled={order.lines.every((l) => l.voidedAt)} onClick={onPay}>
+            Pay
+          </button>
           <div className="flex gap-2">
             <input aria-label="Discount percent" className="w-24 rounded border p-2" inputMode="decimal" placeholder="%" value={discount} onChange={(e) => setDiscount(e.target.value)} />
             <button

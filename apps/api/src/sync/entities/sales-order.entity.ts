@@ -74,6 +74,10 @@ export class SalesOrderEntity extends TenantOwnedEntity {
   @Column({ type: 'timestamptz' })
   openedAt!: Date;
 
+  /** When the order was fully paid on the till (Stage 8). */
+  @Column({ type: 'timestamptz', nullable: true })
+  paidAt!: Date | null;
+
   /** Goes up by 1 with every change on the till. */
   @Column({ type: 'int' })
   version!: number;

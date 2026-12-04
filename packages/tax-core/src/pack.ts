@@ -52,6 +52,11 @@ export interface CountryTaxPack {
    * line amounts are then shares of that total. Confirm per country with a tax adviser.
    */
   rounding: { level: 'TOTAL_PER_RATE'; mode: 'HALF_UP'; note: string };
+  /**
+   * Printed at the bottom of every till receipt. A receipt is never a tax
+   * invoice; the country decides the exact words. `source` says where they come from.
+   */
+  receiptNotice: { lines: readonly string[]; source: string };
 }
 
 /**

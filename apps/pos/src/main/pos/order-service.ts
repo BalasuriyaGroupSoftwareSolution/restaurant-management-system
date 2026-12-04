@@ -3,13 +3,16 @@ import { Permission, orderTaxInput, type BranchMenu } from '@dineflow/shared-typ
 import { audit, getMeta, setMeta, type PosDatabase } from '../db/database.js';
 import { localDate, uuidv7 } from '../ids.js';
 import type { PinAuth } from './pin-auth.js';
+import type { CardProvider, CardResult } from './card-provider.js';
 import type {
   AddLineInput,
   Approval,
   NewOrderInput,
   OrderDiscountInput,
   OrderSummary,
+  PayInput,
   PosOrder,
+  PosPayment,
   PosOrderLine,
   PosOrderStatus,
 } from '../../shared/orders.js';
@@ -31,6 +34,11 @@ export interface OrderContext {
   menu: BranchMenu;
   canSell: boolean;
   blocks: string[];
+  /** The open till shift; payments need one (Stage 8). */
+  shiftId: string | null;
+  online: boolean;
+  currencyCode: string;
+  cards: CardProvider;
 }
 
 interface OrderRow {
@@ -57,6 +65,23 @@ interface OrderRow {
   updated_at: string;
   version: number;
   void_reason: string | null;
+  paid_at: string | null;
+  shift_id: string | null;
+}
+
+interface PaymentRow {
+  id: string;
+  method: PosPayment['method'];
+  status: PosPayment['status'];
+  amount_minor: number;
+  tendered_minor: number | null;
+  change_minor: number;
+  reference: string | null;
+  card_last4: string | null;
+  taken_by: string;
+  taken_at: string;
+  shift_id: string;
+  refund_of: string | null;
 }
 
 interface LineRow {
@@ -110,7 +135,8 @@ export class OrderService {
     const row = this.db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId) as OrderRow | undefined;
     if (!row) throw new OrderError('Order not found');
     const lines = this.db.prepare('SELECT * FROM order_lines WHERE order_id = ? ORDER BY position').all(orderId) as LineRow[];
-    return toOrder(row, lines);
+    const payments = this.db.prepare('SELECT * FROM payments WHERE order_id = ? ORDER BY taken_at, rowid').all(orderId) as PaymentRow[];
+    return toOrder(row, lines, payments);
   }
 
   listOpen(): OrderSummary[] {
@@ -328,6 +354,189 @@ export class OrderService {
     });
   }
 
+  // ---------- payments (Stage 8) ----------
+
+  /** What is still to pay: the total less approved payments. */
+  static due(order: PosOrder): number {
+    return order.totalMinor - order.payments.filter((p) => p.status === 'APPROVED').reduce((s, p) => s + p.amountMinor, 0);
+  }
+
+  /**
+   * Takes one payment. Several payments may cover one order (split bill).
+   * The order becomes PAID when approved payments reach the total.
+   */
+  async pay(orderId: string, input: PayInput): Promise<PosOrder> {
+    const staff = this.requireStaff(Permission.PAYMENT_TAKE);
+    const ctx = this.sellable();
+    const order = this.editable(orderId);
+    if (!ctx.shiftId) throw new OrderError('Open a shift first (Shift, then Open shift)');
+    if (order.lines.every((l) => l.voidedAt)) throw new OrderError('Add an item first');
+    if (order.payments.some((p) => p.status === 'PENDING')) {
+      throw new OrderError('A card payment is still waiting for the card provider. Check it before taking another payment.');
+    }
+    const due = OrderService.due(order);
+    const at = new Date(this.now()).toISOString();
+    const base = { id: uuidv7(this.now()), takenBy: staff, takenAt: at, shiftId: ctx.shiftId, refundOf: null, cardLast4: null, reference: null, tenderedMinor: null, changeMinor: 0 };
+
+    let payment: PosPayment;
+    if (input.method === 'CASH') {
+      const tendered = input.tenderedMinor;
+      if (!Number.isSafeInteger(tendered) || tendered < 0) throw new OrderError('Enter the cash received');
+      if (tendered === 0 && due > 0) throw new OrderError('Enter the cash received');
+      const amount = Math.min(tendered, due);
+      payment = { ...base, method: 'CASH', status: 'APPROVED', amountMinor: amount, tenderedMinor: tendered, changeMinor: tendered - amount };
+    } else if (input.method === 'CARD_TERMINAL') {
+      this.checkAmount(input.amountMinor, due);
+      const reference = (input.reference ?? '').trim().toUpperCase();
+      if (!/^[A-Z0-9]{4,12}$/.test(reference)) throw new OrderError('Enter the approval code from the card machine slip (4 to 12 letters or digits)');
+      const last4 = input.cardLast4?.trim() || null;
+      if (last4 !== null && !/^\d{4}$/.test(last4)) throw new OrderError('Last 4 digits of the card must be 4 digits');
+      // The bank's machine approved it; DineFlow only records what the slip says.
+      payment = { ...base, method: 'CARD_TERMINAL', status: 'APPROVED', amountMinor: input.amountMinor, reference, cardLast4: last4 };
+    } else if (input.method === 'CARD_INTEGRATED') {
+      this.checkAmount(input.amountMinor, due);
+      if (!ctx.cards.configured()) throw new OrderError('No card provider is connected. Use the bank card machine or cash.');
+      if (!ctx.online) {
+        throw new OrderError('Card payments through DineFlow need the internet. Use the bank card machine and enter its approval code, or take cash.');
+      }
+      payment = { ...base, method: 'CARD_INTEGRATED', status: 'PENDING', amountMinor: input.amountMinor };
+    } else {
+      throw new OrderError('Choose how the customer pays');
+    }
+
+    // Saved before anything is sent to a card provider, so a crash mid-payment leaves a PENDING record, never nothing.
+    let saved = this.write(order.id, 'order.payment_added', () => {
+      this.insertPayment(order.id, payment);
+      this.markPaidIfCovered(order.id, ctx.shiftId!);
+    }, false);
+    if (payment.method === 'CARD_INTEGRATED') {
+      let result: CardResult;
+      try {
+        result = await ctx.cards.charge({ paymentId: payment.id, amountMinor: payment.amountMinor, currencyCode: ctx.currencyCode });
+      } catch {
+        result = { status: 'PENDING' }; // no answer: never treated as approved
+      }
+      saved = this.applyCardResult(order.id, payment.id, result);
+    }
+    return saved;
+  }
+
+  /** Asks the card provider again about a payment that got no answer. */
+  async checkPendingCard(orderId: string): Promise<PosOrder> {
+    this.requireStaff(Permission.PAYMENT_TAKE);
+    const order = this.get(orderId);
+    const pending = order.payments.find((p) => p.status === 'PENDING');
+    if (!pending) return order;
+    const ctx = this.ctx();
+    let result: CardResult;
+    try {
+      result = await ctx.cards.status(pending.id);
+    } catch {
+      throw new OrderError('The card provider did not answer. Try again in a moment. Do not charge the card again.');
+    }
+    return this.applyCardResult(orderId, pending.id, result);
+  }
+
+  /**
+   * Full refund of a paid order. Needs refund.issue (or a manager's PIN).
+   * Cash comes out of the current shift's drawer; a bank card machine refund
+   * is done on the machine and recorded here.
+   */
+  async refund(orderId: string, reason: string, approval?: Approval): Promise<PosOrder> {
+    const staff = this.requireStaff();
+    const ctx = this.ctx();
+    const order = this.get(orderId);
+    if (order.status !== 'PAID') throw new OrderError('Only a paid order can be refunded');
+    if (!ctx.shiftId) throw new OrderError('Open a shift first');
+    const why = text(reason, 200, 'Reason');
+    if (!why) throw new OrderError('Give a reason for the refund');
+    const approved = order.payments.filter((p) => p.status === 'APPROVED' && p.amountMinor > 0);
+    if (approved.some((p) => p.method === 'CARD_INTEGRATED')) {
+      throw new OrderError("This order was paid through the card provider. Refund it on the provider's portal.");
+    }
+    const by = await this.authorise(Permission.REFUND_ISSUE, approval, staff);
+    const at = new Date(this.now()).toISOString();
+    return this.write(order.id, 'order.refunded', () => {
+      for (const p of approved) {
+        this.insertPayment(order.id, {
+          ...p,
+          id: uuidv7(this.now()),
+          amountMinor: -p.amountMinor,
+          tenderedMinor: null,
+          changeMinor: 0,
+          takenBy: by,
+          takenAt: at,
+          shiftId: ctx.shiftId!,
+          refundOf: p.id,
+        });
+      }
+      this.db.prepare(`UPDATE orders SET status = 'REFUNDED', void_reason = ? WHERE id = ?`).run(why, order.id);
+      audit(this.db, 'order.refunded', staff, { orderId, approvedBy: by, reason: why });
+    }, false);
+  }
+
+  /** Counts a receipt print; the second and later prints say COPY. */
+  countPrint(orderId: string): number {
+    this.db.prepare('UPDATE orders SET print_count = print_count + 1 WHERE id = ?').run(orderId);
+    return (this.db.prepare('SELECT print_count AS n FROM orders WHERE id = ?').get(orderId) as { n: number }).n;
+  }
+
+  /** Paid orders, newest first, for reprinting and refunds. */
+  listRecent(limit = 30): OrderSummary[] {
+    const rows = this.db
+      .prepare(
+        `SELECT o.id, o.receipt_no, o.status, o.channel, o.table_label, o.customer_name, o.total_minor, o.opened_at,
+                (SELECT count(*) FROM order_lines l WHERE l.order_id = o.id AND l.voided_at IS NULL) AS line_count
+         FROM orders o WHERE o.status IN ('PAID', 'REFUNDED') ORDER BY o.paid_at DESC LIMIT ?`,
+      )
+      .all(limit) as (Pick<OrderRow, 'id' | 'receipt_no' | 'status' | 'channel' | 'table_label' | 'customer_name' | 'total_minor' | 'opened_at'> & { line_count: number })[];
+    return rows.map((r) => ({
+      id: r.id,
+      receiptNo: r.receipt_no,
+      status: r.status,
+      channel: r.channel,
+      tableLabel: r.table_label,
+      customerName: r.customer_name,
+      totalMinor: r.total_minor,
+      lineCount: r.line_count,
+      openedAt: r.opened_at,
+    }));
+  }
+
+  private checkAmount(amount: number, due: number): void {
+    if (!Number.isSafeInteger(amount) || amount <= 0 || amount > due) throw new OrderError('The card amount must be more than 0 and not more than what is due');
+  }
+
+  private insertPayment(orderId: string, p: PosPayment): void {
+    this.db
+      .prepare(
+        `INSERT INTO payments (id, order_id, shift_id, method, status, amount_minor, tendered_minor, change_minor, reference, card_last4, taken_by, taken_at, refund_of)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(p.id, orderId, p.shiftId, p.method, p.status, p.amountMinor, p.tenderedMinor, p.changeMinor, p.reference, p.cardLast4, p.takenBy, p.takenAt, p.refundOf);
+  }
+
+  private markPaidIfCovered(orderId: string, shiftId: string): void {
+    const total = (this.db.prepare('SELECT total_minor AS t FROM orders WHERE id = ?').get(orderId) as { t: number }).t;
+    const paid = (this.db.prepare(`SELECT coalesce(sum(amount_minor), 0) AS p FROM payments WHERE order_id = ? AND status = 'APPROVED'`).get(orderId) as { p: number }).p;
+    if (paid >= total) {
+      this.db.prepare(`UPDATE orders SET status = 'PAID', paid_at = ?, shift_id = ? WHERE id = ?`).run(new Date(this.now()).toISOString(), shiftId, orderId);
+    }
+  }
+
+  private applyCardResult(orderId: string, paymentId: string, result: CardResult): PosOrder {
+    if (result.status === 'PENDING') return this.get(orderId);
+    const shiftId = (this.db.prepare('SELECT shift_id AS s FROM payments WHERE id = ?').get(paymentId) as { s: string }).s;
+    return this.write(orderId, 'order.payment_updated', () => {
+      if (result.status === 'APPROVED') {
+        this.db.prepare(`UPDATE payments SET status = 'APPROVED', reference = ?, card_last4 = ? WHERE id = ? AND status = 'PENDING'`).run(result.reference, result.cardLast4, paymentId);
+        this.markPaidIfCovered(orderId, shiftId);
+      } else {
+        this.db.prepare(`UPDATE payments SET status = 'DECLINED', reference = ? WHERE id = ? AND status = 'PENDING'`).run(result.reason.slice(0, 64), paymentId);
+      }
+    }, false);
+  }
+
   // ---------- helpers ----------
 
   private requireStaff(permission?: string): string {
@@ -395,11 +604,11 @@ export class OrderService {
   }
 
   /** Runs a change, recalculates the order, bumps its version and queues it for the cloud, all in one transaction. */
-  private write(orderId: string, eventType: string, change: () => void): PosOrder {
-    const ctx = this.ctx();
+  private write(orderId: string, eventType: string, change: () => void, recalculate = true): PosOrder {
     this.db.transaction(() => {
       change();
-      this.recalculate(orderId, ctx.pack);
+      // Payments and refunds do not change prices; they never recalculate.
+      if (recalculate) this.recalculate(orderId, this.ctx().pack);
       const order = this.get(orderId);
       const at = new Date(this.now()).toISOString();
       this.db.prepare('UPDATE orders SET version = version + 1, updated_at = ? WHERE id = ?').run(at, orderId);
@@ -424,7 +633,7 @@ export class OrderService {
   }
 }
 
-function toOrder(r: OrderRow, lines: LineRow[]): PosOrder {
+function toOrder(r: OrderRow, lines: LineRow[], payments: PaymentRow[]): PosOrder {
   return {
     id: r.id,
     receiptNo: r.receipt_no,
@@ -449,6 +658,22 @@ function toOrder(r: OrderRow, lines: LineRow[]): PosOrder {
     updatedAt: r.updated_at,
     version: r.version,
     voidReason: r.void_reason,
+    paidAt: r.paid_at,
+    shiftId: r.shift_id,
+    payments: payments.map((p) => ({
+      id: p.id,
+      method: p.method,
+      status: p.status,
+      amountMinor: p.amount_minor,
+      tenderedMinor: p.tendered_minor,
+      changeMinor: p.change_minor,
+      reference: p.reference,
+      cardLast4: p.card_last4,
+      takenBy: p.taken_by,
+      takenAt: p.taken_at,
+      shiftId: p.shift_id,
+      refundOf: p.refund_of,
+    })),
     lines: lines.map((l) => ({
       id: l.id,
       position: l.position,

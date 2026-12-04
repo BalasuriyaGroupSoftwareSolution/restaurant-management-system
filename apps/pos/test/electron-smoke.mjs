@@ -2,6 +2,7 @@
 // pairing, PIN sign-in, a wrong-PIN count, the security settings, and a backup.
 // Run: pnpm --filter @dineflow/pos test:smoke   (after `pnpm build`)
 import { createServer } from 'node:http';
+import { createServer as createTcpServer } from 'node:net';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -15,8 +16,14 @@ const executablePath = require('electron');
 const PAIRED = { terminalId: 'term00000001', tenantId: 'tenant000001', branchId: 'branch000001', terminalCode: 'T1', deviceSecret: 's3cret' };
 const snapshot = {
   branchId: PAIRED.branchId,
-  staff: [{ id: 'staff0000001', displayName: 'Nimal', role: 'CASHIER', pinHash: bcrypt.hashSync('2580', 4), pinUpdatedAt: null }],
-  roles: [{ role: 'CASHIER', permissions: ['order.take', 'shift.open_close'], maxDiscountPercent: 10, version: 0 }],
+  staff: [
+    { id: 'staff0000001', displayName: 'Nimal', role: 'CASHIER', pinHash: bcrypt.hashSync('2580', 4), pinUpdatedAt: null },
+    { id: 'staff0000002', displayName: 'Kumari', role: 'MANAGER', pinHash: bcrypt.hashSync('1357', 4), pinUpdatedAt: null },
+  ],
+  roles: [
+    { role: 'CASHIER', permissions: ['order.take', 'shift.open_close', 'payment.take'], maxDiscountPercent: 10, version: 0 },
+    { role: 'MANAGER', permissions: ['order.take', 'shift.open_close', 'payment.take', 'settings.manage', 'discount.apply'], maxDiscountPercent: 100, version: 0 },
+  ],
   generatedAt: new Date().toISOString(),
 };
 
@@ -52,6 +59,7 @@ const cloud = createServer(async (req, res) => {
     const results = events.map((e) => {
       if (seenKeys.has(e.idempotencyKey)) return { idempotencyKey: e.idempotencyKey, status: 'DUPLICATE' };
       seenKeys.add(e.idempotencyKey);
+      if (!e.type.startsWith('order.')) return { idempotencyKey: e.idempotencyKey, status: 'APPLIED' }; // shifts: not checked here
       if ((cloudOrders.get(e.aggregateId)?.version ?? 0) >= e.payload.version) return { idempotencyKey: e.idempotencyKey, status: 'STALE' };
       cloudOrders.set(e.aggregateId, e.payload);
       return { idempotencyKey: e.idempotencyKey, status: 'APPLIED' };
@@ -69,7 +77,7 @@ const cloud = createServer(async (req, res) => {
       changes: menuLog.slice(from),
       cursor: String(menuLog.length),
       hasMore: false,
-      settings: { currencyCode: 'LKR', countryCode: 'LK', timeZone: 'Asia/Colombo', taxPackVersion: 'lk-2026.12.1' },
+      settings: { currencyCode: 'LKR', countryCode: 'LK', timeZone: 'Asia/Colombo', taxPackVersion: 'lk-2026.12.1', receiptHeader: { businessName: 'Lanka Bites', branchName: 'Colombo 3', address: '12 Galle Road, Colombo 3', phone: '011 234 5678' } },
       serverTime: new Date().toISOString(),
     });
   }
@@ -77,6 +85,15 @@ const cloud = createServer(async (req, res) => {
 });
 await new Promise((r) => cloud.listen(0, '127.0.0.1', r));
 const apiUrl = `http://127.0.0.1:${cloud.address().port}`;
+
+// A network receipt printer (raw TCP, like port 9100 on a real one).
+const printed = [];
+const printer = createTcpServer((socket) => {
+  const chunks = [];
+  socket.on('data', (c) => chunks.push(c));
+  socket.on('end', () => printed.push(Buffer.concat(chunks).toString('latin1')));
+});
+await new Promise((r) => printer.listen(0, '127.0.0.1', r));
 
 const userData = mkdtempSync(join(tmpdir(), 'dineflow-smoke-'));
 const args = ['.'];
@@ -122,7 +139,7 @@ try {
   await page.getByText('Who is signing in?').waitFor();
   check(true, 'Pairing works and staff are downloaded');
 
-  await page.getByRole('button', { name: /Nimal/ }).click();
+  await page.getByRole('button', { name: /Nimal/ }).first().click();
   for (const k of '0000') await page.getByRole('button', { name: k, exact: true }).click();
   await page.getByText('Wrong PIN. 4 tries left.').waitFor();
   check(true, 'Wrong PIN counted');
@@ -166,6 +183,34 @@ try {
   while (first()?.status !== 'SENT_TO_KITCHEN' && Date.now() - sentAt < 30_000) await new Promise((r) => setTimeout(r, 250));
   check(first()?.status === 'SENT_TO_KITCHEN', `The order reached the cloud, as sent to the kitchen, in ${Math.round((Date.now() - sentAt) / 1000)} s`);
 
+  // A manager sets the receipt printer (through the bridge, as the settings screen does).
+  const printerSet = await page.evaluate(async (port) => {
+    await window.dineflow.signIn('staff0000002', '1357');
+    const r = await window.dineflow.printer.set({ type: 'NETWORK', host: '127.0.0.1', port, columns: 48 });
+    await window.dineflow.signIn('staff0000001', '2580');
+    return r.ok;
+  }, printer.address().port);
+  check(printerSet, 'Manager set a network receipt printer');
+
+  // Open a shift, then take cash for the order.
+  await page.getByRole('button', { name: 'Shift' }).click();
+  await page.getByLabel('Opening float').fill('5000');
+  await page.getByRole('button', { name: 'Open shift' }).click();
+  await page.getByRole('heading', { name: 'Shift open' }).waitFor();
+  await page.getByRole('dialog', { name: 'Shift' }).getByRole('button', { name: 'Close', exact: true }).click();
+  check(true, 'Shift opened with a LKR 5,000.00 float');
+  await page.getByRole('button', { name: 'Pay', exact: true }).click();
+  await page.getByTestId('due').getByText('LKR 3,900.00').waitFor();
+  await page.getByLabel('Cash received').fill('5000');
+  await page.getByRole('button', { name: 'Take cash' }).click();
+  await page.getByTestId('change').getByText('LKR 1,100.00').waitFor();
+  check(true, 'Cash payment: change LKR 1,100.00 shown');
+  await new Promise((r) => setTimeout(r, 300));
+  const receipt = printed[0] ?? '';
+  check(receipt.includes('RECEIPT T1-000001') && receipt.includes('TOTAL LKR (incl. VAT)') && receipt.includes('This is not a tax invoice.'), 'Receipt printed on the network printer, marked not a tax invoice');
+  check(receipt.includes('\x1bp\x00'), 'Cash drawer opened');
+  await page.getByRole('button', { name: 'Next order' }).click();
+
   // 50 more orders through the app's own bridge, then the app is killed without warning.
   const taken = await page.evaluate(async () => {
     const o = window.dineflow.orders;
@@ -177,7 +222,7 @@ try {
     }
     return (await o.listOpen()).length;
   });
-  check(taken === 51, `51 open orders before the crash (got ${taken})`);
+  check(taken === 50, `50 open orders before the crash (got ${taken})`);
   await page.evaluate(() => {
     window.location.href = 'https://example.com/';
   });
@@ -193,13 +238,13 @@ try {
   app = await electron.launch({ executablePath, args, env: { ...process.env, DINEFLOW_USER_DATA: userData } });
   const again = await app.firstWindow();
   await again.getByText('Who is signing in?').waitFor();
-  await again.getByRole('button', { name: /Nimal/ }).click();
+  await again.getByRole('button', { name: /Nimal/ }).first().click();
   for (const k of '2580') await again.getByRole('button', { name: k, exact: true }).click();
   await again.getByText('LKR 1,950.00').waitFor();
   check(await again.getByText('Offline').isVisible(), 'Restarted offline: shows Offline');
   check(true, 'Restarted offline: staff sign in and the menu loads from the local database');
   const survived = await again.evaluate(async () => (await window.dineflow.orders.listOpen()).length);
-  check(survived === 51, `After the app was killed, all 51 orders are still there (got ${survived})`);
+  check(survived === 50, `After the app was killed, all 50 open orders are still there (got ${survived})`);
   await again.getByTestId('open-order').first().waitFor();
   check(true, 'Open orders shown after the restart');
 
@@ -207,6 +252,7 @@ try {
   cloudDown = false;
   await again.getByText('All orders uploaded').waitFor({ timeout: 90_000 });
   check(cloudOrders.size === 51, `Back online: the cloud has all 51 orders (got ${cloudOrders.size})`);
+  check([...cloudOrders.values()][0]?.status === 'PAID', 'The paid order reached the cloud as PAID');
   check([...cloudOrders.values()].every((o) => o.lines.length >= 1 && o.totalMinor > 0), 'Each order arrived with its items and total');
 } catch (error) {
   check(false, String(error));
@@ -215,5 +261,6 @@ try {
 } finally {
   await app.close();
   cloud.close();
+  printer.close();
   rmSync(userData, { recursive: true, force: true });
 }

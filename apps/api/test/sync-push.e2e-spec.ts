@@ -4,7 +4,7 @@
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { DataSource } from 'typeorm';
-import { orderTaxInput, type PosOrder, type SyncPushEvent, type SyncPushResponse } from '@dineflow/shared-types';
+import { orderTaxInput, type PosOrder, type PosShift, type SyncPushEvent, type SyncPushResponse } from '@dineflow/shared-types';
 import { calculateOrder, type OrderInput } from '@dineflow/tax-core';
 import { SRI_LANKA_PACK } from '@dineflow/tax-country-lk';
 import { TenancyModule } from '../src/tenancy/tenancy.module.js';
@@ -42,6 +42,9 @@ function order(id: string, receiptNo: string, version: number, quantity = 1, sta
     updatedAt: '2026-12-04T05:00:00.000Z',
     version,
     voidReason: null,
+    payments: [],
+    paidAt: null,
+    shiftId: null,
     lines: [
       {
         id: `${id.slice(0, -3)}L01`,
@@ -177,6 +180,59 @@ runE2e('Stage 7: tills upload orders (e2e)', () => {
     expect(res.body).toEqual({ lastReceiptSeq: 7 });
     const res2 = await request(app.getHttpServer()).get('/sync/state').set('Authorization', till2).expect(200);
     expect(res2.body).toEqual({ lastReceiptSeq: 0 });
+  });
+
+  it('keeps payments and till shifts, and gives the till its receipt header', async () => {
+    const id = '01938a6e-0000-7000-8000-000000000010';
+    const shiftId = '01938a6e-0000-7000-8000-0000000000aa';
+    const unpaid = order(id, 'T1-000010', 1);
+    const paid: PosOrder = {
+      ...unpaid,
+      version: 2,
+      status: 'PAID',
+      paidAt: '2026-12-04T05:10:00.000Z',
+      shiftId,
+      payments: [
+        { id: `${id.slice(0, -3)}P01`, method: 'CASH', status: 'APPROVED', amountMinor: unpaid.totalMinor, tenderedMinor: 200000, changeMinor: 20000, reference: null, cardLast4: null, takenBy: 'staff0000001', takenAt: '2026-12-04T05:10:00.000Z', shiftId, refundOf: null },
+      ],
+    };
+    const shift: PosShift = {
+      id: shiftId,
+      status: 'CLOSED',
+      businessDate: '2026-12-04',
+      openedBy: 'staff0000001',
+      openedAt: '2026-12-04T04:00:00.000Z',
+      openingFloatMinor: 500000,
+      closedBy: 'staff0000001',
+      closedAt: '2026-12-04T12:00:00.000Z',
+      countedCashMinor: 680000,
+      expectedCashMinor: 680000,
+      varianceMinor: 0,
+      closeNote: null,
+      version: 3,
+      movements: [],
+      totals: { orders: 1, salesMinor: 180000, taxMinor: 27458, discountMinor: 0, voidedOrders: 0, refundsMinor: 0, byMethod: { CASH: 180000, CARD_TERMINAL: 0, CARD_INTEGRATED: 0 }, payInsMinor: 0, payOutsMinor: 0, expectedCashMinor: 680000 },
+    };
+    const r = await push(till1, [event(unpaid, 'order.created'), event(paid, 'order.payment_added'), { ...event(order('s', 'T1-0', 1)), type: 'shift.closed', aggregateId: shiftId, payload: shift }]);
+    expect(statuses(r)).toEqual(['APPLIED', 'APPLIED', 'APPLIED']);
+    expect((await dashboard()).find((o) => o.posOrderId === id)).toMatchObject({ status: 'PAID' });
+    const db = app.get(DataSource);
+    const [row] = await db.query(`SELECT "paidAt" FROM sales_order WHERE "posOrderId" = $1`, [id]);
+    expect(row.paidAt).toEqual(new Date('2026-12-04T05:10:00.000Z'));
+
+    const shifts = await request(app.getHttpServer()).get(`/branches/${branchId}/shifts`).query({ date: '2026-12-04' }).set(as(owner, tenantId)).expect(200);
+    expect(shifts.body).toEqual([expect.objectContaining({ status: 'CLOSED', openingFloatMinor: 500000, countedCashMinor: 680000, varianceMinor: 0 })]);
+
+    // Another till cannot overwrite it; a broken payment is refused.
+    expect((await push(till2, [{ ...event(order('s2', 'T2-0', 1)), type: 'shift.closed', aggregateId: shiftId, payload: { ...shift, version: 9 } }])).results[0]).toMatchObject({
+      status: 'REJECTED',
+      error: 'This shift belongs to another till',
+    });
+    const badPay = { ...paid, id: '01938a6e-0000-7000-8000-000000000011', receiptNo: 'T1-000011', payments: [{ ...paid.payments[0]!, method: 'CHEQUE' }] } as unknown as PosOrder;
+    expect((await push(till1, [event(badPay)])).results[0]).toMatchObject({ status: 'REJECTED', error: expect.stringMatching(/payments/) });
+
+    const pull = await request(app.getHttpServer()).get('/sync/pull').set('Authorization', till1).expect(200);
+    expect(pull.body.settings.receiptHeader).toEqual({ businessName: 'Push Cafe', branchName: 'Push Cafe PC1', address: '1 Main Street, Colombo', phone: null });
   });
 
   it('checks the request, the device and the tenant', async () => {
