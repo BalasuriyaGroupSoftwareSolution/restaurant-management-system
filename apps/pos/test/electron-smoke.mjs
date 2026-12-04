@@ -1,6 +1,7 @@
 // Starts the real Electron app against a fake DineFlow Cloud and walks through
 // pairing, PIN sign-in, a wrong-PIN count, the security settings, and a backup.
 // Run: pnpm --filter @dineflow/pos test:smoke   (after `pnpm build`)
+import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { createServer as createTcpServer } from 'node:net';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -297,12 +298,33 @@ try {
   check(page.url().startsWith('file:'), 'Navigation away from the app is blocked');
   check(await page.getByText('Hello, Nimal').isVisible(), 'The till screen is still there after the blocked navigation');
 
-  app.process().kill('SIGKILL');
+  // Like pulling the plug: kill the whole app at once. On Windows the GPU and
+  // screen processes are separate and must go too, or the till still looks open.
+  const pid = app.process().pid;
+  if (process.platform === 'win32') {
+    try {
+      execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' });
+    } catch {
+      app.process().kill('SIGKILL');
+    }
+  } else {
+    app.process().kill('SIGKILL');
+  }
   await new Promise((r) => setTimeout(r, 500));
 
   // Restart with the cloud gone: the menu and every order are still there.
+  // DineFlow POS runs only once per PC; until Windows has fully closed the old
+  // copy a new one steps aside, so try again for a few seconds.
   cloudDown = true;
-  app = await electron.launch({ executablePath, args, env: { ...process.env, DINEFLOW_USER_DATA: userData } });
+  for (let attempt = 1; ; attempt++) {
+    try {
+      app = await electron.launch({ executablePath, args, env: { ...process.env, DINEFLOW_USER_DATA: userData } });
+      break;
+    } catch (error) {
+      if (attempt >= 10) throw error;
+      await new Promise((r) => setTimeout(r, 2000));
+    }
+  }
   const again = await app.firstWindow();
   await again.getByText('Who is signing in?').waitFor();
   await again.getByRole('button', { name: /Nimal/ }).first().click();
