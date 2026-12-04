@@ -20,7 +20,6 @@ import { LoggerMiddleware } from './logger/logger.middleware.js';
 import { CryptoModule } from './crypto/crypto.module.js';
 import { SeedModule } from './seed/seed.module.js';
 import { UserModule } from './user-domain/user/user.module.js';
-import { RoleModule } from './user-domain/role/role.module.js';
 import { RequestContextMiddleware } from './common/request-context.middleware.js';
 import { EnrichContextGuard } from './common/enrich-context.guard.js';
 import { EmailModule } from './email/email.module.js';
@@ -61,7 +60,6 @@ import { HealthModule } from './health/health.module.js';
     CryptoModule,
     AuthModule,
     UserModule,
-    RoleModule,
     SeedModule,
     StorageModule,
     MediaModule,

@@ -1,5 +1,5 @@
 /**
- * Configuration options for the database seeding process in Odysseus.
+ * Configuration options for the database seeding process in DineFlow.
  */
 export interface SeedOptions {
   adminEmail: string;

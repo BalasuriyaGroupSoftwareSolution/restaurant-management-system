@@ -26,7 +26,7 @@ Default values and development fallbacks are maintained in `example.dev.env`.
 | `NODE_ENV` | No | `development` | String | Environment mode: `development`, `production`, `test`. Controls cookie security, CORS, and logging formats. |
 | `PORT` | No | `3000` | Number | Port on which the HTTP server listens. |
 | `API_URL` | No | `http://localhost:4010` | URL | Public base URL of the API. |
-| `PRODUCT_NAME` | No | `Odysseus` | String | Application display name (used in email subjects and logging metadata). |
+| `PRODUCT_NAME` | No | `DineFlow` | String | Application display name (used in email subjects and logging metadata). |
 | `TRUST_PROXY` | No | `false` | Boolean / Number | Reverse proxy trust level. `false` (direct), `true`, `1` (single hop, e.g. AWS ALB/Nginx), or `2` (Cloudflare + ALB). |
 | `ALLOWED_ORIGINS` | **Yes** | — | Comma-separated URLs | Whitelisted frontend origins (e.g. `http://localhost:4000,https://app.example.com`). No trailing paths. |
 | `AUTH_COOKIE_PREFIXES` | No | `''` | Comma-separated strings | Cookie prefixes paired 1:1 with frontend applications (e.g. `web_,portal_`). |
@@ -57,14 +57,14 @@ Default values and development fallbacks are maintained in `example.dev.env`.
 | `DB_PORT` | No | `5432` | Number | PostgreSQL database port. |
 | `DB_USERNAME` | No | `postgres` | String | PostgreSQL database username. |
 | `DB_PASSWORD` | No | — | String | PostgreSQL database password. |
-| `DB_NAME` | No | `odysseus_db` | String | PostgreSQL database name. |
+| `DB_NAME` | No | `dineflow_db` | String | PostgreSQL database name. |
 | `DB_SSL` | No | `false` | Boolean | Whether to require SSL for database connection. |
 | `DB_TIMEZONE` | No | `UTC` | String | Database connection timezone (default `UTC`). |
 | `DB_SKIP_MIGRATIONS` | No | `false` | Boolean | If `true`, skips automatic database migrations on startup. |
-| `AWS_ACCESS_KEY` | No | `odysseus_garage_key` | String | S3 / Garage access key ID. |
-| `AWS_SECRET_KEY` | No | `odysseus_garage_secret_min16chars` | String | S3 / Garage secret access key (min 16 chars for Garage). |
+| `AWS_ACCESS_KEY` | No | `dineflow_garage_key` | String | S3 / Garage access key ID. |
+| `AWS_SECRET_KEY` | No | `dineflow_garage_secret_min16chars` | String | S3 / Garage secret access key (min 16 chars for Garage). |
 | `AWS_REGION` | No | `us-east-1` | String | S3 SigV4 region (must match `garage.toml`). |
-| `AWS_BUCKET_NAME` | No | `odysseus-bucket` | String | S3 bucket name for storage. |
+| `AWS_BUCKET_NAME` | No | `dineflow-bucket` | String | S3 bucket name for storage. |
 | `AWS_ENDPOINT` | No | `http://localhost:7030` | URL | S3 / Garage endpoint URL. |
 | `AWS_FORCE_PATH_STYLE` | No | `true` | Boolean | Enables path-style URL addressing (`/bucket/key`). |
 | `STORAGE_DELIVERY_MODE` | No | `redirect` | String | Media delivery mode: `redirect` (302 Presigned URL) or `stream` (proxied stream). |

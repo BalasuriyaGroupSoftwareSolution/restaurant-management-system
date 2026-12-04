@@ -1,7 +1,7 @@
-# Odysseus API: Master Architectural Documentation
+# DineFlow API: Master Architectural Documentation
 
-Location: `d:\odysseus\api`.
-A production-ready NestJS starter template engineered with strict type safety, zero `any` types, multi-origin cookie authentication, Google-grade session management, distributed object storage, and automated local developer tooling.
+Location: `apps/api`.
+The DineFlow cloud API, built with strict type safety, zero `any` types, multi-origin cookie authentication, Google-grade session management, distributed object storage, and automated local developer tooling.
 
 ---
 
@@ -18,8 +18,8 @@ A production-ready NestJS starter template engineered with strict type safety, z
 
 ```
 api/
-├── docs/                      # Centralized documentation
-│   ├── odysseus.md    # Master architecture guide (this file)
+├── docs/                      # API documentation
+│   ├── architecture.md        # Master architecture guide (this file)
 │   ├── auth.md                # Comprehensive auth, OAuth, sessions & captcha docs
 │   ├── config.md              # Complete typed ENV_KEYS reference
 │   ├── routing.md             # Multi-origin URL builder and frontend routing
@@ -41,7 +41,7 @@ api/
 │   ├── scheduler/             # BullMQ central repeatable jobs & async worker queue
 │   ├── seed/                  # Database seed runners for initial roles and admin
 │   ├── storage/               # AWS SDK v3 S3 client, Multer-S3 interceptors
-│   ├── user-domain/           # User & Role entities, repositories, DTOs, services
+│   ├── user-domain/           # User entities, repositories, DTOs, services
 │   ├── app.module.ts          # Root NestJS module
 │   └── main.ts                # Application bootstrapper
 └── test/                      # Vitest e2e and integration test configuration
@@ -55,7 +55,7 @@ api/
 | :--- | :--- | :--- |
 | **Multi-Origin Cookie Auth** | ✅ Production Ready | Origin-aware cookie prefixing (`web_`, `portal_`) via `OriginCookieService`. Dev subpaths supported via `DEV_ENTRY_PATHS`. |
 | **Session Management (RTR)** | ✅ Production Ready | Multi-device sessions stored in Redis (`auth:session:${userId}:${sid}`). RTR with 30s grace period and reuse detection. |
-| **Minimal Login & Profile Flow** | ✅ Production Ready | Vitalis-aligned flow: `POST /auth/login` sets HTTP-only cookies and returns `{ id: user.id }`. Frontend immediately requests `GET /auth/profile`. |
+| **Minimal Login & Profile Flow** | ✅ Production Ready | `POST /auth/login` sets HTTP-only cookies and returns `{ id: user.id }`. Frontend immediately requests `GET /auth/profile`. |
 | **Social OAuth** | ✅ Production Ready | Google, Facebook, and GitHub OAuth with single-use Redis state nonce, primary verified email validation, and automatic account linking. |
 | **Partial Unique Indices** | ✅ Production Ready | PostgreSQL partial unique indices on `googleId`, `facebookId`, `githubId` preventing social account collision race conditions. |
 | **Adaptive Captcha** | ✅ Production Ready | Cloudflare Turnstile integration with `AdaptiveCaptchaGuard` (triggers on 3 consecutive failed logins) and `CaptchaGuard` on forgot-password. |
@@ -79,7 +79,7 @@ api/
 ### 4.1 Authentication & Multi-Origin Cookies
 - **Problem Solved**: Modern fullstack apps often have multiple client apps (marketing site, client dashboard, admin portal) accessing one API. Traditional single-cookie auth causes session collisions when logging into multiple apps on the same domain or port.
 - **Solution**: `OriginCookieService` dynamically attaches application prefixes (`web_accessToken`, `portal_accessToken`) based on domain in production, or referer subpaths (`/_Pages/Website`, `/_Pages/Portal`) in local development.
-- **Vitalis Flow Alignment**: `POST /auth/login` validates credentials, sets HTTP-only cookies, and returns strictly `{ id: user.id }`. The frontend immediately invokes `GET /auth/profile` with `credentials: 'include'` to validate that cookies were accepted by the browser and retrieve full profile state.
+- **Login Flow**: `POST /auth/login` validates credentials, sets HTTP-only cookies, and returns strictly `{ id: user.id }`. The frontend immediately invokes `GET /auth/profile` with `credentials: 'include'` to validate that cookies were accepted by the browser and retrieve full profile state.
 
 ### 4.2 Google-Grade Multi-Device Session Security
 - Every authentication event (Local or OAuth) mints a dedicated Session ID (`sid`).

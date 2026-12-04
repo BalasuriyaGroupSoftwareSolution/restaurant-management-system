@@ -47,10 +47,10 @@ export function extractOptions(args: string[]): SeedOptions {
 
 export function buildEmail(env: EnvironmentType, emailId: string): string {
   if (env === 'dev') {
-    return `odysseus.${emailId}@balasuriya-software.com`;
+    return `dineflow.${emailId}@balasuriya-software.com`;
   }
   if (env === 'staging') {
-    return `odysseus.staging.${emailId}@balasuriya-software.com`;
+    return `dineflow.staging.${emailId}@balasuriya-software.com`;
   }
 
   throw new Error('Invalid environment');

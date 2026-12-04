@@ -1,15 +1,15 @@
 services:
-  odysseus-api-dev:
+  dineflow-api-dev:
     build:
       context: ./infra
       dockerfile: Dockerfile.dev
-    container_name: odysseus-api-dev
+    container_name: dineflow-api-dev
     depends_on:
-      odysseus-db-dev:
+      dineflow-db-dev:
         condition: service_healthy
-      odysseus-redis-dev:
+      dineflow-redis-dev:
         condition: service_healthy
-      odysseus-garage-dev:
+      dineflow-garage-dev:
         condition: service_healthy
     ports:
       - '${DOCKER_API_PORT:-3000}:3000'
@@ -17,18 +17,18 @@ services:
       - .:/app
       - ./nest-cli.docker.json:/app/nest-cli.json # override settings in Docker
       - balasuriya-pnpm-dev:/pnpm
-      - odysseus-node-modules-dev:/app/node_modules
-      - odysseus-dist-dev:/app/dist
+      - dineflow-node-modules-dev:/app/node_modules
+      - dineflow-dist-dev:/app/dist
 
-  odysseus-db-dev:
+  dineflow-db-dev:
     image: postgis/postgis:17-3.5-alpine
-    container_name: odysseus-db-dev
+    container_name: dineflow-db-dev
     environment:
       POSTGRES_USER: ${DB_USERNAME}
       POSTGRES_PASSWORD: ${DB_PASSWORD}
       POSTGRES_DB: ${DB_NAME}
     volumes:
-      - odysseus-db-dev:/var/lib/postgresql/data
+      - dineflow-db-dev:/var/lib/postgresql/data
     ports:
       - '${DOCKER_DB_PORT:-5432}:5432'
     healthcheck:
@@ -37,9 +37,9 @@ services:
       timeout: 3s
       retries: 5
 
-  odysseus-redis-dev:
+  dineflow-redis-dev:
     image: redis:7-alpine
-    container_name: odysseus-redis-dev
+    container_name: dineflow-redis-dev
     command: >
       redis-server
       --appendonly yes
@@ -49,16 +49,16 @@ services:
     ports:
       - '${DOCKER_REDIS_PORT:-6379}:6379'
     volumes:
-      - odysseus-redis-dev:/data
+      - dineflow-redis-dev:/data
     healthcheck:
       test: ['CMD', 'redis-cli', '-a', '${REDIS_PASSWORD}', 'ping']
       interval: 5s
       timeout: 3s
       retries: 20
 
-  odysseus-garage-dev:
+  dineflow-garage-dev:
     image: dxflrs/garage:v2.3.0
-    container_name: odysseus-garage-dev
+    container_name: dineflow-garage-dev
     command: ['/garage', 'server', '--single-node', '--default-bucket']
     environment:
       GARAGE_DEFAULT_ACCESS_KEY: ${AWS_ACCESS_KEY}
@@ -68,7 +68,7 @@ services:
     ports:
       - '${DOCKER_GARAGE_PORT:-7030}:3900'
     volumes:
-      - odysseus-garage-dev:/data
+      - dineflow-garage-dev:/data
       - ./infra/garage/garage.toml:/etc/garage.toml:ro
     healthcheck:
       test: ['CMD', '/garage', 'status']
@@ -77,21 +77,21 @@ services:
       retries: 5
 
 volumes:
-  odysseus-node-modules-dev:
-    name: odysseus-node-modules-dev
+  dineflow-node-modules-dev:
+    name: dineflow-node-modules-dev
   balasuriya-pnpm-dev:
     external: true
     name: balasuriya-pnpm-dev
-  odysseus-dist-dev:
-    name: odysseus-dist-dev
-  odysseus-db-dev:
-    name: odysseus-db-dev
-  odysseus-redis-dev:
-    name: odysseus-redis-dev
-  odysseus-garage-dev:
-    name: odysseus-garage-dev
+  dineflow-dist-dev:
+    name: dineflow-dist-dev
+  dineflow-db-dev:
+    name: dineflow-db-dev
+  dineflow-redis-dev:
+    name: dineflow-redis-dev
+  dineflow-garage-dev:
+    name: dineflow-garage-dev
 # Run below command to start the development environment:
 # pnpm run dev
 # DO NOT USE docker compose up as it will not work properly.
 # After API is up and running, seed the database with:
-# docker compose exec odysseus-api-dev pnpm run seed
+# docker compose exec dineflow-api-dev pnpm run seed

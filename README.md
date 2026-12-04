@@ -9,7 +9,7 @@ and API, plus an offline-capable Windows POS.
 apps/
   api/            NestJS API (PostgreSQL, Redis, S3 storage)       -> @dineflow/api
   web/            Cloud dashboard and website (React + Vite)       -> @dineflow/web
-  pos/            Windows POS (Electron + React)                   -> added in Stage 3
+  pos/            Windows POS (Electron + React)                   -> added in Stage 4
 packages/
   shared-types/   Types and constants shared by all apps           -> @dineflow/shared-types
   validation/     Shared validation rules                          -> added in Stage 2
@@ -20,8 +20,7 @@ The workspace is managed with **pnpm** workspaces and **Turborepo**.
 ## First-time setup (Windows, PowerShell)
 
 ```powershell
-corepack enable
-corepack prepare pnpm@12.26.0 --activate
+npm install -g pnpm@12.26.0
 pnpm install
 pnpm build
 pnpm test

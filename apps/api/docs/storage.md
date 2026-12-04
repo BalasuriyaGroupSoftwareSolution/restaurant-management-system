@@ -40,10 +40,10 @@ The backend uses **Garage** (`dxflrs/garage:v2.3.0`), a lightweight S3-compatibl
 | Variable | Description | Default / Example |
 | :--- | :--- | :--- |
 | `DOCKER_GARAGE_PORT` | Host port exposed for Garage S3 API | `7030` |
-| `AWS_ACCESS_KEY` | S3 access key ID for Garage | `odysseus_garage_key` |
-| `AWS_SECRET_KEY` | S3 secret key (min 16 characters for Garage) | `odysseus_garage_secret_min16chars` |
+| `AWS_ACCESS_KEY` | S3 access key ID for Garage | `dineflow_garage_key` |
+| `AWS_SECRET_KEY` | S3 secret key (min 16 characters for Garage) | `dineflow_garage_secret_min16chars` |
 | `AWS_REGION` | S3 SigV4 region (must match garage.toml) | `us-east-1` |
-| `AWS_BUCKET_NAME` | Default bucket name created by Garage | `odysseus-bucket` |
+| `AWS_BUCKET_NAME` | Default bucket name created by Garage | `dineflow-bucket` |
 | `AWS_ENDPOINT` | HTTP URL for Garage S3 endpoint | `http://localhost:7030` |
 | `AWS_FORCE_PATH_STYLE` | Enables path-style addressing (`/bucket/key`) | `true` |
 | `STORAGE_DELIVERY_MODE` | Delivery mode for secure media: `redirect` or `stream` | `redirect` |

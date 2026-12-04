@@ -90,7 +90,7 @@ describe('SeedService', () => {
 
     // Verify Admin User
     expect(result.adminUser).toBeDefined();
-    expect(result.adminUser.email).toBe('odysseus.admin@balasuriya-software.com');
+    expect(result.adminUser.email).toBe('dineflow.admin@balasuriya-software.com');
     expect(result.adminUser.firstName).toBe('Admin');
     expect(result.adminUser.lastName).toBe('User');
     expect(result.adminUser.status).toBe(AccountStatus.Active);
@@ -99,7 +99,7 @@ describe('SeedService', () => {
 
     // Verify Regular User
     expect(result.regularUser).toBeDefined();
-    expect(result.regularUser.email).toBe('odysseus.user@balasuriya-software.com');
+    expect(result.regularUser.email).toBe('dineflow.user@balasuriya-software.com');
     expect(result.regularUser.firstName).toBe('John');
     expect(result.regularUser.lastName).toBe('Doe');
     expect(result.regularUser.status).toBe(AccountStatus.Active);

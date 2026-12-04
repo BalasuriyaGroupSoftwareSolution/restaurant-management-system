@@ -1,8 +1,8 @@
 {
   "name": "@dineflow/api",
   "version": "0.0.1",
-  "description": "",
-  "author": "",
+  "description": "DineFlow cloud API",
+  "author": "Balasuriya Group Software Solutions",
   "private": true,
   "license": "UNLICENSED",
   "type": "module",

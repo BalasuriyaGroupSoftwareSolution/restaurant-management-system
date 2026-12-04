@@ -1,6 +1,6 @@
-# Odysseus API
+# DineFlow API
 
-Production-ready NestJS API template featuring multi-origin authentication, Google-grade multi-device sessions with Refresh Token Rotation (RTR), structured logging, and resilient email domain validation.
+The DineFlow cloud API (NestJS), with multi-origin authentication, Google-grade multi-device sessions with Refresh Token Rotation (RTR), structured logging, and resilient email domain validation.
 
 ---
 
@@ -8,7 +8,7 @@ Production-ready NestJS API template featuring multi-origin authentication, Goog
 
 Comprehensive documentation is available in the [`docs/`](./docs/) directory:
 
-- [**Master Architecture Guide**](./docs/odysseus.md): Complete system map, implementation matrix, submodules, and development workflows.
+- [**Master Architecture Guide**](./docs/architecture.md): Complete system map, implementation matrix, submodules, and development workflows.
 - [**Authentication & Multi-Device Sessions**](./docs/auth.md): Cookie-based multi-origin authentication, Google-grade multi-device sessions, Refresh Token Rotation (RTR), compromise detection, adaptive captcha, and single-use OAuth state nonces.
 - [**Configuration Guide**](./docs/config.md): Detailed reference of all environment variables (`ENV_KEYS`), reverse proxy setups, Redis, email, BullMQ, and logging configurations.
 - [**Routing Module**](./docs/routing.md): Dynamic multi-origin URL resolution and link generation for emails and password reset flows.
@@ -19,7 +19,7 @@ Comprehensive documentation is available in the [`docs/`](./docs/) directory:
 ## Key Features
 
 - **Multi-Origin & Prefixed Cookies**: Support for multiple frontend clients (website, customer portal, admin console) on the same domain without cookie collisions.
-- **Vitalis-Aligned Auth & Cookie Verification**: `POST /auth/login` sets HTTP-only cookies and returns `{ id: user.id }`; client calls `GET /auth/profile` to immediately verify cookie acceptance and retrieve user data.
+- **Cookie-Verified Login**: `POST /auth/login` sets HTTP-only cookies and returns `{ id: user.id }`; client calls `GET /auth/profile` to immediately verify cookie acceptance and retrieve user data.
 - **Google-Grade Multi-Device Session Management**:
   - Independent session IDs (`sid`) per device.
   - Refresh Token Rotation (RTR) with automatic reuse/theft detection.

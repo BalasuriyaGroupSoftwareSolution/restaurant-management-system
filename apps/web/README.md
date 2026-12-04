@@ -1,4 +1,4 @@
-# Odysseus Web
+# DineFlow Web
 
 A modern, multi-entry React 19 + TypeScript + Vite frontend architecture serving both public and authenticated customer application domains (`Website` and `Portal`) with zero-collision HTTP-only cookie authentication.
 
@@ -34,7 +34,7 @@ web/
 
 ---
 
-## 2. Authentication Flow (Vitalis Parity)
+## 2. Authentication Flow
 
 1. **Cookie-Based Transport**:
    - Every request made via `APIMethods` automatically passes `credentials: 'include'`.

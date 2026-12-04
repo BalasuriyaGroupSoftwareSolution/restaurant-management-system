@@ -19,7 +19,7 @@ export const emailTemplates: Record<string, PreviewTemplate> = {
     generate: () =>
       createEmailVerificationEmail({
         firstName: 'Alex',
-        productName: 'Odysseus',
+        productName: 'DineFlow',
         verificationUrl: `${PREVIEW_APP_URL}/verify-email?token=sample-verification-token`,
       }),
   },
@@ -30,7 +30,7 @@ export const emailTemplates: Record<string, PreviewTemplate> = {
     generate: () =>
       createPasswordResetEmail({
         firstName: 'Alex',
-        productName: 'Odysseus',
+        productName: 'DineFlow',
         resetUrl: `${PREVIEW_APP_URL}/reset-password?token=sample-reset-token`,
       }),
   },

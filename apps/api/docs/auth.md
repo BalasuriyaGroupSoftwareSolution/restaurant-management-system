@@ -226,7 +226,7 @@ Location: `src/captcha`.
 
 ## 9. Typical Frontend Integration Flow
 
-1. **Login Flow (Vitalis Parity)**:
+1. **Login Flow**:
    - Client sends credentials to `POST /auth/login`.
    - The server validates credentials, sets HTTP-only cookies (`access_token`, `refresh_token`), and responds with strictly `{ id: user.id }`.
    - The frontend immediately calls `GET /auth/profile` with `credentials: 'include'`:
