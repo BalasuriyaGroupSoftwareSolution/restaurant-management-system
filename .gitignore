@@ -31,3 +31,4 @@ dist/
 dist-website/
 dist-portal/
 coverage/
+dump.rdb

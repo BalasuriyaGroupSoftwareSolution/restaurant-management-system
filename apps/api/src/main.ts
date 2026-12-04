@@ -60,6 +60,8 @@ async function bootstrap() {
     next();
   });
   app.enableCors(createCorsOptions(configService));
+  // A till uploads up to 50 orders at once (POST /sync/push); the default 100 KB is too small.
+  app.useBodyParser('json', { limit: '2mb' });
 
   app.useGlobalPipes(
     new NullBytePipe(),

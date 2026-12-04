@@ -1,6 +1,8 @@
 import {
   DEVICE_AUTH_SCHEME,
   type SyncPullResponse,
+  type SyncPushEvent,
+  type SyncPushResponse,
   type TerminalPairingResult,
   type TerminalStaffSnapshot,
 } from '@dineflow/shared-types';
@@ -78,6 +80,18 @@ export class CloudClient {
     const query = new URLSearchParams({ limit: '500' });
     if (cursor) query.set('cursor', cursor);
     return this.request<SyncPullResponse>(`${creds.apiUrl}/sync/pull?${query}`, { headers: this.auth(creds) }, true);
+  }
+
+  push(creds: DeviceCredentials, events: SyncPushEvent[]): Promise<SyncPushResponse> {
+    return this.request<SyncPushResponse>(
+      `${creds.apiUrl}/sync/push`,
+      { method: 'POST', headers: { ...this.auth(creds), 'Content-Type': 'application/json' }, body: JSON.stringify({ events }) },
+      true,
+    );
+  }
+
+  syncState(creds: DeviceCredentials): Promise<{ lastReceiptSeq: number }> {
+    return this.request<{ lastReceiptSeq: number }>(`${creds.apiUrl}/sync/state`, { headers: this.auth(creds) }, true);
   }
 
   private auth(creds: DeviceCredentials): Record<string, string> {

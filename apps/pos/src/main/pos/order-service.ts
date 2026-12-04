@@ -1,5 +1,5 @@
-import { calculateOrder, type CountryTaxPack, type OrderDiscount } from '@dineflow/tax-core';
-import { Permission, type BranchMenu } from '@dineflow/shared-types';
+import { calculateOrder, type CountryTaxPack, type OrderInput } from '@dineflow/tax-core';
+import { Permission, orderTaxInput, type BranchMenu } from '@dineflow/shared-types';
 import { audit, getMeta, setMeta, type PosDatabase } from '../db/database.js';
 import { localDate, uuidv7 } from '../ids.js';
 import type { PinAuth } from './pin-auth.js';
@@ -413,19 +413,8 @@ export class OrderService {
 
   private recalculate(orderId: string, pack: CountryTaxPack): void {
     const order = this.get(orderId);
-    const live = order.lines.filter((l) => !l.voidedAt);
-    const result = calculateOrder(pack, {
-      date: order.businessDate,
-      orderDiscount: order.orderDiscount as OrderDiscount,
-      lines: live.map((l) => ({
-        id: l.id,
-        quantity: l.quantity,
-        unitPriceMinor: l.unitPriceMinor,
-        priceMode: l.priceMode as 'INCLUSIVE' | 'EXCLUSIVE',
-        taxCategory: l.taxCategory as 'STANDARD',
-        lineDiscountMinor: l.lineDiscountMinor,
-      })),
-    });
+    const input = orderTaxInput(order);
+    const result = calculateOrder(pack, input as OrderInput);
     const setLine = this.db.prepare('UPDATE order_lines SET tax_minor = ?, total_minor = ? WHERE id = ?');
     for (const l of result.lines) setLine.run(l.taxMinor, l.totalMinor, l.id);
     this.db.prepare(`UPDATE order_lines SET tax_minor = 0, total_minor = 0 WHERE order_id = ? AND voided_at IS NOT NULL`).run(orderId);

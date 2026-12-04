@@ -1,3 +1,5 @@
+import { SalesOrderEntity } from '../sync/entities/sales-order.entity.js';
+import { SyncEventEntity } from '../sync/entities/sync-event.entity.js';
 import { UserEntity } from '../user-domain/user/entities/user.entity.js';
 import { MediaAssetEntity } from '../media/entities/media-asset.entity.js';
 import {
@@ -21,4 +23,6 @@ export const ENTITIES = [
   StaffMemberEntity,
   RolePermissionsEntity,
   ...CATALOG_ENTITIES,
+  SalesOrderEntity,
+  SyncEventEntity,
 ];

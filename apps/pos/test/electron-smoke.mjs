@@ -31,7 +31,13 @@ const menuLog = [
   product('p-biryani', 'Biryani', 180000, 1),
 ];
 
-const cloud = createServer((req, res) => {
+// The cloud's copy of each order the till uploaded (highest version wins), and the event keys it has seen.
+const cloudOrders = new Map();
+const seenKeys = new Set();
+let cloudDown = false;
+
+const cloud = createServer(async (req, res) => {
+  if (cloudDown) return req.socket.destroy();
   const send = (status, body) => {
     res.writeHead(status, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify(body));
@@ -39,6 +45,23 @@ const cloud = createServer((req, res) => {
   if (req.url === '/terminals/pair') return send(200, PAIRED);
   if (req.headers.authorization !== `Device ${PAIRED.terminalId}.${PAIRED.deviceSecret}`) return send(401, { message: 'no' });
   if (req.url === '/terminals/me/staff') return send(200, snapshot);
+  if (req.url === '/sync/push') {
+    let raw = '';
+    for await (const chunk of req) raw += chunk;
+    const { events } = JSON.parse(raw);
+    const results = events.map((e) => {
+      if (seenKeys.has(e.idempotencyKey)) return { idempotencyKey: e.idempotencyKey, status: 'DUPLICATE' };
+      seenKeys.add(e.idempotencyKey);
+      if ((cloudOrders.get(e.aggregateId)?.version ?? 0) >= e.payload.version) return { idempotencyKey: e.idempotencyKey, status: 'STALE' };
+      cloudOrders.set(e.aggregateId, e.payload);
+      return { idempotencyKey: e.idempotencyKey, status: 'APPLIED' };
+    });
+    return send(200, { results, serverTime: new Date().toISOString() });
+  }
+  if (req.url === '/sync/state') {
+    const seqs = [...cloudOrders.values()].map((o) => Number(o.receiptNo.split('-')[1]));
+    return send(200, { lastReceiptSeq: Math.max(0, ...seqs) });
+  }
   if (req.url === '/terminals/me') return send(200, { id: PAIRED.terminalId, status: 'ACTIVE' });
   if (req.url.startsWith('/sync/pull')) {
     const from = Number(new URL(req.url, 'http://x').searchParams.get('cursor') ?? '0');
@@ -138,6 +161,10 @@ try {
   await page.getByRole('button', { name: 'Send to kitchen' }).click();
   await page.getByText('sent to kitchen').waitFor();
   check(true, 'Order sent to the kitchen');
+  const sentAt = Date.now();
+  const first = () => [...cloudOrders.values()][0];
+  while (first()?.status !== 'SENT_TO_KITCHEN' && Date.now() - sentAt < 30_000) await new Promise((r) => setTimeout(r, 250));
+  check(first()?.status === 'SENT_TO_KITCHEN', `The order reached the cloud, as sent to the kitchen, in ${Math.round((Date.now() - sentAt) / 1000)} s`);
 
   // 50 more orders through the app's own bridge, then the app is killed without warning.
   const taken = await page.evaluate(async () => {
@@ -162,7 +189,7 @@ try {
   await new Promise((r) => setTimeout(r, 500));
 
   // Restart with the cloud gone: the menu and every order are still there.
-  cloud.close();
+  cloudDown = true;
   app = await electron.launch({ executablePath, args, env: { ...process.env, DINEFLOW_USER_DATA: userData } });
   const again = await app.firstWindow();
   await again.getByText('Who is signing in?').waitFor();
@@ -175,6 +202,12 @@ try {
   check(survived === 51, `After the app was killed, all 51 orders are still there (got ${survived})`);
   await again.getByTestId('open-order').first().waitFor();
   check(true, 'Open orders shown after the restart');
+
+  // The internet comes back: everything left in the outbox reaches the cloud, once.
+  cloudDown = false;
+  await again.getByText('All orders uploaded').waitFor({ timeout: 90_000 });
+  check(cloudOrders.size === 51, `Back online: the cloud has all 51 orders (got ${cloudOrders.size})`);
+  check([...cloudOrders.values()].every((o) => o.lines.length >= 1 && o.totalMinor > 0), 'Each order arrived with its items and total');
 } catch (error) {
   check(false, String(error));
   const page = app.windows()[0];

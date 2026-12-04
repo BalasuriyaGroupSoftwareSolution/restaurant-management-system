@@ -1,0 +1,181 @@
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { DataSource, Repository, type EntityManager } from 'typeorm';
+import {
+  orderTaxInput,
+  SyncPushStatus,
+  type PosOrder,
+  type SyncPushResponse,
+  type SyncPushResult,
+} from '@dineflow/shared-types';
+import { calculateOrder, type CountryTaxPack, type OrderInput } from '@dineflow/tax-core';
+import { TenantEntity } from '../tenancy/entities/tenant.entity.js';
+import type { TerminalEntity } from '../tenancy/entities/terminal.entity.js';
+import { BranchEntity } from '../tenancy/entities/branch.entity.js';
+import { isUniqueViolation } from '../tenancy/db-errors.js';
+import { assertBranchAccess } from '../tenancy/context/roles.js';
+import type { TenantContext } from '../tenancy/context/tenant-context.js';
+import { generateShortId } from '../utils/id-generator.util.js';
+import { TAX_PACKS } from '../catalog/tax/tax-pack.service.js';
+import { SalesOrderEntity, TaxCheck } from './entities/sales-order.entity.js';
+import { SyncEventEntity } from './entities/sync-event.entity.js';
+import { orderSnapshotProblem } from './order-snapshot.js';
+import type { SyncPushEventDto } from './sync-push.dto.js';
+
+/**
+ * Receives the changes a till saved while it took orders (POST /sync/push).
+ *
+ * Each event is handled in its own transaction:
+ * 1. It is written to `sync_event`. If that idempotency key is already there,
+ *    this is a retry: nothing else happens and the answer is DUPLICATE.
+ * 2. An order event updates `sales_order`, but only if it is newer than what
+ *    the cloud has (higher version). An older one is kept in the log as STALE.
+ * 3. The cloud recalculates the order's tax with the same country pack and
+ *    flags any difference. A sale is never refused because of its totals.
+ *
+ * Tenant, branch and till always come from the device credentials.
+ */
+@Injectable()
+export class SyncPushService {
+  constructor(
+    private readonly dataSource: DataSource,
+    @InjectRepository(TenantEntity) private readonly tenants: Repository<TenantEntity>,
+    @InjectRepository(SalesOrderEntity) private readonly orders: Repository<SalesOrderEntity>,
+    @InjectRepository(BranchEntity) private readonly branches: Repository<BranchEntity>,
+  ) {}
+
+  async push(terminal: TerminalEntity, events: SyncPushEventDto[]): Promise<SyncPushResponse> {
+    const tenant = await this.tenants.findOneByOrFail({ id: terminal.tenantId });
+    const pack = TAX_PACKS.get(tenant.countryCode) ?? null;
+    const results: SyncPushResult[] = [];
+    for (const event of events) results.push(await this.applyWithRetry(terminal, pack, event));
+    return { results, serverTime: new Date().toISOString() };
+  }
+
+  /** The highest receipt number the cloud has from this till, so a till restored from a backup never reuses one. */
+  async lastReceiptSeq(terminal: TerminalEntity): Promise<number> {
+    const [row] = (await this.dataSource.query(
+      `SELECT coalesce(max(((regexp_match("receiptNo", '-([0-9]+)$'))[1])::bigint), 0) AS seq
+         FROM sales_order WHERE "tenantId" = $1 AND "terminalId" = $2`,
+      [terminal.tenantId, terminal.id],
+    )) as { seq: string }[];
+    return Number(row?.seq ?? 0);
+  }
+
+  /** Orders that reached the cloud for one branch and trading day (dashboard). */
+  async listForBranch(ctx: TenantContext, branchId: string, businessDate: string) {
+    assertBranchAccess(ctx, branchId);
+    if (!(await this.branches.existsBy({ id: branchId, tenantId: ctx.tenantId }))) throw new NotFoundException('Branch not found');
+    const rows = await this.orders.find({
+      where: { tenantId: ctx.tenantId, branchId, businessDate },
+      order: { openedAt: 'ASC' },
+    });
+    return rows.map((o) => ({
+      id: o.id,
+      posOrderId: o.posOrderId,
+      receiptNo: o.receiptNo,
+      status: o.status,
+      channel: o.channel,
+      tableLabel: o.tableLabel,
+      customerName: o.customerName,
+      totalMinor: o.totalMinor,
+      taxMinor: o.taxMinor,
+      lineCount: o.snapshot.lines.filter((l) => !l.voidedAt).length,
+      openedAt: o.openedAt,
+      version: o.version,
+      taxCheck: o.taxCheck,
+      updatedAt: o.updatedAt,
+    }));
+  }
+
+  private async applyWithRetry(terminal: TerminalEntity, pack: CountryTaxPack | null, event: SyncPushEventDto): Promise<SyncPushResult> {
+    try {
+      return await this.dataSource.transaction((m) => this.apply(m, terminal, pack, event));
+    } catch (error) {
+      // Two pushes racing to create the same order: the second simply runs again.
+      if (isUniqueViolation(error)) return this.dataSource.transaction((m) => this.apply(m, terminal, pack, event));
+      throw error;
+    }
+  }
+
+  private async apply(m: EntityManager, terminal: TerminalEntity, pack: CountryTaxPack | null, event: SyncPushEventDto): Promise<SyncPushResult> {
+    const key = event.idempotencyKey;
+    const inserted = (await m.query(
+      `INSERT INTO sync_event (id, "tenantId", "branchId", "terminalId", "idempotencyKey", type, "aggregateId", payload, "deviceCreatedAt", status)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'RECEIVED')
+       ON CONFLICT ("tenantId", "idempotencyKey") DO NOTHING
+       RETURNING id`,
+      [generateShortId(), terminal.tenantId, terminal.branchId, terminal.id, key, event.type, event.aggregateId, JSON.stringify(event.payload), event.createdAt],
+    )) as { id: string }[];
+    if (inserted.length === 0) return { idempotencyKey: key, status: SyncPushStatus.Duplicate };
+    const eventId = inserted[0]!.id;
+
+    const outcome = await this.applyOrder(m, terminal, pack, event);
+    await m.update(SyncEventEntity, { id: eventId }, { status: outcome.status, error: outcome.error ?? null });
+    return { idempotencyKey: key, ...outcome };
+  }
+
+  private async applyOrder(
+    m: EntityManager,
+    terminal: TerminalEntity,
+    pack: CountryTaxPack | null,
+    event: SyncPushEventDto,
+  ): Promise<Omit<SyncPushResult, 'idempotencyKey'>> {
+    const reject = (error: string) => ({ status: SyncPushStatus.Rejected, error });
+    if (!event.type.startsWith('order.')) return reject(`Unknown event type ${event.type}`);
+    const problem = orderSnapshotProblem(event.payload, event.aggregateId);
+    if (problem) return reject(`Order is incomplete or invalid: ${problem}`);
+    const order = event.payload as unknown as PosOrder;
+    if (!order.receiptNo.startsWith(`${terminal.code}-`)) return reject(`Receipt ${order.receiptNo} was not numbered by till ${terminal.code}`);
+
+    const existing = await m.findOne(SalesOrderEntity, {
+      where: { tenantId: terminal.tenantId, posOrderId: order.id },
+      lock: { mode: 'pessimistic_write' },
+    });
+    if (existing && existing.terminalId !== terminal.id) return reject('This order belongs to another till');
+    if (existing && existing.version >= order.version) return { status: SyncPushStatus.Stale };
+
+    const check = this.checkTax(pack, order);
+    const row = m.create(SalesOrderEntity, {
+      ...(existing ? { id: existing.id } : {}),
+      tenantId: terminal.tenantId,
+      branchId: terminal.branchId,
+      terminalId: terminal.id,
+      posOrderId: order.id,
+      receiptNo: order.receiptNo,
+      status: order.status,
+      channel: order.channel,
+      tableLabel: order.tableLabel,
+      customerName: order.customerName,
+      netMinor: order.netMinor,
+      taxMinor: order.taxMinor,
+      totalMinor: order.totalMinor,
+      discountMinor: order.discountMinor,
+      packVersion: order.packVersion,
+      businessDate: order.businessDate,
+      openedAt: new Date(order.openedAt),
+      version: order.version,
+      snapshot: order,
+      taxCheck: check.taxCheck,
+      taxCheckDetail: check.detail,
+    });
+    await m.save(row);
+    return { status: SyncPushStatus.Applied };
+  }
+
+  /** Recalculates with the cloud's copy of the same tax pack. */
+  private checkTax(pack: CountryTaxPack | null, order: PosOrder): { taxCheck: TaxCheck; detail: SalesOrderEntity['taxCheckDetail'] } {
+    if (!pack || pack.version !== order.packVersion) return { taxCheck: TaxCheck.NotChecked, detail: null };
+    let r;
+    try {
+      r = calculateOrder(pack, orderTaxInput(order) as OrderInput);
+    } catch {
+      // e.g. a tax category this pack does not know: keep the sale, flag it.
+      return { taxCheck: TaxCheck.Mismatch, detail: null };
+    }
+    const same = r.netMinor === order.netMinor && r.taxMinor === order.taxMinor && r.totalMinor === order.totalMinor;
+    return same
+      ? { taxCheck: TaxCheck.Ok, detail: null }
+      : { taxCheck: TaxCheck.Mismatch, detail: { netMinor: r.netMinor, taxMinor: r.taxMinor, totalMinor: r.totalMinor } };
+  }
+}

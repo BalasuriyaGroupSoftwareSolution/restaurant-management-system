@@ -3,38 +3,13 @@ import { join } from 'node:path';
 import { writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
-import { PosService } from './pos-service.js';
-import { CloudClient } from '../cloud/cloud-client.js';
-import { FakeCloud, FakeProtector, keyStore, tempDir } from '../test-helpers.js';
+import { keyStore, setUpSellingTill } from '../test-helpers.js';
 import { openPosDatabase } from '../db/database.js';
 
-const NIMAL = 'staff0000001'; // CASHIER, max 10% discount, no void-after-send
 const KUMARI = 'staff0000002'; // MANAGER
+const NIMAL = 'staff0000001'; // CASHIER, max 10% discount, no void-after-send
 
-async function setUp() {
-  const dir = tempDir();
-  const cloud = new FakeCloud();
-  // Give the cashier and manager the permissions Stage 6 checks.
-  cloud.snapshot.roles = [
-    { role: 'CASHIER', permissions: ['order.take', 'order.void_before_send', 'discount.apply', 'payment.take'], maxDiscountPercent: 10, version: 0 },
-    { role: 'MANAGER', permissions: ['order.take', 'order.void_before_send', 'order.void_after_send', 'discount.apply', 'settings.manage'], maxDiscountPercent: 100, version: 0 },
-    { role: 'WAITER', permissions: ['order.take'], maxDiscountPercent: 0, version: 0 },
-  ];
-  const protector = new FakeProtector(3);
-  const clock = { now: Date.parse('2026-12-04T05:00:00Z') };
-  const make = () =>
-    new PosService({
-      dbFile: join(dir, 'pos.db'),
-      backupDir: join(dir, 'backups'),
-      keys: keyStore(dir, protector),
-      cloud: new CloudClient(cloud.fetch),
-      now: () => clock.now,
-    });
-  const pos = make();
-  await pos.pair('https://api.dineflow.example.com', 'ABCD2345');
-  await pos.pin.signIn(NIMAL, '2580');
-  return { dir, cloud, clock, make, pos, protector };
-}
+const setUp = () => setUpSellingTill();
 
 describe('Order taking', () => {
   it('takes a dine-in order with sizes and extras, priced by the shared tax engine', async () => {

@@ -10,6 +10,7 @@ import { PinAuth } from './pin-auth.js';
 import { saveStaffSnapshot } from './staff-sync.js';
 import { BackupService } from './backup.js';
 import { MenuSync } from '../cloud/menu-sync.js';
+import { OutboxPusher } from '../cloud/outbox-push.js';
 import { POS_TAX_PACKS } from './tax-packs.js';
 import { OrderService, type OrderContext } from './order-service.js';
 import type { BranchMenu } from '@dineflow/shared-types';
@@ -35,6 +36,7 @@ export class PosService {
   private terminals: TerminalStore;
   private auth: PinAuth;
   private menus: MenuSync;
+  private outbox: OutboxPusher;
   private orderService: OrderService;
   private readonly backups: BackupService;
   private readonly cloud: CloudClient;
@@ -49,6 +51,7 @@ export class PosService {
     this.terminals = new TerminalStore(this.db, options.keys);
     this.auth = new PinAuth(this.db, this.now);
     this.menus = new MenuSync(this.db, this.cloud);
+    this.outbox = new OutboxPusher(this.db, this.cloud, this.now);
     this.orderService = this.makeOrders();
   }
 
@@ -119,6 +122,7 @@ export class PosService {
       blocks,
       canSell: blocks.length === 0,
       session: this.auth.current(),
+      outbox: this.outbox.counts(),
       appVersion: this.options.appVersion ?? '0.0.0',
     };
   }
@@ -152,9 +156,18 @@ export class PosService {
       saveStaffSnapshot(this.db, snapshot);
       setMeta(this.db, 'last_check_in_at', new Date(this.now()).toISOString());
       await this.menus.pull(creds, new Date(this.now()));
-      // A restored backup may be missing recent changes; staff and menu are now
-      // fresh, so it may sell again. (Stage 7 also waits for the outbox push.)
-      setMeta(this.db, 'needs_resync', null);
+      try {
+        await this.outbox.push(creds, { force: true });
+      } catch (error) {
+        // A failed upload must not stop the check-in (and so, after 72 hours, selling). It retries on its own.
+        if (error instanceof DeviceRevokedError) throw error;
+      }
+      // Never reuse a receipt number the cloud already has (matters after a backup restore).
+      const { lastReceiptSeq } = await this.cloud.syncState(creds);
+      if (lastReceiptSeq > Number(getMeta(this.db, 'receipt_seq') ?? '0')) setMeta(this.db, 'receipt_seq', String(lastReceiptSeq));
+      // A restored backup may be missing recent changes. Staff, menu and receipt
+      // numbers are now fresh and the outbox is sent, so it may sell again.
+      if (this.outbox.counts().pending === 0) setMeta(this.db, 'needs_resync', null);
       this.online = true;
       return { ok: true };
     } catch (error) {
@@ -174,6 +187,26 @@ export class PosService {
     if (!creds) return { ok: false, message: 'This till is not paired' };
     try {
       await this.menus.pull(creds, new Date(this.now()));
+      this.online = true;
+      return { ok: true };
+    } catch (error) {
+      if (error instanceof DeviceRevokedError) {
+        this.terminals.markRevoked();
+        this.auth.signOut();
+        audit(this.db, 'terminal.revoked', null);
+      }
+      if (error instanceof CloudUnreachableError) this.online = false;
+      return { ok: false, message: describe(error) };
+    }
+  }
+
+  /** Sends saved orders to the cloud. Runs every few seconds; does nothing when there is nothing to send. */
+  async pushOutbox(): Promise<ActionResult> {
+    const creds = this.terminals.credentials();
+    if (!creds) return { ok: false, message: 'This till is not paired' };
+    if (this.outbox.counts().pending === 0) return { ok: true };
+    try {
+      await this.outbox.push(creds);
       this.online = true;
       return { ok: true };
     } catch (error) {
@@ -224,6 +257,7 @@ export class PosService {
       this.terminals = new TerminalStore(this.db, this.options.keys);
       this.auth = new PinAuth(this.db, this.now);
       this.menus = new MenuSync(this.db, this.cloud);
+      this.outbox = new OutboxPusher(this.db, this.cloud, this.now);
       this.orderService = this.makeOrders();
       setMeta(this.db, 'needs_resync', new Date(this.now()).toISOString());
       audit(this.db, 'backup.restored', null, { file: name });

@@ -2,8 +2,18 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import bcrypt from 'bcryptjs';
-import type { MenuChange, SyncPullResponse, TerminalPairingResult, TerminalStaffSnapshot } from '@dineflow/shared-types';
+import type {
+  MenuChange,
+  PosOrder,
+  SyncPullResponse,
+  SyncPushEvent,
+  SyncPushResult,
+  TerminalPairingResult,
+  TerminalStaffSnapshot,
+} from '@dineflow/shared-types';
 import { KeyStore, type Protector } from './secrets.js';
+import { PosService } from './pos/pos-service.js';
+import { CloudClient } from './cloud/cloud-client.js';
 
 /** Stands in for Windows DPAPI: a per-"PC" XOR key. Another FakeProtector cannot read this one's data. */
 export class FakeProtector implements Protector {
@@ -57,7 +67,14 @@ type Handler = (url: string, init?: RequestInit) => Response | Promise<Response>
 
 /** A fake DineFlow Cloud. Set `mode` to simulate the internet going away or the till being disabled. */
 export class FakeCloud {
-  mode: 'ok' | 'offline' | 'revoked' = 'ok';
+  /** loseAnswer: the cloud saves a push but the till never hears back (e.g. Wi-Fi drops mid-request). */
+  mode: 'ok' | 'offline' | 'revoked' | 'loseAnswer' = 'ok';
+  /** Every pushed event the cloud kept, by idempotency key, and how many times each was applied. */
+  received = new Map<string, SyncPushEvent>();
+  applied = new Map<string, number>();
+  /** The cloud's copy of each order (highest version wins). */
+  orders = new Map<string, PosOrder>();
+  pushBatches: number[] = [];
   calls: string[] = [];
   snapshot = staffSnapshot();
   /** The cloud's change log. The cursor is simply how many entries the till has seen. */
@@ -96,11 +113,38 @@ export class FakeCloud {
         };
         return json(200, body);
       }
+      if (u.endsWith('/sync/push')) return this.push(JSON.parse(String(init?.body)) as { events: SyncPushEvent[] });
+      if (u.endsWith('/sync/state')) {
+        const seqs = [...this.orders.values()].map((o) => Number(o.receiptNo.split('-')[1]));
+        return json(200, { lastReceiptSeq: Math.max(0, ...seqs) });
+      }
       if (u.endsWith('/terminals/me')) return json(200, { id: PAIRED.terminalId, status: 'ACTIVE' });
       return json(404, { message: 'Not found' });
     };
     return handler(url, init);
   }) as typeof fetch;
+
+  private push({ events }: { events: SyncPushEvent[] }): Response {
+    this.pushBatches.push(events.length);
+    const results: SyncPushResult[] = events.map((e) => {
+      if (this.received.has(e.idempotencyKey)) return { idempotencyKey: e.idempotencyKey, status: 'DUPLICATE' };
+      this.received.set(e.idempotencyKey, e);
+      const order = e.payload as PosOrder;
+      if (!order.receiptNo.startsWith(`${PAIRED.terminalCode}-`)) {
+        return { idempotencyKey: e.idempotencyKey, status: 'REJECTED', error: 'Receipt was not numbered by this till' };
+      }
+      this.applied.set(e.idempotencyKey, (this.applied.get(e.idempotencyKey) ?? 0) + 1);
+      const had = this.orders.get(order.id);
+      if (had && had.version >= order.version) return { idempotencyKey: e.idempotencyKey, status: 'STALE' };
+      this.orders.set(order.id, order);
+      return { idempotencyKey: e.idempotencyKey, status: 'APPLIED' };
+    });
+    if (this.mode === 'loseAnswer') {
+      this.mode = 'ok';
+      throw new TypeError('fetch failed: connection reset');
+    }
+    return json(200, { results, serverTime: new Date().toISOString() });
+  }
 }
 
 function json(status: number, body: unknown): Response {
@@ -125,3 +169,29 @@ export function sampleMenu(): MenuChange[] {
 }
 
 export const PRODUCT_BASE = base;
+
+/** A paired till with a menu, the cashier Nimal signed in, and Stage 6 permissions. */
+export async function setUpSellingTill() {
+  const dir = tempDir();
+  const cloud = new FakeCloud();
+  // Give the cashier and manager the permissions Stage 6 checks.
+  cloud.snapshot.roles = [
+    { role: 'CASHIER', permissions: ['order.take', 'order.void_before_send', 'discount.apply', 'payment.take'], maxDiscountPercent: 10, version: 0 },
+    { role: 'MANAGER', permissions: ['order.take', 'order.void_before_send', 'order.void_after_send', 'discount.apply', 'settings.manage'], maxDiscountPercent: 100, version: 0 },
+    { role: 'WAITER', permissions: ['order.take'], maxDiscountPercent: 0, version: 0 },
+  ];
+  const protector = new FakeProtector(3);
+  const clock = { now: Date.parse('2026-12-04T05:00:00Z') };
+  const make = () =>
+    new PosService({
+      dbFile: join(dir, 'pos.db'),
+      backupDir: join(dir, 'backups'),
+      keys: keyStore(dir, protector),
+      cloud: new CloudClient(cloud.fetch),
+      now: () => clock.now,
+    });
+  const pos = make();
+  await pos.pair('https://api.dineflow.example.com', 'ABCD2345');
+  await pos.pin.signIn('staff0000001', '2580');
+  return { dir, cloud, clock, make, pos, protector };
+}

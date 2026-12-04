@@ -3,6 +3,7 @@ import { ProtectedRoute } from '../../../ProtectedRoute';
 import { Dashboard } from '../Dashboard/Dashboard';
 import { Settings } from '../Settings/Settings';
 import { MenuPage } from '../Menu/MenuPage';
+import { OrdersPage } from '../Orders/OrdersPage';
 import { AuthRoutes } from './AuthRoutes';
 import { PORTAL_ROUTES } from './definitions/portal-routes.def';
 
@@ -31,6 +32,14 @@ export function AllRoutes() {
         element={
           <ProtectedRoute>
             <MenuPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path={PORTAL_ROUTES.ORDERS}
+        element={
+          <ProtectedRoute>
+            <OrdersPage />
           </ProtectedRoute>
         }
       />

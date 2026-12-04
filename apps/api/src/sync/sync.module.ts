@@ -3,14 +3,22 @@ import { TypeOrmModule } from '@nestjs/typeorm';
 import { TenancyModule } from '../tenancy/tenancy.module.js';
 import { CatalogModule } from '../catalog/catalog.module.js';
 import { TenantEntity } from '../tenancy/entities/tenant.entity.js';
+import { BranchEntity } from '../tenancy/entities/branch.entity.js';
 import { SyncService } from './sync.service.js';
-import { SyncController } from './sync.controller.js';
+import { SyncPushService } from './sync-push.service.js';
+import { BranchOrdersController, SyncController } from './sync.controller.js';
+import { SalesOrderEntity } from './entities/sales-order.entity.js';
+import { SyncEventEntity } from './entities/sync-event.entity.js';
 
-/** Stage 5: the menu feed for POS tills (/sync/pull). Stage 7 adds /sync/push. */
+/** POS tills: the menu feed (/sync/pull, Stage 5) and order upload (/sync/push, Stage 7). */
 @Module({
-  imports: [TenancyModule, CatalogModule, TypeOrmModule.forFeature([TenantEntity])],
-  controllers: [SyncController],
-  providers: [SyncService],
-  exports: [SyncService],
+  imports: [
+    TenancyModule,
+    CatalogModule,
+    TypeOrmModule.forFeature([TenantEntity, BranchEntity, SalesOrderEntity, SyncEventEntity]),
+  ],
+  controllers: [SyncController, BranchOrdersController],
+  providers: [SyncService, SyncPushService],
+  exports: [SyncService, SyncPushService],
 })
 export class SyncModule {}

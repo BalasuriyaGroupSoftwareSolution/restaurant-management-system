@@ -54,6 +54,8 @@ export interface PosState {
   blocks: SellBlock[];
   canSell: boolean;
   session: StaffSession | null;
+  /** Orders saved on this till and not yet in the cloud (Stage 7). */
+  outbox: { pending: number; rejected: number; oldestPendingAt: string | null };
   appVersion: string;
 }
 
