@@ -6,7 +6,7 @@ The Seed module initializes the DineFlow database with structured, default start
 
 ## 1. Overview
 
-Seeding drops the existing database schema and synchronizes a clean state before populating starter data. It can be invoked via:
+Seeding drops the existing database schema and re-creates it by running every migration, then adds the starter data. It can be invoked via:
 1. **Docker Development Container**: Executing `docker compose exec dineflow-api-dev pnpm run seed` against a running dev container.
 2. **Environment Variable (`SEED_DB=true`)**: Setting `SEED_DB=true` in development/staging deployments. On application boot, the API executes the seeder and immediately exits cleanly with code `0`.
 3. **Standalone Script**: Running `node dist/seed/main.js` with optional command-line arguments.

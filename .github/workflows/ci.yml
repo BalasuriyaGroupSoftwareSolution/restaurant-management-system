@@ -13,6 +13,9 @@ jobs:
   build-and-test:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      # The POS unit tests run in Node; the Electron runtime is only needed by the Windows job.
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     steps:
       - uses: actions/checkout@v4
 
@@ -35,3 +38,64 @@ jobs:
 
       # Stage 1 acceptance checks that CI can run (versions, line endings, naming).
       - run: node scripts/verify-stage1.mjs --skip-build
+
+  # Runs the API end-to-end tests against a real, throw-away PostgreSQL.
+  api-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: dineflow_e2e
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      E2E_DATABASE: 'true'
+      DB_HOST: localhost
+      DB_PORT: '5432'
+      DB_USERNAME: postgres
+      DB_PASSWORD: postgres
+      DB_NAME: dineflow_e2e
+      SHA_SECRET: ci-only-secret
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm turbo run build --filter=@dineflow/api
+      - run: pnpm --filter @dineflow/api test:e2e
+
+  # Starts the real POS app on Windows (DPAPI, sandbox, CSP) and walks through
+  # pairing, PIN sign-in and a backup against a fake cloud.
+  pos-windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm turbo run build --filter=@dineflow/pos
+      - run: pnpm --filter @dineflow/pos test
+      - run: pnpm --filter @dineflow/pos exec node test/electron-smoke.mjs
+
+  # Builds the production API image (Stage 12) so a broken Dockerfile is caught before release.
+  api-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f apps/api/Dockerfile -t dineflow-api:ci .

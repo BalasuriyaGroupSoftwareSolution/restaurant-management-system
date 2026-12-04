@@ -1,0 +1,55 @@
+# Windows installer for the DineFlow POS (Stage 4; finished in Stage 12).
+# Build on Windows:  pnpm --filter @dineflow/pos dist:win   -> apps/pos/release/
+# or on GitHub: Actions, "Release POS installer" (see docs/release.md).
+appId: lk.balasuriyagroup.dineflow.pos
+productName: DineFlow POS
+copyright: Copyright © Balasuriya Group Software Solutions
+directories:
+  output: release
+  buildResources: build
+files:
+  - dist/**
+  - package.json
+  - '!**/*.map'
+  # Only the Windows x64 SQLite driver; drop the other platforms' binaries and sources.
+  - '!node_modules/better-sqlite3-multiple-ciphers/prebuilds/{linux,linuxmusl,darwin}-*.node'
+  - '!node_modules/better-sqlite3-multiple-ciphers/prebuilds/win32-arm64.node'
+  - '!node_modules/better-sqlite3-multiple-ciphers/{deps,src}/**'
+# The encrypted SQLite driver ships Node-API prebuilt binaries for Windows,
+# so nothing is compiled while packaging.
+npmRebuild: false
+nodeGypRebuild: false
+# Native SQLite driver must sit outside the asar archive.
+asarUnpack:
+  - '**/*.node'
+# One file name without spaces, so it can be attached to a GitHub release and linked.
+artifactName: DineFlow-POS-Setup-${version}.${ext}
+win:
+  target:
+    - target: nsis
+      arch: [x64]
+  # Placeholder logo (build/icon.ico); replace it with the final one before go-live.
+  icon: build/icon.ico
+  # Signing: set CSC_LINK (path or base64 of the .pfx) and CSC_KEY_PASSWORD
+  # before `pnpm dist:win`. Without them the installer is unsigned and
+  # Windows SmartScreen will warn. Never commit the certificate.
+  signtoolOptions:
+    publisherName: Balasuriya Group Software Solutions
+nsis:
+  oneClick: false
+  perMachine: true
+  allowToChangeInstallationDirectory: false
+  createDesktopShortcut: always
+  # Keep the till's data (orders not yet synced!) when uninstalling.
+  deleteAppDataOnUninstall: false
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico
+  shortcutName: DineFlow POS
+  uninstallDisplayName: DineFlow POS
+electronFuses:
+  runAsNode: false
+  enableCookieEncryption: true
+  enableNodeOptionsEnvironmentVariable: false
+  enableNodeCliInspectArguments: false
+  enableEmbeddedAsarIntegrityValidation: true
+  onlyLoadAppFromAsar: true

@@ -10,3 +10,6 @@ allowBuilds:
   msgpackr-extract: true
   unrs-resolver: true
   '@parcel/watcher': true
+  # POS (Stage 4): Electron downloads its runtime on install; the Squirrel installer is not used (we build NSIS).
+  electron: true
+  electron-winstaller: false

@@ -1,0 +1,34 @@
+import { TillShiftEntity } from '../sync/entities/till-shift.entity.js';
+import { SalesOrderEntity } from '../sync/entities/sales-order.entity.js';
+import { SyncEventEntity } from '../sync/entities/sync-event.entity.js';
+import { UserEntity } from '../user-domain/user/entities/user.entity.js';
+import { MediaAssetEntity } from '../media/entities/media-asset.entity.js';
+import {
+  BranchEntity,
+  RolePermissionsEntity,
+  StaffMemberEntity,
+  TaxProfileEntity,
+  TenantEntity,
+  TerminalEntity,
+} from '../tenancy/entities/index.js';
+import { CATALOG_ENTITIES } from '../catalog/entities/index.js';
+import { TAX_DOCUMENT_ENTITIES } from '../tax-documents/entities/index.js';
+import { BACK_OFFICE_ENTITIES } from '../back-office/entities/index.js';
+
+/** Every TypeORM entity. Add new entities here so the app and the migration CLI both see them. */
+export const ENTITIES = [
+  UserEntity,
+  MediaAssetEntity,
+  TenantEntity,
+  TaxProfileEntity,
+  BranchEntity,
+  TerminalEntity,
+  StaffMemberEntity,
+  RolePermissionsEntity,
+  ...CATALOG_ENTITIES,
+  SalesOrderEntity,
+  SyncEventEntity,
+  TillShiftEntity,
+  ...TAX_DOCUMENT_ENTITIES,
+  ...BACK_OFFICE_ENTITIES,
+];

@@ -32,8 +32,8 @@ export class SeedService {
     this.validateEnvironment();
     this.logger.log('Dropping existing database schema...');
     await this.dataSource.dropDatabase();
-    this.logger.log('Synchronizing clean database schema...');
-    await this.dataSource.synchronize();
+    this.logger.log('Re-creating the schema from migrations...');
+    await this.dataSource.runMigrations();
   }
 
   async run(

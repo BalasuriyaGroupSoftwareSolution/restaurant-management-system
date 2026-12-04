@@ -1,0 +1,7 @@
+@import 'tailwindcss';
+
+/* Touch screens: big targets, no accidental text selection on tiles. */
+button {
+  touch-action: manipulation;
+  user-select: none;
+}

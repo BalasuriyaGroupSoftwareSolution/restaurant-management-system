@@ -1,0 +1,102 @@
+import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
+import { BRANCH_MANAGER_ROLES, TerminalStatus } from '@dineflow/shared-types';
+import { Public } from '../../auth/decorators/public.decorator.js';
+import { TenantScoped } from '../context/tenant-scoped.decorator.js';
+import { CurrentTenant } from '../context/current-tenant.decorator.js';
+import type { TenantContext } from '../context/tenant-context.js';
+import { TerminalService } from './terminal.service.js';
+import { TerminalStaffService } from './terminal-staff.service.js';
+import {
+  CreateTerminalDto,
+  DeactivateTerminalDto,
+  PairTerminalDto,
+  RenameTerminalDto,
+} from './terminal.dto.js';
+import { DeviceAuthGuard } from './device-auth.guard.js';
+import { CurrentTerminal } from './current-terminal.decorator.js';
+import type { TerminalEntity } from '../entities/terminal.entity.js';
+
+@Controller('terminals')
+export class TerminalController {
+  constructor(
+    private readonly service: TerminalService,
+    private readonly staff: TerminalStaffService,
+  ) {}
+
+  // ---- Called by the POS app (no user login) ----
+
+  /** The POS sends the pairing code and gets its device secret. Rate limited. */
+  @Public()
+  @UseGuards(ThrottlerGuard)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post('pair')
+  @HttpCode(200)
+  pair(@Body() dto: PairTerminalDto) {
+    return this.service.pair(dto);
+  }
+
+  /** Lets a paired POS check its credentials and read its own set-up. */
+  @Public()
+  @UseGuards(DeviceAuthGuard)
+  @Get('me')
+  me(@CurrentTerminal() terminal: TerminalEntity) {
+    return terminal;
+  }
+
+  /** Staff and role permissions for offline PIN sign-in on this terminal. */
+  @Public()
+  @UseGuards(DeviceAuthGuard)
+  @Get('me/staff')
+  myStaff(@CurrentTerminal() terminal: TerminalEntity) {
+    return this.staff.snapshot(terminal);
+  }
+
+  // ---- Called from the dashboard by managers ----
+
+  @Get()
+  @TenantScoped(...BRANCH_MANAGER_ROLES)
+  list(@CurrentTenant() ctx: TenantContext, @Query('branchId') branchId?: string) {
+    return this.service.list(ctx, branchId);
+  }
+
+  @Get(':id')
+  @TenantScoped(...BRANCH_MANAGER_ROLES)
+  get(@CurrentTenant() ctx: TenantContext, @Param('id') id: string) {
+    return this.service.get(ctx, id);
+  }
+
+  @Post()
+  @TenantScoped(...BRANCH_MANAGER_ROLES)
+  create(@CurrentTenant() ctx: TenantContext, @Body() dto: CreateTerminalDto) {
+    return this.service.create(ctx, dto);
+  }
+
+  @Patch(':id')
+  @TenantScoped(...BRANCH_MANAGER_ROLES)
+  rename(@CurrentTenant() ctx: TenantContext, @Param('id') id: string, @Body() dto: RenameTerminalDto) {
+    return this.service.rename(ctx, id, dto.name);
+  }
+
+  @Post(':id/pairing-code')
+  @TenantScoped(...BRANCH_MANAGER_ROLES)
+  issuePairingCode(@CurrentTenant() ctx: TenantContext, @Param('id') id: string) {
+    return this.service.issuePairingCode(ctx, id);
+  }
+
+  /** Take a terminal out of service, for example when it is replaced. */
+  @Post(':id/disable')
+  @HttpCode(200)
+  @TenantScoped(...BRANCH_MANAGER_ROLES)
+  disable(@CurrentTenant() ctx: TenantContext, @Param('id') id: string, @Body() dto: DeactivateTerminalDto) {
+    return this.service.deactivate(ctx, id, TerminalStatus.DISABLED, dto.reason);
+  }
+
+  /** Report a terminal lost or stolen. */
+  @Post(':id/report-lost')
+  @HttpCode(200)
+  @TenantScoped(...BRANCH_MANAGER_ROLES)
+  reportLost(@CurrentTenant() ctx: TenantContext, @Param('id') id: string, @Body() dto: DeactivateTerminalDto) {
+    return this.service.deactivate(ctx, id, TerminalStatus.LOST, dto.reason);
+  }
+}

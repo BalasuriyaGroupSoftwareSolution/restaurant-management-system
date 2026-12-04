@@ -1,0 +1,90 @@
+import { join } from 'node:path';
+import { MENU_PULL_INTERVAL_MS } from '@dineflow/shared-types';
+import { PosService } from '../pos/pos-service.js';
+import { CloudClient } from './cloud-client.js';
+import { FakeCloud, FakeProtector, keyStore, PRODUCT_BASE, tempDir } from '../test-helpers.js';
+
+function setUp() {
+  const dir = tempDir();
+  const cloud = new FakeCloud();
+  const protector = new FakeProtector(5);
+  const make = () =>
+    new PosService({
+      dbFile: join(dir, 'pos.db'),
+      backupDir: join(dir, 'backups'),
+      keys: keyStore(dir, protector),
+      cloud: new CloudClient(cloud.fetch),
+    });
+  return { cloud, make };
+}
+
+const priceOf = (pos: PosService, id: string) => pos.menu()?.products.find((p) => p.id === id)?.priceMinor;
+
+describe('Offline menu cache', () => {
+  it('downloads the menu when paired, in pages, and cannot sell before it has one', async () => {
+    const { cloud, make } = setUp();
+    cloud.pageSize = 2;
+    const pos = make();
+    expect(pos.menu()).toBeNull();
+    await pos.pair('https://api.dineflow.example.com', 'ABCD2345');
+    const menu = pos.menu()!;
+    expect(menu.currencyCode).toBe('LKR');
+    expect(menu.categories.map((c) => c.name)).toEqual(['Rice', 'Drinks']);
+    expect(menu.products.map((p) => p.name)).toEqual(['Fried rice', 'Biryani', 'Tea']);
+    expect(menu.products.find((p) => p.id === 'p-tea')?.variants.map((v) => v.name)).toEqual(['Small', 'Large']);
+    expect(menu.modifierGroups[0]?.modifiers.map((m) => m.name)).toEqual(['Egg']);
+    expect(pos.state().canSell).toBe(true);
+    pos.close();
+  });
+
+  it('loads the menu after a restart with the network unplugged', async () => {
+    const { cloud, make } = setUp();
+    let pos = make();
+    await pos.pair('https://api.dineflow.example.com', 'ABCD2345');
+    pos.close();
+    cloud.mode = 'offline';
+    pos = make();
+    expect(await pos.pullMenu()).toMatchObject({ ok: false });
+    expect(pos.menu()?.products).toHaveLength(3);
+    expect(pos.state().canSell).toBe(true);
+    pos.close();
+  });
+
+  it('picks up price changes, branch prices and archived items on the next pull', async () => {
+    const { cloud, make } = setUp();
+    const pos = make();
+    await pos.pair('https://api.dineflow.example.com', 'ABCD2345');
+    expect(priceOf(pos, 'p-biryani')).toBe(180000);
+
+    cloud.change({ entity: 'product', row: { ...PRODUCT_BASE, id: 'p-biryani', categoryId: 'cat-rice', name: 'Biryani', priceMinor: 195000, sortOrder: 1 } });
+    cloud.change({ entity: 'branch_product', row: { id: 'bp-1', branchId: 'branch000001', productId: 'p-fried-rice', variantKey: '-', priceMinor: 99000, available: true } });
+    cloud.change({ entity: 'branch_product', row: { id: 'bp-2', branchId: 'other-branch', productId: 'p-tea', variantKey: '-', priceMinor: null, available: false } });
+    cloud.change({ entity: 'product_variant', row: { id: 'v-tea-large', productId: 'p-tea', name: 'Large', priceMinor: 35000, sortOrder: 1, archivedAt: '2026-12-04T10:00:00Z' } });
+    const before = cloud.calls.length;
+    expect(await pos.pullMenu()).toEqual({ ok: true });
+    expect(cloud.calls.length - before).toBe(1); // only the changes came
+
+    expect(priceOf(pos, 'p-biryani')).toBe(195000);
+    expect(priceOf(pos, 'p-fried-rice')).toBe(99000); // this branch's own price
+    const tea = pos.menu()!.products.find((p) => p.id === 'p-tea')!; // other branch's "not sold" ignored
+    expect(tea.variants.map((v) => v.name)).toEqual(['Small']);
+
+    cloud.change({ entity: 'menu_category', row: { id: 'cat-drinks', name: 'Drinks', sortOrder: 1, color: null, archivedAt: '2026-12-04T11:00:00Z' } });
+    await pos.pullMenu();
+    expect(pos.menu()!.products.map((p) => p.name)).toEqual(['Fried rice', 'Biryani']);
+    pos.close();
+  });
+
+  it('stops selling if the cloud uses tax rules this POS version does not have', async () => {
+    const { cloud, make } = setUp();
+    const pos = make();
+    cloud.taxPackVersion = 'lk-2027.04.1';
+    await pos.pair('https://api.dineflow.example.com', 'ABCD2345');
+    expect(pos.state().blocks).toEqual(['TAX_RULES_OUT_OF_DATE']);
+    pos.close();
+  });
+
+  it('pulls often enough that a price change reaches the till within a minute', () => {
+    expect(MENU_PULL_INTERVAL_MS).toBeLessThanOrEqual(30_000);
+  });
+});

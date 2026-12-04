@@ -15,8 +15,20 @@ import { GlobalExceptionFilter } from './common/global-exception.filter.js';
 import { ENV_KEYS } from './config/env.keys.js';
 import { SeedService } from './seed/seed.service.js';
 import { extractOptions } from './seed/seed.utils.js';
+import { productionConfigProblems } from './config/production-check.js';
+
+// Stage 12: refuse to start a live system on unsafe settings (development
+// secrets, default database password, plain HTTP, RAMIS test double...).
+function refuseUnsafeProduction() {
+  const problems = productionConfigProblems(process.env);
+  if (problems.length) {
+    console.error(`Refusing to start in production:\n - ${problems.join('\n - ')}`);
+    process.exit(1);
+  }
+}
 
 async function bootstrap() {
+  refuseUnsafeProduction();
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { bufferLogs: true });
 
   const appLogger = app.get(AppLogger);
@@ -24,6 +36,9 @@ async function bootstrap() {
   app.useGlobalFilters(new GlobalExceptionFilter(appLogger));
 
   const configService = app.get(ConfigService);
+
+  // Again once .env is loaded, before migrations run or the port opens.
+  refuseUnsafeProduction();
 
   // Run seeds if env is set: this is to support seeding in deployments
   if (configService.get(ENV_KEYS.SEED_DB) === 'true') {
@@ -60,6 +75,8 @@ async function bootstrap() {
     next();
   });
   app.enableCors(createCorsOptions(configService));
+  // A till uploads up to 50 orders at once (POST /sync/push); the default 100 KB is too small.
+  app.useBodyParser('json', { limit: '2mb' });
 
   app.useGlobalPipes(
     new NullBytePipe(),

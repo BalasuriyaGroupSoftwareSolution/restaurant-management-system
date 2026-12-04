@@ -1,0 +1,295 @@
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import bcrypt from 'bcryptjs';
+import type {
+  MenuChange,
+  PosOrder,
+  SyncPullResponse,
+  SyncPushEvent,
+  SyncPushResult,
+  TaxDocumentView,
+  TerminalPairingResult,
+  TerminalStaffSnapshot,
+} from '@dineflow/shared-types';
+import { KeyStore, type Protector } from './secrets.js';
+import { PosService } from './pos/pos-service.js';
+import { CloudClient } from './cloud/cloud-client.js';
+import type { CardProvider, CardResult } from './pos/card-provider.js';
+import { createServer, type AddressInfo } from 'node:net';
+
+/** Stands in for Windows DPAPI: a per-"PC" XOR key. Another FakeProtector cannot read this one's data. */
+export class FakeProtector implements Protector {
+  constructor(private readonly machineKey = Math.floor(Math.random() * 200) + 20) {}
+  isAvailable() {
+    return true;
+  }
+  encrypt(plain: string): Buffer {
+    return Buffer.concat([Buffer.from([this.machineKey]), Buffer.from(plain, 'utf8').map((b) => b ^ this.machineKey)]);
+  }
+  decrypt(cipher: Buffer): string {
+    if (cipher[0] !== this.machineKey) throw new Error('Cannot decrypt: protected on another PC or user');
+    return Buffer.from(cipher.subarray(1).map((b) => b ^ this.machineKey)).toString('utf8');
+  }
+}
+
+export const RECEIPT_HEADER = { businessName: 'Lanka Bites', branchName: 'Colombo 3', address: '12 Galle Road, Colombo 3', phone: '011 234 5678' };
+
+export function tempDir(): string {
+  return mkdtempSync(join(tmpdir(), 'dineflow-pos-'));
+}
+
+export function keyStore(dir: string, protector: Protector = new FakeProtector()): KeyStore {
+  return new KeyStore(join(dir, 'keys'), protector);
+}
+
+export const PAIRED: TerminalPairingResult = {
+  terminalId: 'term00000001',
+  tenantId: 'tenant000001',
+  branchId: 'branch000001',
+  terminalCode: 'T1',
+  deviceSecret: 'secret-abc',
+};
+
+export function staffSnapshot(pin = '2580'): TerminalStaffSnapshot {
+  return {
+    branchId: PAIRED.branchId,
+    staff: [
+      { id: 'staff0000001', displayName: 'Nimal', role: 'CASHIER', pinHash: bcrypt.hashSync(pin, 4), pinUpdatedAt: null },
+      { id: 'staff0000002', displayName: 'Kumari', role: 'MANAGER', pinHash: bcrypt.hashSync('1357', 4), pinUpdatedAt: null },
+      { id: 'staff0000003', displayName: 'New Waiter', role: 'WAITER', pinHash: null, pinUpdatedAt: null },
+    ],
+    roles: [
+      { role: 'CASHIER', permissions: ['order.take', 'payment.take', 'shift.open_close'], maxDiscountPercent: 10, version: 0 },
+      { role: 'MANAGER', permissions: ['order.take', 'settings.manage', 'refund.issue'], maxDiscountPercent: 100, version: 0 },
+      { role: 'WAITER', permissions: ['order.take'], maxDiscountPercent: 0, version: 0 },
+    ],
+    generatedAt: new Date().toISOString(),
+  };
+}
+
+type Handler = (url: string, init?: RequestInit) => Response | Promise<Response>;
+
+/** A fake DineFlow Cloud. Set `mode` to simulate the internet going away or the till being disabled. */
+export class FakeCloud {
+  /** loseAnswer: the cloud saves a push but the till never hears back (e.g. Wi-Fi drops mid-request). */
+  mode: 'ok' | 'offline' | 'revoked' | 'loseAnswer' = 'ok';
+  /** Every pushed event the cloud kept, by idempotency key, and how many times each was applied. */
+  received = new Map<string, SyncPushEvent>();
+  applied = new Map<string, number>();
+  /** The cloud's copy of each order (highest version wins). */
+  orders = new Map<string, PosOrder>();
+  pushBatches: number[] = [];
+  calls: string[] = [];
+  snapshot = staffSnapshot();
+  /** The cloud's change log. The cursor is simply how many entries the till has seen. */
+  menuLog: MenuChange[] = sampleMenu();
+  pageSize = 500;
+  taxPackVersion = 'lk-2026.12.1';
+  /** Stage 10: documents the fake cloud issued, by order id. Set `invoiceProblem` to make it refuse (BLOCKED). */
+  invoiceDocs = new Map<string, TaxDocumentView[]>();
+  invoiceProblem: string | null = null;
+  private invoiceSeq = 0;
+
+  /** Changes the cloud's menu: the next pull sends this row again. */
+  change(change: MenuChange): void {
+    this.menuLog.push(change);
+  }
+
+  fetch: typeof fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    const url = String(input);
+    this.calls.push(url);
+    const handler: Handler = (u) => {
+      if (this.mode === 'offline') throw new TypeError('fetch failed');
+      if (u.endsWith('/terminals/pair')) {
+        const body = JSON.parse(String(init?.body)) as { pairingCode: string };
+        return body.pairingCode === 'ABCD2345' ? json(200, PAIRED) : json(401, { message: 'Pairing code is wrong or has expired' });
+      }
+      const auth = new Headers(init?.headers).get('authorization');
+      if (this.mode === 'revoked' || auth !== `Device ${PAIRED.terminalId}.${PAIRED.deviceSecret}`) {
+        return json(401, { message: 'Invalid device credentials' });
+      }
+      if (u.endsWith('/terminals/me/staff')) return json(200, this.snapshot);
+      if (u.includes('/sync/pull')) {
+        const from = Number(new URL(u).searchParams.get('cursor') ?? '0');
+        const page = this.menuLog.slice(from, from + this.pageSize);
+        const body: SyncPullResponse = {
+          changes: page,
+          cursor: String(from + page.length),
+          hasMore: from + page.length < this.menuLog.length,
+          settings: { currencyCode: 'LKR', countryCode: 'LK', timeZone: 'Asia/Colombo', taxPackVersion: this.taxPackVersion, receiptHeader: RECEIPT_HEADER },
+          serverTime: new Date().toISOString(),
+        };
+        return json(200, body);
+      }
+      if (u.endsWith('/sync/push')) return this.push(JSON.parse(String(init?.body)) as { events: SyncPushEvent[] });
+      if (u.endsWith('/sync/state')) {
+        const seqs = [...this.orders.values()].map((o) => Number(o.receiptNo.split('-')[1]));
+        return json(200, { lastReceiptSeq: Math.max(0, ...seqs) });
+      }
+      if (u.includes('/sync/documents')) {
+        const order = this.orders.get(new URL(u).searchParams.get('posOrderId') ?? '');
+        if (!order?.invoiceRequest) return json(200, { request: null, documents: [] });
+        const documents = this.invoiceDocs.get(order.id) ?? [];
+        const status = documents.length ? 'ISSUED' : this.invoiceProblem && order.status === 'PAID' ? 'BLOCKED' : 'WAITING';
+        return json(200, { request: { status, problem: status === 'BLOCKED' ? this.invoiceProblem : null }, documents });
+      }
+      if (u.endsWith('/terminals/me')) return json(200, { id: PAIRED.terminalId, status: 'ACTIVE' });
+      return json(404, { message: 'Not found' });
+    };
+    return handler(url, init);
+  }) as typeof fetch;
+
+  /** Like the real cloud: a paid order with an invoice request gets its document once. */
+  private issueInvoice(order: PosOrder): void {
+    if (order.status !== 'PAID' || !order.invoiceRequest || this.invoiceProblem || this.invoiceDocs.has(order.id)) return;
+    this.invoiceDocs.set(order.id, [fakeTaxDocument(order, ++this.invoiceSeq)]);
+  }
+
+  private push({ events }: { events: SyncPushEvent[] }): Response {
+    this.pushBatches.push(events.length);
+    const results: SyncPushResult[] = events.map((e) => {
+      if (this.received.has(e.idempotencyKey)) return { idempotencyKey: e.idempotencyKey, status: 'DUPLICATE' };
+      this.received.set(e.idempotencyKey, e);
+      if (!e.type.startsWith('order.')) {
+        this.applied.set(e.idempotencyKey, (this.applied.get(e.idempotencyKey) ?? 0) + 1);
+        return { idempotencyKey: e.idempotencyKey, status: 'APPLIED' };
+      }
+      const order = e.payload as PosOrder;
+      if (!order.receiptNo.startsWith(`${PAIRED.terminalCode}-`)) {
+        return { idempotencyKey: e.idempotencyKey, status: 'REJECTED', error: 'Receipt was not numbered by this till' };
+      }
+      this.applied.set(e.idempotencyKey, (this.applied.get(e.idempotencyKey) ?? 0) + 1);
+      const had = this.orders.get(order.id);
+      if (had && had.version >= order.version) return { idempotencyKey: e.idempotencyKey, status: 'STALE' };
+      this.orders.set(order.id, order);
+      this.issueInvoice(order);
+      return { idempotencyKey: e.idempotencyKey, status: 'APPLIED' };
+    });
+    if (this.mode === 'loseAnswer') {
+      this.mode = 'ok';
+      throw new TypeError('fetch failed: connection reset');
+    }
+    return json(200, { results, serverTime: new Date().toISOString() });
+  }
+}
+
+export function fakeTaxDocument(order: PosOrder, seq: number): TaxDocumentView {
+  const r = order.invoiceRequest!;
+  const tax = r.kind === 'TAX_INVOICE';
+  return {
+    id: `doc-${seq}`,
+    type: tax ? 'TAX_INVOICE' : 'COMMERCIAL_INVOICE',
+    documentNumber: tax ? `26DEC_BR1_${String(seq).padStart(5, '0')}` : `CI-BR1-${String(seq).padStart(6, '0')}`,
+    title: tax ? 'TAX INVOICE' : 'INVOICE',
+    notices: tax ? [] : ['This is not a tax invoice.'],
+    issueDate: '12/04/2026',
+    supplyDate: '12/04/2026',
+    issuedAt: new Date().toISOString(),
+    supplier: { tin: '123456789', name: 'Lanka Bites (Pvt) Ltd', address: '1 Main Street, Colombo' },
+    buyer: { tin: r.buyerTin, name: r.buyerName, address: r.buyerAddress },
+    lines: order.lines
+      .filter((l) => !l.voidedAt)
+      .map((l) => ({ description: l.name, quantity: l.quantity, unitCode: l.unitCode, netMinor: l.totalMinor - l.taxMinor, taxMinor: l.taxMinor, totalMinor: l.totalMinor, rateBasisPoints: 1800, taxCategory: l.taxCategory })),
+    otherLines: [],
+    breakdown: [{ rateBasisPoints: 1800, netMinor: order.netMinor, taxMinor: order.taxMinor }],
+    netMinor: order.netMinor,
+    taxMinor: order.taxMinor,
+    totalMinor: order.totalMinor,
+    currencyCode: 'LKR',
+    receiptNo: order.receiptNo,
+    relatesToNumber: null,
+    reason: null,
+    filingStatus: tax ? 'ACCEPTED' : 'NOT_REQUIRED',
+    packVersion: order.packVersion,
+  };
+}
+
+function json(status: number, body: unknown): Response {
+  return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+}
+
+const base = { description: null, sku: null, barcode: null, taxCategory: 'STANDARD', priceMode: 'INCLUSIVE', unitCode: 'PLATE', kitchenStation: null, archivedAt: null, modifierGroupIds: [] as string[] };
+
+/** A small menu: 2 categories, 3 dishes (one with sizes), a modifier group. */
+export function sampleMenu(): MenuChange[] {
+  return [
+    { entity: 'menu_category', row: { id: 'cat-rice', name: 'Rice', sortOrder: 0, color: null, archivedAt: null } },
+    { entity: 'menu_category', row: { id: 'cat-drinks', name: 'Drinks', sortOrder: 1, color: null, archivedAt: null } },
+    { entity: 'modifier_group', row: { id: 'grp-extras', name: 'Extras', minSelect: 0, maxSelect: 2, archivedAt: null } },
+    { entity: 'modifier', row: { id: 'mod-egg', groupId: 'grp-extras', name: 'Egg', priceMinor: 15000, sortOrder: 0, archivedAt: null } },
+    { entity: 'product', row: { ...base, id: 'p-fried-rice', categoryId: 'cat-rice', name: 'Fried rice', priceMinor: 120000, sortOrder: 0, modifierGroupIds: ['grp-extras'] } },
+    { entity: 'product', row: { ...base, id: 'p-biryani', categoryId: 'cat-rice', name: 'Biryani', priceMinor: 180000, sortOrder: 1 } },
+    { entity: 'product', row: { ...base, id: 'p-tea', categoryId: 'cat-drinks', name: 'Tea', priceMinor: 25000, sortOrder: 0, unitCode: 'CUP' } },
+    { entity: 'product_variant', row: { id: 'v-tea-large', productId: 'p-tea', name: 'Large', priceMinor: 35000, sortOrder: 1, archivedAt: null } },
+    { entity: 'product_variant', row: { id: 'v-tea-small', productId: 'p-tea', name: 'Small', priceMinor: 25000, sortOrder: 0, archivedAt: null } },
+  ];
+}
+
+export const PRODUCT_BASE = base;
+
+/** A paired till with a menu, the cashier Nimal signed in, and Stage 6 permissions. */
+export async function setUpSellingTill(options: { cards?: CardProvider; invoiceWaitMs?: number } = {}) {
+  const dir = tempDir();
+  const cloud = new FakeCloud();
+  // Give the cashier and manager the permissions Stage 6 checks.
+  cloud.snapshot.roles = [
+    { role: 'CASHIER', permissions: ['order.take', 'order.void_before_send', 'discount.apply', 'payment.take', 'shift.open_close'], maxDiscountPercent: 10, version: 0 },
+    {
+      role: 'MANAGER',
+      permissions: ['order.take', 'order.void_before_send', 'order.void_after_send', 'discount.apply', 'payment.take', 'refund.issue', 'drawer.open_no_sale', 'shift.open_close', 'settings.manage'],
+      maxDiscountPercent: 100,
+      version: 0,
+    },
+    { role: 'WAITER', permissions: ['order.take'], maxDiscountPercent: 0, version: 0 },
+  ];
+  const protector = new FakeProtector(3);
+  const clock = { now: Date.parse('2026-12-04T05:00:00Z') };
+  const make = () =>
+    new PosService({
+      dbFile: join(dir, 'pos.db'),
+      backupDir: join(dir, 'backups'),
+      keys: keyStore(dir, protector),
+      cloud: new CloudClient(cloud.fetch),
+      now: () => clock.now,
+      cards: options.cards,
+      invoiceWaitMs: options.invoiceWaitMs ?? 1_500,
+    });
+  const pos = make();
+  await pos.pair('https://api.dineflow.example.com', 'ABCD2345');
+  await pos.pin.signIn('staff0000001', '2580');
+  return { dir, cloud, clock, make, pos, protector };
+}
+
+/** A thermal printer on the network: keeps every job it receives. */
+export async function fakeNetworkPrinter() {
+  const jobs: Buffer[] = [];
+  const server = createServer((socket) => {
+    const chunks: Buffer[] = [];
+    socket.on('data', (c) => chunks.push(c));
+    socket.on('end', () => jobs.push(Buffer.concat(chunks)));
+  });
+  await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  const port = (server.address() as AddressInfo).port;
+  const settle = () => new Promise((r) => setTimeout(r, 50));
+  return { jobs, port, settle, close: () => new Promise((r) => server.close(r)) };
+}
+
+/** A card provider for tests: answers what `next` says, or never answers (timeout). */
+export class FakeCardProvider implements CardProvider {
+  readonly name = 'fake';
+  next: CardResult | 'NO_ANSWER' = { status: 'APPROVED', reference: 'PRV-1', cardLast4: '4242' };
+  later: CardResult = { status: 'APPROVED', reference: 'PRV-2', cardLast4: '4242' };
+  onCharge: (() => void) | null = null;
+  configured() {
+    return true;
+  }
+  charge(): Promise<CardResult> {
+    this.onCharge?.();
+    const n = this.next;
+    return n === 'NO_ANSWER' ? Promise.reject(new Error('timeout')) : Promise.resolve(n);
+  }
+  status(): Promise<CardResult> {
+    return Promise.resolve(this.later);
+  }
+}

@@ -1,0 +1,876 @@
+import { calculateOrder, type CountryTaxPack, type OrderInput } from '@dineflow/tax-core';
+import { DEFAULT_KITCHEN_STATION, Permission, orderTaxInput, type BranchMenu, type KitchenTicket, type KitchenTicketStatus } from '@dineflow/shared-types';
+import { audit, getMeta, setMeta, type PosDatabase } from '../db/database.js';
+import { localDate, uuidv7 } from '../ids.js';
+import type { PinAuth } from './pin-auth.js';
+import type { CardProvider, CardResult } from './card-provider.js';
+import type { KitchenTicketView } from '../../shared/kitchen.js';
+import type {
+  AddLineInput,
+  Approval,
+  InvoiceRequest,
+  InvoiceRequestInput,
+  NewOrderInput,
+  OrderDiscountInput,
+  OrderSummary,
+  PayInput,
+  PosOrder,
+  PosPayment,
+  PosOrderLine,
+  PosOrderStatus,
+} from '../../shared/orders.js';
+
+/** Thrown for anything the cashier must fix; the message is shown on screen. */
+export class OrderError extends Error {
+  constructor(
+    message: string,
+    readonly needsApproval = false,
+  ) {
+    super(message);
+  }
+}
+
+export interface OrderContext {
+  terminalCode: string;
+  timeZone: string;
+  pack: CountryTaxPack;
+  menu: BranchMenu;
+  canSell: boolean;
+  blocks: string[];
+  /** The open till shift; payments need one (Stage 8). */
+  shiftId: string | null;
+  online: boolean;
+  currencyCode: string;
+  cards: CardProvider;
+}
+
+interface OrderRow {
+  id: string;
+  receipt_no: string;
+  status: PosOrderStatus;
+  channel: PosOrder['channel'];
+  table_label: string | null;
+  guests: number | null;
+  customer_name: string | null;
+  customer_phone: string | null;
+  delivery_address: string | null;
+  note: string | null;
+  order_discount: string | null;
+  net_minor: number;
+  tax_minor: number;
+  total_minor: number;
+  discount_minor: number;
+  tax_breakdown: string;
+  pack_version: string;
+  business_date: string;
+  opened_by: string;
+  opened_at: string;
+  updated_at: string;
+  version: number;
+  void_reason: string | null;
+  paid_at: string | null;
+  invoice_request: string | null;
+  shift_id: string | null;
+}
+
+interface TicketRow {
+  id: string;
+  order_id: string;
+  station: string;
+  number: number;
+  kind: 'NEW' | 'CANCEL';
+  status: KitchenTicketStatus;
+  line_ids: string;
+  created_at: string;
+  started_at: string | null;
+  ready_at: string | null;
+  done_at: string | null;
+  print_count: number;
+}
+
+interface PaymentRow {
+  id: string;
+  method: PosPayment['method'];
+  status: PosPayment['status'];
+  amount_minor: number;
+  tendered_minor: number | null;
+  change_minor: number;
+  reference: string | null;
+  card_last4: string | null;
+  taken_by: string;
+  taken_at: string;
+  shift_id: string;
+  refund_of: string | null;
+}
+
+interface LineRow {
+  id: string;
+  position: number;
+  product_id: string;
+  variant_id: string | null;
+  name: string;
+  variant_name: string | null;
+  modifiers: string;
+  quantity: number;
+  unit_price_minor: number;
+  price_mode: string;
+  tax_category: string;
+  unit_code: string;
+  kitchen_station: string | null;
+  note: string | null;
+  line_discount_minor: number;
+  tax_minor: number;
+  total_minor: number;
+  sent_at: string | null;
+  voided_at: string | null;
+  void_reason: string | null;
+}
+
+const MAX_QUANTITY = 999;
+const text = (v: string | null | undefined, max: number, what: string) => {
+  if (v === undefined || v === null) return null;
+  const t = v.trim();
+  if (t.length > max) throw new OrderError(`${what} is too long (max ${max})`);
+  return t || null;
+};
+
+/**
+ * Order taking on the till. Every change is one SQLite transaction that
+ * saves the order, recalculates it with the shared tax engine, and adds an
+ * outbox entry for the cloud. With synchronous=FULL a saved change survives a
+ * crash or a power cut.
+ */
+export class OrderService {
+  constructor(
+    private readonly db: PosDatabase,
+    private readonly auth: PinAuth,
+    private readonly ctx: () => OrderContext,
+    private readonly now: () => number = Date.now,
+  ) {}
+
+  // ---------- reading ----------
+
+  get(orderId: string): PosOrder {
+    const row = this.db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId) as OrderRow | undefined;
+    if (!row) throw new OrderError('Order not found');
+    const lines = this.db.prepare('SELECT * FROM order_lines WHERE order_id = ? ORDER BY position').all(orderId) as LineRow[];
+    const payments = this.db.prepare('SELECT * FROM payments WHERE order_id = ? ORDER BY taken_at, rowid').all(orderId) as PaymentRow[];
+    const tickets = this.db.prepare('SELECT * FROM kitchen_tickets WHERE order_id = ? ORDER BY created_at, rowid').all(orderId) as TicketRow[];
+    return toOrder(row, lines, payments, tickets);
+  }
+
+  listOpen(): OrderSummary[] {
+    const rows = this.db
+      .prepare(
+        `SELECT o.id, o.receipt_no, o.status, o.channel, o.table_label, o.customer_name, o.total_minor, o.opened_at,
+                (SELECT count(*) FROM order_lines l WHERE l.order_id = o.id AND l.voided_at IS NULL) AS line_count
+         FROM orders o WHERE o.status IN ('OPEN', 'SENT_TO_KITCHEN') ORDER BY o.opened_at`,
+      )
+      .all() as (Pick<OrderRow, 'id' | 'receipt_no' | 'status' | 'channel' | 'table_label' | 'customer_name' | 'total_minor' | 'opened_at'> & { line_count: number })[];
+    return rows.map((r) => ({
+      id: r.id,
+      receiptNo: r.receipt_no,
+      status: r.status,
+      channel: r.channel,
+      tableLabel: r.table_label,
+      customerName: r.customer_name,
+      totalMinor: r.total_minor,
+      lineCount: r.line_count,
+      openedAt: r.opened_at,
+    }));
+  }
+
+  // ---------- changes ----------
+
+  create(input: NewOrderInput): PosOrder {
+    const staff = this.requireStaff(Permission.ORDER_TAKE);
+    const ctx = this.sellable();
+    const details = this.details(input);
+    const at = new Date(this.now());
+    const id = uuidv7(at.getTime());
+    return this.write(id, 'order.created', () => {
+      const seq = Number(getMeta(this.db, 'receipt_seq') ?? '0') + 1;
+      setMeta(this.db, 'receipt_seq', String(seq));
+      const receiptNo = `${ctx.terminalCode}-${String(seq).padStart(6, '0')}`;
+      this.db
+        .prepare(
+          `INSERT INTO orders (id, receipt_no, status, channel, table_label, guests, customer_name, customer_phone, delivery_address, note,
+             order_discount, net_minor, tax_minor, total_minor, discount_minor, tax_breakdown, pack_version, business_date,
+             opened_by, opened_at, updated_at, version)
+           VALUES (?, ?, 'OPEN', ?, ?, ?, ?, ?, ?, ?, NULL, 0, 0, 0, 0, '[]', ?, ?, ?, ?, ?, 0)`,
+        )
+        .run(
+          id, receiptNo, details.channel, details.tableLabel, details.guests, details.customerName, details.customerPhone,
+          details.deliveryAddress, details.note, ctx.pack.version, localDate(at, ctx.timeZone), staff, at.toISOString(), at.toISOString(),
+        );
+    });
+  }
+
+  updateDetails(orderId: string, input: NewOrderInput): PosOrder {
+    this.requireStaff(Permission.ORDER_TAKE);
+    this.sellable();
+    const order = this.editable(orderId);
+    const d = this.details(input);
+    return this.write(order.id, 'order.updated', () => {
+      this.db
+        .prepare(
+          `UPDATE orders SET channel = ?, table_label = ?, guests = ?, customer_name = ?, customer_phone = ?, delivery_address = ?, note = ? WHERE id = ?`,
+        )
+        .run(d.channel, d.tableLabel, d.guests, d.customerName, d.customerPhone, d.deliveryAddress, d.note, order.id);
+    });
+  }
+
+  addLine(orderId: string, input: AddLineInput): PosOrder {
+    this.requireStaff(Permission.ORDER_TAKE);
+    const ctx = this.sellable();
+    const order = this.editable(orderId);
+    const product = ctx.menu.products.find((p) => p.id === input.productId);
+    if (!product) throw new OrderError('This item is not on the menu any more');
+    if (!Number.isInteger(input.quantity) || input.quantity < 1 || input.quantity > MAX_QUANTITY) {
+      throw new OrderError(`Quantity must be 1 to ${MAX_QUANTITY}`);
+    }
+    let unitPrice = product.priceMinor;
+    let variantName: string | null = null;
+    if (product.variants.length > 0) {
+      const variant = product.variants.find((v) => v.id === input.variantId);
+      if (!variant) throw new OrderError(`Choose a size for ${product.name}`);
+      unitPrice = variant.priceMinor;
+      variantName = variant.name;
+    } else if (input.variantId) {
+      throw new OrderError(`${product.name} has no sizes`);
+    }
+    const chosen = input.modifierIds ?? [];
+    if (new Set(chosen).size !== chosen.length) throw new OrderError('The same extra was chosen twice');
+    const modifiers: { id: string; name: string; priceMinor: number }[] = [];
+    for (const groupId of product.modifierGroupIds) {
+      const group = ctx.menu.modifierGroups.find((g) => g.id === groupId);
+      if (!group) continue;
+      const picked = group.modifiers.filter((m) => chosen.includes(m.id));
+      if (picked.length < group.minSelect || picked.length > group.maxSelect) {
+        throw new OrderError(`${group.name}: choose ${group.minSelect === group.maxSelect ? group.minSelect : `${group.minSelect} to ${group.maxSelect}`}`);
+      }
+      modifiers.push(...picked);
+    }
+    if (modifiers.length !== chosen.length) throw new OrderError('An extra does not belong to this item');
+    unitPrice += modifiers.reduce((s, m) => s + m.priceMinor, 0);
+    const note = text(input.note, 200, 'Note');
+
+    return this.write(order.id, 'order.line_added', () => {
+      const position = (this.db.prepare('SELECT coalesce(max(position), 0) + 1 AS p FROM order_lines WHERE order_id = ?').get(order.id) as { p: number }).p;
+      this.db
+        .prepare(
+          `INSERT INTO order_lines (id, order_id, position, product_id, variant_id, name, variant_name, modifiers, quantity,
+             unit_price_minor, price_mode, tax_category, unit_code, kitchen_station, note)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        )
+        .run(
+          uuidv7(this.now()), order.id, position, product.id, input.variantId ?? null, product.name, variantName,
+          JSON.stringify(modifiers), input.quantity, unitPrice, product.priceMode, product.taxCategory, product.unitCode,
+          product.kitchenStation, note,
+        );
+    });
+  }
+
+  /** Changes quantity or note of a line not yet sent to the kitchen. */
+  updateLine(orderId: string, lineId: string, changes: { quantity?: number; note?: string | null }): PosOrder {
+    this.requireStaff(Permission.ORDER_TAKE);
+    this.sellable();
+    const order = this.editable(orderId);
+    const line = this.line(order, lineId);
+    if (line.sentAt) throw new OrderError('This item was already sent to the kitchen. Void it and add it again.');
+    if (changes.quantity !== undefined && (!Number.isInteger(changes.quantity) || changes.quantity < 1 || changes.quantity > MAX_QUANTITY)) {
+      throw new OrderError(`Quantity must be 1 to ${MAX_QUANTITY}`);
+    }
+    const note = changes.note === undefined ? line.note : text(changes.note, 200, 'Note');
+    return this.write(order.id, 'order.line_changed', () => {
+      this.db.prepare('UPDATE order_lines SET quantity = ?, note = ? WHERE id = ?').run(changes.quantity ?? line.quantity, note, line.id);
+    });
+  }
+
+  /**
+   * Voids a line. Before it is sent to the kitchen this needs
+   * order.void_before_send; after, order.void_after_send. Without the
+   * permission, someone who has it approves with their PIN.
+   */
+  async voidLine(orderId: string, lineId: string, reason: string, approval?: Approval): Promise<PosOrder> {
+    const staff = this.requireStaff();
+    this.sellable();
+    const order = this.editable(orderId);
+    const line = this.line(order, lineId);
+    if (line.voidedAt) throw new OrderError('Already voided');
+    const why = text(reason, 200, 'Reason');
+    if (!why) throw new OrderError('Give a reason for the void');
+    const permission = line.sentAt ? Permission.ORDER_VOID_AFTER_SEND : Permission.ORDER_VOID_BEFORE_SEND;
+    const by = await this.authorise(permission, approval, staff);
+    return this.write(order.id, 'order.line_voided', () => {
+      this.db
+        .prepare('UPDATE order_lines SET voided_at = ?, voided_by = ?, void_reason = ? WHERE id = ?')
+        .run(new Date(this.now()).toISOString(), by, why, line.id);
+      if (line.sentAt) this.addTickets(order.id, 'CANCEL', [line]);
+      audit(this.db, 'order.line_voided', staff, { orderId, lineId, approvedBy: by, reason: why });
+    });
+  }
+
+  /** Line discount as an amount; checked against the role's maximum percent. */
+  async setLineDiscount(orderId: string, lineId: string, amountMinor: number, approval?: Approval): Promise<PosOrder> {
+    const staff = this.requireStaff();
+    this.sellable();
+    const order = this.editable(orderId);
+    const line = this.line(order, lineId);
+    const gross = line.quantity * line.unitPriceMinor;
+    if (!Number.isSafeInteger(amountMinor) || amountMinor < 0 || amountMinor > gross) throw new OrderError('Discount must be between 0 and the line amount');
+    const by = await this.authoriseDiscount(gross === 0 ? 0 : (amountMinor * 10_000) / gross, approval, staff);
+    return this.write(order.id, 'order.discounted', () => {
+      this.db.prepare('UPDATE order_lines SET line_discount_minor = ? WHERE id = ?').run(amountMinor, line.id);
+      if (amountMinor > 0) audit(this.db, 'order.line_discount', staff, { orderId, lineId, amountMinor, approvedBy: by });
+    });
+  }
+
+  async setOrderDiscount(orderId: string, discount: OrderDiscountInput, approval?: Approval): Promise<PosOrder> {
+    const staff = this.requireStaff();
+    this.sellable();
+    const order = this.editable(orderId);
+    const base = order.lines.filter((l) => !l.voidedAt).reduce((s, l) => s + l.quantity * l.unitPriceMinor - l.lineDiscountMinor, 0);
+    let basisPoints = 0;
+    if (discount?.type === 'PERCENT') {
+      if (!Number.isInteger(discount.basisPoints) || discount.basisPoints < 0 || discount.basisPoints > 10_000) throw new OrderError('Discount must be 0% to 100%');
+      basisPoints = discount.basisPoints;
+    } else if (discount?.type === 'AMOUNT') {
+      if (!Number.isSafeInteger(discount.amountMinor) || discount.amountMinor < 0 || discount.amountMinor > base) {
+        throw new OrderError('Discount must be between 0 and the order amount');
+      }
+      basisPoints = base === 0 ? 0 : (discount.amountMinor * 10_000) / base;
+    }
+    const by = await this.authoriseDiscount(basisPoints, approval, staff);
+    return this.write(order.id, 'order.discounted', () => {
+      this.db.prepare('UPDATE orders SET order_discount = ? WHERE id = ?').run(discount ? JSON.stringify(discount) : null, order.id);
+      if (discount) audit(this.db, 'order.discount', staff, { orderId, discount, approvedBy: by });
+    });
+  }
+
+  /** Marks every line not yet sent as sent. Printing the kitchen ticket comes in Stage 9. */
+  sendToKitchen(orderId: string): PosOrder {
+    this.requireStaff(Permission.ORDER_TAKE);
+    this.sellable();
+    const order = this.editable(orderId);
+    const unsent = order.lines.filter((l) => !l.sentAt && !l.voidedAt);
+    if (unsent.length === 0) throw new OrderError('Nothing new to send');
+    return this.write(order.id, 'order.sent_to_kitchen', () => {
+      const at = new Date(this.now()).toISOString();
+      this.db.prepare('UPDATE order_lines SET sent_at = ? WHERE order_id = ? AND sent_at IS NULL AND voided_at IS NULL').run(at, order.id);
+      this.db.prepare(`UPDATE orders SET status = 'SENT_TO_KITCHEN' WHERE id = ?`).run(order.id);
+      this.addTickets(order.id, 'NEW', unsent);
+    });
+  }
+
+  async voidOrder(orderId: string, reason: string, approval?: Approval): Promise<PosOrder> {
+    const staff = this.requireStaff();
+    const order = this.editable(orderId);
+    const why = text(reason, 200, 'Reason');
+    if (!why) throw new OrderError('Give a reason for the void');
+    const anySent = order.lines.some((l) => l.sentAt && !l.voidedAt);
+    const by = await this.authorise(anySent ? Permission.ORDER_VOID_AFTER_SEND : Permission.ORDER_VOID_BEFORE_SEND, approval, staff);
+    return this.write(order.id, 'order.voided', () => {
+      this.db.prepare(`UPDATE orders SET status = 'VOIDED', voided_by = ?, void_reason = ? WHERE id = ?`).run(by, why, order.id);
+      const sent = order.lines.filter((l) => l.sentAt && !l.voidedAt);
+      if (sent.length) this.addTickets(order.id, 'CANCEL', sent);
+      audit(this.db, 'order.voided', staff, { orderId, approvedBy: by, reason: why });
+    });
+  }
+
+  // ---------- kitchen (Stage 9) ----------
+
+  /** Tickets the kitchen has not finished, oldest first; one station, or all. */
+  kitchenTickets(station?: string): KitchenTicketView[] {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM kitchen_tickets WHERE status != 'DONE' ${station ? 'AND station = ?' : ''} ORDER BY created_at, rowid`,
+      )
+      .all(...(station ? [station] : [])) as TicketRow[];
+    return rows.map((t) => this.ticketView(t));
+  }
+
+  /** Recently finished tickets, newest first, so a cook can bring one back. */
+  doneTickets(limit = 10): KitchenTicketView[] {
+    const rows = this.db.prepare(`SELECT * FROM kitchen_tickets WHERE status = 'DONE' ORDER BY done_at DESC LIMIT ?`).all(limit) as TicketRow[];
+    return rows.map((t) => this.ticketView(t));
+  }
+
+  ticket(ticketId: string): KitchenTicketView {
+    const row = this.db.prepare('SELECT * FROM kitchen_tickets WHERE id = ?').get(ticketId) as TicketRow | undefined;
+    if (!row) throw new OrderError('Ticket not found');
+    return this.ticketView(row);
+  }
+
+  kitchenStations(): string[] {
+    return (this.db.prepare('SELECT DISTINCT station FROM kitchen_tickets ORDER BY station').all() as { station: string }[]).map((r) => r.station);
+  }
+
+  /**
+   * Moves a ticket on: NEW -> PREPARING -> READY -> DONE, or back one step
+   * (a mistaken tap). Done from the kitchen screen on this PC; recorded in the
+   * order and sent to the cloud with it.
+   */
+  setTicketStatus(ticketId: string, status: KitchenTicketStatus): KitchenTicketView {
+    const t = this.ticket(ticketId);
+    const order = ['NEW', 'PREPARING', 'READY', 'DONE'];
+    const from = order.indexOf(t.status);
+    const to = order.indexOf(status);
+    if (to < 0 || Math.abs(to - from) !== 1) throw new OrderError(`A ticket cannot go from ${t.status} to ${status}`);
+    const at = new Date(this.now()).toISOString();
+    const column = { NEW: null, PREPARING: 'started_at', READY: 'ready_at', DONE: 'done_at' }[status];
+    this.write(t.orderId, 'order.kitchen_status', () => {
+      this.db.prepare(`UPDATE kitchen_tickets SET status = ?${column ? `, ${column} = coalesce(${column}, ?)` : ''} WHERE id = ?`).run(...[status, ...(column ? [at] : []), ticketId]);
+      // Going back clears the later time so the kitchen's timings stay honest.
+      if (to < from) {
+        const clear = order.slice(to + 1).map((s) => ({ PREPARING: 'started_at', READY: 'ready_at', DONE: 'done_at' })[s as 'PREPARING']).filter(Boolean);
+        this.db.prepare(`UPDATE kitchen_tickets SET ${clear.map((c) => `${c} = NULL`).join(', ')} WHERE id = ?`).run(ticketId);
+      }
+    }, false);
+    return this.ticket(ticketId);
+  }
+
+  countTicketPrint(ticketId: string): void {
+    this.db.prepare('UPDATE kitchen_tickets SET print_count = print_count + 1 WHERE id = ?').run(ticketId);
+  }
+
+  private ticketView(t: TicketRow): KitchenTicketView {
+    const order = this.get(t.order_id);
+    const ids = JSON.parse(t.line_ids) as string[];
+    return {
+      ...toTicket(t),
+      orderId: order.id,
+      receiptNo: order.receiptNo,
+      channel: order.channel,
+      tableLabel: order.tableLabel,
+      customerName: order.customerName,
+      printed: t.print_count > 0,
+      lines: order.lines
+        .filter((l) => ids.includes(l.id))
+        .map((l) => ({
+          id: l.id,
+          quantity: l.quantity,
+          name: l.name,
+          variantName: l.variantName,
+          modifiers: l.modifiers.map((m) => m.name),
+          note: l.note,
+          voided: t.kind === 'NEW' && l.voidedAt !== null,
+        })),
+    };
+  }
+
+  /** One ticket per kitchen station for these lines. Ticket numbers restart each trading day. */
+  private addTickets(orderId: string, kind: 'NEW' | 'CANCEL', lines: PosOrderLine[]): void {
+    const at = new Date(this.now()).toISOString();
+    const day = (this.db.prepare('SELECT business_date AS d FROM orders WHERE id = ?').get(orderId) as { d: string }).d;
+    const byStation = new Map<string, string[]>();
+    for (const l of lines) {
+      const station = l.kitchenStation ?? DEFAULT_KITCHEN_STATION;
+      byStation.set(station, [...(byStation.get(station) ?? []), l.id]);
+    }
+    for (const [station, ids] of byStation) {
+      const key = `kitchen_seq_${day}`;
+      const number = Number(getMeta(this.db, key) ?? '0') + 1;
+      setMeta(this.db, key, String(number));
+      this.db
+        .prepare(`INSERT INTO kitchen_tickets (id, order_id, station, number, kind, status, line_ids, created_at) VALUES (?, ?, ?, ?, ?, 'NEW', ?, ?)`)
+        .run(uuidv7(this.now()), orderId, station, number, kind, JSON.stringify(ids), at);
+    }
+  }
+
+  // ---------- invoice requests (Stage 10) ----------
+
+  /**
+   * The customer wants a VAT tax invoice (or an invoice with their name). The
+   * till only records the request with the order; the cloud issues the
+   * invoice when the paid order reaches it. Pass null to remove a request
+   * before payment.
+   */
+  requestInvoice(orderId: string, input: InvoiceRequestInput | null): PosOrder {
+    const staff = this.requireStaff(Permission.ORDER_TAKE);
+    const order = this.get(orderId);
+    if (order.status === 'VOIDED' || order.status === 'REFUNDED') throw new OrderError(`This order is ${order.status.toLowerCase()}`);
+    if (order.status === 'PAID' && order.invoiceRequest) throw new OrderError('An invoice was already requested for this sale. A manager can change it in the dashboard.');
+    let request: InvoiceRequest | null = null;
+    if (input) {
+      if (input.kind !== 'TAX_INVOICE' && input.kind !== 'COMMERCIAL_INVOICE') throw new OrderError('Choose the kind of invoice');
+      const buyerName = text(input.buyerName, 200, 'Customer name');
+      const buyerAddress = text(input.buyerAddress, 400, 'Address');
+      if (!buyerName || !buyerAddress) throw new OrderError('Enter the customer\'s name and address as they should appear on the invoice');
+      let buyerTin: string | null = null;
+      if (input.kind === 'TAX_INVOICE') {
+        const rules = this.ctx().pack.documents;
+        if (!rules) throw new OrderError('Tax invoices are not available for this country yet');
+        buyerTin = (input.buyerTin ?? '').replace(/[\s-]/g, '');
+        const problem = rules.tinProblem(buyerTin);
+        if (problem) throw new OrderError(problem);
+      }
+      request = { kind: input.kind, buyerTin, buyerName, buyerAddress, requestedBy: staff, requestedAt: new Date(this.now()).toISOString() };
+    }
+    return this.write(order.id, 'order.invoice_requested', () => {
+      this.db.prepare('UPDATE orders SET invoice_request = ? WHERE id = ?').run(request ? JSON.stringify(request) : null, order.id);
+      audit(this.db, 'order.invoice_requested', staff, { orderId, kind: request?.kind ?? null });
+    }, false);
+  }
+
+  // ---------- payments (Stage 8) ----------
+
+  /** What is still to pay: the total less approved payments. */
+  static due(order: PosOrder): number {
+    return order.totalMinor - order.payments.filter((p) => p.status === 'APPROVED').reduce((s, p) => s + p.amountMinor, 0);
+  }
+
+  /**
+   * Takes one payment. Several payments may cover one order (split bill).
+   * The order becomes PAID when approved payments reach the total.
+   */
+  async pay(orderId: string, input: PayInput): Promise<PosOrder> {
+    const staff = this.requireStaff(Permission.PAYMENT_TAKE);
+    const ctx = this.sellable();
+    const order = this.editable(orderId);
+    if (!ctx.shiftId) throw new OrderError('Open a shift first (Shift, then Open shift)');
+    if (order.lines.every((l) => l.voidedAt)) throw new OrderError('Add an item first');
+    if (order.payments.some((p) => p.status === 'PENDING')) {
+      throw new OrderError('A card payment is still waiting for the card provider. Check it before taking another payment.');
+    }
+    const due = OrderService.due(order);
+    const at = new Date(this.now()).toISOString();
+    const base = { id: uuidv7(this.now()), takenBy: staff, takenAt: at, shiftId: ctx.shiftId, refundOf: null, cardLast4: null, reference: null, tenderedMinor: null, changeMinor: 0 };
+
+    let payment: PosPayment;
+    if (input.method === 'CASH') {
+      const tendered = input.tenderedMinor;
+      if (!Number.isSafeInteger(tendered) || tendered < 0) throw new OrderError('Enter the cash received');
+      if (tendered === 0 && due > 0) throw new OrderError('Enter the cash received');
+      const amount = Math.min(tendered, due);
+      payment = { ...base, method: 'CASH', status: 'APPROVED', amountMinor: amount, tenderedMinor: tendered, changeMinor: tendered - amount };
+    } else if (input.method === 'CARD_TERMINAL') {
+      this.checkAmount(input.amountMinor, due);
+      const reference = (input.reference ?? '').trim().toUpperCase();
+      if (!/^[A-Z0-9]{4,12}$/.test(reference)) throw new OrderError('Enter the approval code from the card machine slip (4 to 12 letters or digits)');
+      const last4 = input.cardLast4?.trim() || null;
+      if (last4 !== null && !/^\d{4}$/.test(last4)) throw new OrderError('Last 4 digits of the card must be 4 digits');
+      // The bank's machine approved it; DineFlow only records what the slip says.
+      payment = { ...base, method: 'CARD_TERMINAL', status: 'APPROVED', amountMinor: input.amountMinor, reference, cardLast4: last4 };
+    } else if (input.method === 'CARD_INTEGRATED') {
+      this.checkAmount(input.amountMinor, due);
+      if (!ctx.cards.configured()) throw new OrderError('No card provider is connected. Use the bank card machine or cash.');
+      if (!ctx.online) {
+        throw new OrderError('Card payments through DineFlow need the internet. Use the bank card machine and enter its approval code, or take cash.');
+      }
+      payment = { ...base, method: 'CARD_INTEGRATED', status: 'PENDING', amountMinor: input.amountMinor };
+    } else {
+      throw new OrderError('Choose how the customer pays');
+    }
+
+    // Saved before anything is sent to a card provider, so a crash mid-payment leaves a PENDING record, never nothing.
+    let saved = this.write(order.id, 'order.payment_added', () => {
+      this.insertPayment(order.id, payment);
+      this.markPaidIfCovered(order.id, ctx.shiftId!);
+    }, false);
+    if (payment.method === 'CARD_INTEGRATED') {
+      let result: CardResult;
+      try {
+        result = await ctx.cards.charge({ paymentId: payment.id, amountMinor: payment.amountMinor, currencyCode: ctx.currencyCode });
+      } catch {
+        result = { status: 'PENDING' }; // no answer: never treated as approved
+      }
+      saved = this.applyCardResult(order.id, payment.id, result);
+    }
+    return saved;
+  }
+
+  /** Asks the card provider again about a payment that got no answer. */
+  async checkPendingCard(orderId: string): Promise<PosOrder> {
+    this.requireStaff(Permission.PAYMENT_TAKE);
+    const order = this.get(orderId);
+    const pending = order.payments.find((p) => p.status === 'PENDING');
+    if (!pending) return order;
+    const ctx = this.ctx();
+    let result: CardResult;
+    try {
+      result = await ctx.cards.status(pending.id);
+    } catch {
+      throw new OrderError('The card provider did not answer. Try again in a moment. Do not charge the card again.');
+    }
+    return this.applyCardResult(orderId, pending.id, result);
+  }
+
+  /**
+   * Full refund of a paid order. Needs refund.issue (or a manager's PIN).
+   * Cash comes out of the current shift's drawer; a bank card machine refund
+   * is done on the machine and recorded here.
+   */
+  async refund(orderId: string, reason: string, approval?: Approval): Promise<PosOrder> {
+    const staff = this.requireStaff();
+    const ctx = this.ctx();
+    const order = this.get(orderId);
+    if (order.status !== 'PAID') throw new OrderError('Only a paid order can be refunded');
+    if (!ctx.shiftId) throw new OrderError('Open a shift first');
+    const why = text(reason, 200, 'Reason');
+    if (!why) throw new OrderError('Give a reason for the refund');
+    const approved = order.payments.filter((p) => p.status === 'APPROVED' && p.amountMinor > 0);
+    if (approved.some((p) => p.method === 'CARD_INTEGRATED')) {
+      throw new OrderError("This order was paid through the card provider. Refund it on the provider's portal.");
+    }
+    const by = await this.authorise(Permission.REFUND_ISSUE, approval, staff);
+    const at = new Date(this.now()).toISOString();
+    return this.write(order.id, 'order.refunded', () => {
+      for (const p of approved) {
+        this.insertPayment(order.id, {
+          ...p,
+          id: uuidv7(this.now()),
+          amountMinor: -p.amountMinor,
+          tenderedMinor: null,
+          changeMinor: 0,
+          takenBy: by,
+          takenAt: at,
+          shiftId: ctx.shiftId!,
+          refundOf: p.id,
+        });
+      }
+      this.db.prepare(`UPDATE orders SET status = 'REFUNDED', void_reason = ? WHERE id = ?`).run(why, order.id);
+      audit(this.db, 'order.refunded', staff, { orderId, approvedBy: by, reason: why });
+    }, false);
+  }
+
+  /** Counts a receipt print; the second and later prints say COPY. */
+  countPrint(orderId: string): number {
+    this.db.prepare('UPDATE orders SET print_count = print_count + 1 WHERE id = ?').run(orderId);
+    return (this.db.prepare('SELECT print_count AS n FROM orders WHERE id = ?').get(orderId) as { n: number }).n;
+  }
+
+  /** Paid orders, newest first, for reprinting and refunds. */
+  listRecent(limit = 30): OrderSummary[] {
+    const rows = this.db
+      .prepare(
+        `SELECT o.id, o.receipt_no, o.status, o.channel, o.table_label, o.customer_name, o.total_minor, o.opened_at,
+                (SELECT count(*) FROM order_lines l WHERE l.order_id = o.id AND l.voided_at IS NULL) AS line_count
+         FROM orders o WHERE o.status IN ('PAID', 'REFUNDED') ORDER BY o.paid_at DESC LIMIT ?`,
+      )
+      .all(limit) as (Pick<OrderRow, 'id' | 'receipt_no' | 'status' | 'channel' | 'table_label' | 'customer_name' | 'total_minor' | 'opened_at'> & { line_count: number })[];
+    return rows.map((r) => ({
+      id: r.id,
+      receiptNo: r.receipt_no,
+      status: r.status,
+      channel: r.channel,
+      tableLabel: r.table_label,
+      customerName: r.customer_name,
+      totalMinor: r.total_minor,
+      lineCount: r.line_count,
+      openedAt: r.opened_at,
+    }));
+  }
+
+  private checkAmount(amount: number, due: number): void {
+    if (!Number.isSafeInteger(amount) || amount <= 0 || amount > due) throw new OrderError('The card amount must be more than 0 and not more than what is due');
+  }
+
+  private insertPayment(orderId: string, p: PosPayment): void {
+    this.db
+      .prepare(
+        `INSERT INTO payments (id, order_id, shift_id, method, status, amount_minor, tendered_minor, change_minor, reference, card_last4, taken_by, taken_at, refund_of)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(p.id, orderId, p.shiftId, p.method, p.status, p.amountMinor, p.tenderedMinor, p.changeMinor, p.reference, p.cardLast4, p.takenBy, p.takenAt, p.refundOf);
+  }
+
+  private markPaidIfCovered(orderId: string, shiftId: string): void {
+    const total = (this.db.prepare('SELECT total_minor AS t FROM orders WHERE id = ?').get(orderId) as { t: number }).t;
+    const paid = (this.db.prepare(`SELECT coalesce(sum(amount_minor), 0) AS p FROM payments WHERE order_id = ? AND status = 'APPROVED'`).get(orderId) as { p: number }).p;
+    if (paid >= total) {
+      this.db.prepare(`UPDATE orders SET status = 'PAID', paid_at = ?, shift_id = ? WHERE id = ?`).run(new Date(this.now()).toISOString(), shiftId, orderId);
+    }
+  }
+
+  private applyCardResult(orderId: string, paymentId: string, result: CardResult): PosOrder {
+    if (result.status === 'PENDING') return this.get(orderId);
+    const shiftId = (this.db.prepare('SELECT shift_id AS s FROM payments WHERE id = ?').get(paymentId) as { s: string }).s;
+    return this.write(orderId, 'order.payment_updated', () => {
+      if (result.status === 'APPROVED') {
+        this.db.prepare(`UPDATE payments SET status = 'APPROVED', reference = ?, card_last4 = ? WHERE id = ? AND status = 'PENDING'`).run(result.reference, result.cardLast4, paymentId);
+        this.markPaidIfCovered(orderId, shiftId);
+      } else {
+        this.db.prepare(`UPDATE payments SET status = 'DECLINED', reference = ? WHERE id = ? AND status = 'PENDING'`).run(result.reason.slice(0, 64), paymentId);
+      }
+    }, false);
+  }
+
+  // ---------- helpers ----------
+
+  private requireStaff(permission?: string): string {
+    const session = this.auth.current();
+    if (!session) throw new OrderError('Sign in first');
+    if (permission && !session.permissions.includes(permission)) throw new OrderError('You do not have permission to do this');
+    return session.staffId;
+  }
+
+  private sellable(): OrderContext {
+    const ctx = this.ctx();
+    if (!ctx.canSell) throw new OrderError(`Selling is paused (${ctx.blocks.join(', ')})`);
+    return ctx;
+  }
+
+  private editable(orderId: string): PosOrder {
+    const order = this.get(orderId);
+    if (order.status === 'PAID' || order.status === 'VOIDED') throw new OrderError(`This order is ${order.status.toLowerCase()} and cannot be changed`);
+    return order;
+  }
+
+  private line(order: PosOrder, lineId: string): PosOrderLine {
+    const line = order.lines.find((l) => l.id === lineId);
+    if (!line) throw new OrderError('Line not found');
+    if (line.voidedAt) throw new OrderError('This item was voided');
+    return line;
+  }
+
+  private details(input: NewOrderInput) {
+    const channel = input.channel;
+    if (!['DINE_IN', 'TAKEAWAY', 'DELIVERY'].includes(channel)) throw new OrderError('Choose dine-in, takeaway or delivery');
+    const d = {
+      channel,
+      tableLabel: text(input.tableLabel, 20, 'Table'),
+      guests: input.guests ?? null,
+      customerName: text(input.customerName, 100, 'Customer name'),
+      customerPhone: text(input.customerPhone, 30, 'Phone'),
+      deliveryAddress: text(input.deliveryAddress, 300, 'Address'),
+      note: text(input.note, 300, 'Note'),
+    };
+    if (d.guests !== null && (!Number.isInteger(d.guests) || d.guests < 1 || d.guests > 500)) throw new OrderError('Guests must be 1 to 500');
+    if (channel === 'DINE_IN' && !d.tableLabel) throw new OrderError('Choose a table for dine-in');
+    if (channel === 'DELIVERY' && (!d.customerPhone || !d.deliveryAddress)) throw new OrderError('Delivery needs a phone number and an address');
+    return d;
+  }
+
+  /** Who authorised the action: the signed-in person if allowed, else the approver. */
+  private async authorise(permission: string, approval: Approval | undefined, staff: string): Promise<string> {
+    if (this.auth.can(permission)) return staff;
+    if (!approval) throw new OrderError('A manager must approve this', true);
+    const result = await this.auth.verifyApprover(approval.staffId, approval.pin, (s) => s.permissions.includes(permission));
+    if (!result.ok) throw new OrderError(result.message, true);
+    return approval.staffId;
+  }
+
+  private async authoriseDiscount(basisPoints: number, approval: Approval | undefined, staff: string): Promise<string> {
+    const session = this.auth.current()!;
+    const allowed = (s: { permissions: string[]; maxDiscountPercent: number }) =>
+      s.permissions.includes(Permission.DISCOUNT_APPLY) && basisPoints <= s.maxDiscountPercent * 100;
+    if (basisPoints === 0 || allowed(session)) return staff;
+    if (!approval) throw new OrderError(`Discounts above ${session.maxDiscountPercent}% need a manager`, true);
+    const result = await this.auth.verifyApprover(approval.staffId, approval.pin, allowed);
+    if (!result.ok) throw new OrderError(result.message, true);
+    return approval.staffId;
+  }
+
+  /** Runs a change, recalculates the order, bumps its version and queues it for the cloud, all in one transaction. */
+  private write(orderId: string, eventType: string, change: () => void, recalculate = true): PosOrder {
+    this.db.transaction(() => {
+      change();
+      // Payments and refunds do not change prices; they never recalculate.
+      if (recalculate) this.recalculate(orderId, this.ctx().pack);
+      const order = this.get(orderId);
+      const at = new Date(this.now()).toISOString();
+      this.db.prepare('UPDATE orders SET version = version + 1, updated_at = ? WHERE id = ?').run(at, orderId);
+      const saved = { ...order, version: order.version + 1, updatedAt: at };
+      this.db
+        .prepare('INSERT INTO outbox (idempotency_key, type, aggregate_id, payload, created_at) VALUES (?, ?, ?, ?, ?)')
+        .run(uuidv7(this.now()), eventType, orderId, JSON.stringify(saved), at);
+    })();
+    return this.get(orderId);
+  }
+
+  private recalculate(orderId: string, pack: CountryTaxPack): void {
+    const order = this.get(orderId);
+    const input = orderTaxInput(order);
+    const result = calculateOrder(pack, input as OrderInput);
+    const setLine = this.db.prepare('UPDATE order_lines SET tax_minor = ?, total_minor = ? WHERE id = ?');
+    for (const l of result.lines) setLine.run(l.taxMinor, l.totalMinor, l.id);
+    this.db.prepare(`UPDATE order_lines SET tax_minor = 0, total_minor = 0 WHERE order_id = ? AND voided_at IS NOT NULL`).run(orderId);
+    this.db
+      .prepare('UPDATE orders SET net_minor = ?, tax_minor = ?, total_minor = ?, discount_minor = ?, tax_breakdown = ? WHERE id = ?')
+      .run(result.netMinor, result.taxMinor, result.totalMinor, result.discountMinor, JSON.stringify(result.breakdown), orderId);
+  }
+}
+
+function toTicket(t: TicketRow): KitchenTicket {
+  return {
+    id: t.id,
+    station: t.station,
+    number: t.number,
+    kind: t.kind,
+    status: t.status,
+    lineIds: JSON.parse(t.line_ids) as string[],
+    createdAt: t.created_at,
+    startedAt: t.started_at,
+    readyAt: t.ready_at,
+    doneAt: t.done_at,
+  };
+}
+
+function toOrder(r: OrderRow, lines: LineRow[], payments: PaymentRow[], tickets: TicketRow[]): PosOrder {
+  return {
+    id: r.id,
+    receiptNo: r.receipt_no,
+    status: r.status,
+    channel: r.channel,
+    tableLabel: r.table_label,
+    guests: r.guests,
+    customerName: r.customer_name,
+    customerPhone: r.customer_phone,
+    deliveryAddress: r.delivery_address,
+    note: r.note,
+    orderDiscount: r.order_discount ? JSON.parse(r.order_discount) : null,
+    netMinor: r.net_minor,
+    taxMinor: r.tax_minor,
+    totalMinor: r.total_minor,
+    discountMinor: r.discount_minor,
+    taxBreakdown: JSON.parse(r.tax_breakdown),
+    packVersion: r.pack_version,
+    businessDate: r.business_date,
+    openedBy: r.opened_by,
+    openedAt: r.opened_at,
+    updatedAt: r.updated_at,
+    version: r.version,
+    voidReason: r.void_reason,
+    paidAt: r.paid_at,
+    shiftId: r.shift_id,
+    kitchenTickets: tickets.map(toTicket),
+    invoiceRequest: r.invoice_request ? (JSON.parse(r.invoice_request) as InvoiceRequest) : null,
+    payments: payments.map((p) => ({
+      id: p.id,
+      method: p.method,
+      status: p.status,
+      amountMinor: p.amount_minor,
+      tenderedMinor: p.tendered_minor,
+      changeMinor: p.change_minor,
+      reference: p.reference,
+      cardLast4: p.card_last4,
+      takenBy: p.taken_by,
+      takenAt: p.taken_at,
+      shiftId: p.shift_id,
+      refundOf: p.refund_of,
+    })),
+    lines: lines.map((l) => ({
+      id: l.id,
+      position: l.position,
+      productId: l.product_id,
+      variantId: l.variant_id,
+      name: l.name,
+      variantName: l.variant_name,
+      modifiers: JSON.parse(l.modifiers),
+      quantity: l.quantity,
+      unitPriceMinor: l.unit_price_minor,
+      priceMode: l.price_mode,
+      taxCategory: l.tax_category,
+      unitCode: l.unit_code,
+      kitchenStation: l.kitchen_station,
+      note: l.note,
+      lineDiscountMinor: l.line_discount_minor,
+      taxMinor: l.tax_minor,
+      totalMinor: l.total_minor,
+      sentAt: l.sent_at,
+      voidedAt: l.voided_at,
+      voidReason: l.void_reason,
+    })),
+  };
+}
