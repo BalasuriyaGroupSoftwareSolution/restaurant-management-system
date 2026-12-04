@@ -6,6 +6,7 @@
 | Sri Lanka IRD and RAMIS compliance research | Shared Claude Doc: "DineFlow: Sri Lanka IRD and RAMIS compliance research and plan" |
 | API architecture, auth, config, routing, storage | [`apps/api/docs/`](../apps/api/docs/) |
 | Acceptance tests for each stage (must pass before the next stage starts) | [`docs/acceptance/`](acceptance/) |
+| Publishing: GitHub, Windows POS installer, cloud server, dashboard | [`docs/release.md`](release.md) |
 | Web app | [`apps/web/README.md`](../apps/web/README.md) |
 
 Architecture decisions are recorded here as `docs/decisions/NNNN-title.md` from Stage 2 onwards.

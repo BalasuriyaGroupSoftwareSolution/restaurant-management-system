@@ -1,0 +1,10 @@
+**/node_modules
+**/dist
+**/.turbo
+**/release
+**/.env
+**/.env.*
+!**/example*.env
+.git
+apps/pos
+apps/web

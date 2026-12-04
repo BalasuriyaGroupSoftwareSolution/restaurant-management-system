@@ -1,4 +1,6 @@
 # Windows installer for the DineFlow POS (Stage 4; finished in Stage 12).
+# Build on Windows:  pnpm --filter @dineflow/pos dist:win   -> apps/pos/release/
+# or on GitHub: Actions, "Release POS installer" (see docs/release.md).
 appId: lk.balasuriyagroup.dineflow.pos
 productName: DineFlow POS
 copyright: Copyright © Balasuriya Group Software Solutions
@@ -20,8 +22,14 @@ nodeGypRebuild: false
 # Native SQLite driver must sit outside the asar archive.
 asarUnpack:
   - '**/*.node'
+# One file name without spaces, so it can be attached to a GitHub release and linked.
+artifactName: DineFlow-POS-Setup-${version}.${ext}
 win:
-  target: nsis
+  target:
+    - target: nsis
+      arch: [x64]
+  # Placeholder logo (build/icon.ico); replace it with the final one before go-live.
+  icon: build/icon.ico
   # Signing: set CSC_LINK (path or base64 of the .pfx) and CSC_KEY_PASSWORD
   # before `pnpm dist:win`. Without them the installer is unsigned and
   # Windows SmartScreen will warn. Never commit the certificate.
@@ -34,6 +42,10 @@ nsis:
   createDesktopShortcut: always
   # Keep the till's data (orders not yet synced!) when uninstalling.
   deleteAppDataOnUninstall: false
+  installerIcon: build/icon.ico
+  uninstallerIcon: build/icon.ico
+  shortcutName: DineFlow POS
+  uninstallDisplayName: DineFlow POS
 electronFuses:
   runAsNode: false
   enableCookieEncryption: true

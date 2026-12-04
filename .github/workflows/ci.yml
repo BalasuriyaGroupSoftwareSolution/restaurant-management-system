@@ -91,3 +91,11 @@ jobs:
       - run: pnpm turbo run build --filter=@dineflow/pos
       - run: pnpm --filter @dineflow/pos test
       - run: pnpm --filter @dineflow/pos exec node test/electron-smoke.mjs
+
+  # Builds the production API image (Stage 12) so a broken Dockerfile is caught before release.
+  api-image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -f apps/api/Dockerfile -t dineflow-api:ci .
