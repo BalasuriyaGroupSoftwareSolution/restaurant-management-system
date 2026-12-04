@@ -22,3 +22,12 @@ Thumbs.db
 !.vscode/extensions.json
 !.vscode/settings.json
 
+
+# Turborepo
+.turbo/
+
+# Build output
+dist/
+dist-website/
+dist-portal/
+coverage/

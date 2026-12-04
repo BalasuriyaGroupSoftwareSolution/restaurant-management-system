@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-and-test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: pnpm/action-setup@v4 # reads the pnpm version from package.json "packageManager"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - run: pnpm install --frozen-lockfile
+
+      - run: pnpm build
+
+      - run: pnpm test
+
+      # The template from which this repo was created currently has lint and type errors
+      # in a few files. These two steps report them without failing the build until
+      # they are fixed (Stage 1, task 1.6). Then delete the two `continue-on-error` lines.
+      - run: pnpm typecheck
+        continue-on-error: true
+
+      - run: pnpm lint
+        continue-on-error: true
