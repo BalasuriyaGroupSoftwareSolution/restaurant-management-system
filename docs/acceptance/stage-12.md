@@ -18,6 +18,8 @@ How to publish DineFlow is in [`docs/release.md`](../release.md).
 - **GitHub Actions "Release POS installer"** (`.github/workflows/release-pos.yml`): on Windows, runs the
   POS tests and the smoke test, builds the installer and its SHA-256, attaches them to the run; a
   `pos-vX.Y.Z` tag also makes a draft GitHub release (the tag must match the POS version).
+- **Dashboard: Tills page** (`/tills`, link "Tills" on the dashboard): add a till to a branch and show its one-time
+  pairing code with the cloud address to type on the till; pair a replaced PC again; disable a till or report it lost.
 
 The installer itself is built on Windows (GitHub's Windows runner or a developer's PC): the NSIS step does
 not run on Linux. The packed app (`win-unpacked`) was checked on Linux: it holds the Windows SQLite driver
@@ -47,7 +49,7 @@ docker build -f apps/api/Dockerfile -t dineflow-api .
 | B1 | Unsafe settings refused | `docker run --rm -e NODE_ENV=production -e DB_PASSWORD=postgres dineflow-api` | It stops at once and lists the problems (secrets not set, default password, no ALLOWED_ORIGINS) |
 | B2 | Server starts | Run the image with a filled-in copy of `example.prod.env` against a test database | Log says the migrations ran and "Application started"; `GET /health` answers |
 | B3 | Install | On a clean Windows 10/11 PC (or VM) run the installer from A4 as administrator | Installs to Program Files; DineFlow POS in the Start menu and on the desktop with the DineFlow icon; the app opens |
-| B4 | Pair and sell | Pair with the test cloud, sign in, sell and pay cash | Receipt prints; the order is in the dashboard |
+| B4 | Pair and sell | Dashboard, **Tills**: Add till (name, code T1); type the cloud address and the code shown on the till; sign in, sell and pay cash | Receipt prints; the order is in the dashboard |
 | B5 | Update keeps data | Raise the version, build again, install over it | Same pairing, open orders and history are still there |
 | B6 | Uninstall keeps data | Uninstall, reinstall | The till's data and pairing are still there |
 | B7 | Checksum | `Get-FileHash .\DineFlow-POS-Setup-0.1.0.exe -Algorithm SHA256` | Equals the `.sha256` file |

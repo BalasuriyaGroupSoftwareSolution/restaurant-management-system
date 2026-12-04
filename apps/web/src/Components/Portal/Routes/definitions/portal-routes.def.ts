@@ -7,4 +7,5 @@ export const PORTAL_ROUTES = {
   TAX_DOCUMENTS: 'tax-documents',
   REPORTS: 'reports',
   STOCK: 'stock',
+  TILLS: 'tills',
 } as const;

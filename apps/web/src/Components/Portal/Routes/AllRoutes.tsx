@@ -7,6 +7,7 @@ import { OrdersPage } from '../Orders/OrdersPage';
 import { TaxDocumentsPage } from '../TaxDocuments/TaxDocumentsPage';
 import { ReportsPage } from '../BackOffice/ReportsPage';
 import { StockPage } from '../BackOffice/StockPage';
+import { TillsPage } from '../BackOffice/TillsPage';
 import { AuthRoutes } from './AuthRoutes';
 import { PORTAL_ROUTES } from './definitions/portal-routes.def';
 
@@ -67,6 +68,14 @@ export function AllRoutes() {
         element={
           <ProtectedRoute>
             <StockPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path={PORTAL_ROUTES.TILLS}
+        element={
+          <ProtectedRoute>
+            <TillsPage />
           </ProtectedRoute>
         }
       />
