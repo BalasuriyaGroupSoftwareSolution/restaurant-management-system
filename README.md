@@ -12,7 +12,7 @@ apps/
   pos/            Windows POS (Electron + React)                   -> added in Stage 4
 packages/
   shared-types/   Types and constants shared by all apps           -> @dineflow/shared-types
-  validation/     Shared validation rules                          -> added in Stage 2
+  validation/     Validation rules shared by API, dashboard, POS   -> @dineflow/validation
 ```
 
 The workspace is managed with **pnpm** workspaces and **Turborepo**.
@@ -36,6 +36,9 @@ pnpm test
 | `pnpm build` | Builds every package in dependency order |
 | `pnpm test` | Runs all unit tests |
 | `pnpm lint` / `pnpm typecheck` | Static checks |
+| `pnpm --filter @dineflow/api migration:generate src/database/migrations/<Name>` | Writes a migration from your entity changes (then add it to `migrations/index.ts`) |
+| `pnpm --filter @dineflow/api migration:run` | Applies pending migrations (the API also does this on start-up) |
+| `pnpm --filter @dineflow/api test:e2e` | API end-to-end tests against a throw-away database (needs `E2E_DATABASE=true`) |
 | `pnpm --filter @dineflow/api add <pkg>` | Adds a dependency to one app |
 
 See `apps/api/README.md` and `apps/web/README.md` for app-specific details.

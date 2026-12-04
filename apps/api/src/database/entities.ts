@@ -1,0 +1,22 @@
+import { UserEntity } from '../user-domain/user/entities/user.entity.js';
+import { MediaAssetEntity } from '../media/entities/media-asset.entity.js';
+import {
+  BranchEntity,
+  RolePermissionsEntity,
+  StaffMemberEntity,
+  TaxProfileEntity,
+  TenantEntity,
+  TerminalEntity,
+} from '../tenancy/entities/index.js';
+
+/** Every TypeORM entity. Add new entities here so the app and the migration CLI both see them. */
+export const ENTITIES = [
+  UserEntity,
+  MediaAssetEntity,
+  TenantEntity,
+  TaxProfileEntity,
+  BranchEntity,
+  TerminalEntity,
+  StaffMemberEntity,
+  RolePermissionsEntity,
+];

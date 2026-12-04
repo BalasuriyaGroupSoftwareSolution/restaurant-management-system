@@ -12,7 +12,7 @@ describe('SeedService', () => {
   let service: SeedService;
   let mockDataSource: {
     dropDatabase: ReturnType<typeof vi.fn>;
-    synchronize: ReturnType<typeof vi.fn>;
+    runMigrations: ReturnType<typeof vi.fn>;
     transaction: ReturnType<typeof vi.fn>;
   };
   let mockCryptoService: {
@@ -25,7 +25,7 @@ describe('SeedService', () => {
   beforeEach(async () => {
     mockDataSource = {
       dropDatabase: vi.fn().mockResolvedValue(undefined),
-      synchronize: vi.fn().mockResolvedValue(undefined),
+      runMigrations: vi.fn().mockResolvedValue([]),
       transaction: vi.fn().mockImplementation(async (callback) => {
         const mockRepo = {
           save: vi.fn().mockImplementation((entity) => Promise.resolve(entity)),
@@ -73,11 +73,11 @@ describe('SeedService', () => {
     );
   });
 
-  it('should drop and synchronize database schema', async () => {
+  it('should drop the schema and re-run migrations', async () => {
     await service.dropSchema();
 
     expect(mockDataSource.dropDatabase).toHaveBeenCalledTimes(1);
-    expect(mockDataSource.synchronize).toHaveBeenCalledTimes(1);
+    expect(mockDataSource.runMigrations).toHaveBeenCalledTimes(1);
   });
 
   it('should seed admin and regular users successfully', async () => {
@@ -85,7 +85,7 @@ describe('SeedService', () => {
     const result = await service.run(options);
 
     expect(mockDataSource.dropDatabase).toHaveBeenCalledTimes(1);
-    expect(mockDataSource.synchronize).toHaveBeenCalledTimes(1);
+    expect(mockDataSource.runMigrations).toHaveBeenCalledTimes(1);
     expect(mockDataSource.transaction).toHaveBeenCalledTimes(1);
 
     // Verify Admin User

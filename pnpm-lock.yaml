@@ -203,6 +203,9 @@ importers:
       '@dineflow/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
+      '@dineflow/validation':
+        specifier: workspace:*
+        version: link:../../packages/validation
       '@keyv/redis':
         specifier: ^6.1.0
         version: 6.1.0(keyv@6.1.0)
@@ -466,6 +469,15 @@ importers:
       typescript:
         specifier: ~6.0.2
         version: 6.0.3
+
+  packages/validation:
+    devDependencies:
+      typescript:
+        specifier: ~6.0.2
+        version: 6.0.3
+      vitest:
+        specifier: ^4.1.2
+        version: 4.1.12(@types/node@24.19.4)(@vitest/coverage-v8@4.1.12)(vite@8.4.1(@types/node@24.19.4)(sass-embedded@1.108.2)(sass@1.108.2))
 
 packages:
 
