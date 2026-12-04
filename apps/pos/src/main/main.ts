@@ -102,6 +102,25 @@ function createWindow(): BrowserWindow {
   return window;
 }
 
+let kitchenWin: BrowserWindow | null = null;
+
+/** The kitchen screen in its own window, e.g. on a second monitor facing the kitchen. */
+function openKitchenWindow(): void {
+  if (kitchenWin && !kitchenWin.isDestroyed()) {
+    kitchenWin.focus();
+    return;
+  }
+  kitchenWin = new BrowserWindow({
+    width: 1280,
+    height: 800,
+    autoHideMenuBar: true,
+    title: 'DineFlow Kitchen',
+    webPreferences: { ...secureWebPreferences(join(__dirname, 'preload.cjs')), devTools: !app.isPackaged },
+  });
+  void kitchenWin.loadURL(`${appUrl}#kitchen`);
+  kitchenWin.on('closed', () => (kitchenWin = null));
+}
+
 app.on('web-contents-created', (_event, contents) => {
   // No new windows; links to the web open in the normal browser.
   contents.setWindowOpenHandler(({ url }) => {
@@ -146,6 +165,7 @@ void app.whenReady().then(() => {
     () => pos!,
     () => appUrl,
     async () => (win ? (await win.webContents.getPrintersAsync()).map((p) => p.name) : []),
+    openKitchenWindow,
   );
   win = createWindow();
 

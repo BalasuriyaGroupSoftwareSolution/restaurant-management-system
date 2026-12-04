@@ -117,7 +117,7 @@ try {
     bridge: Object.keys(window.dineflow).sort().join(','),
   }));
   check(exposure.require === 'undefined' && exposure.process === 'undefined', 'No Node.js in the screens');
-  check(exposure.bridge === 'backupNow,checkIn,getMenu,getState,listBackups,listStaff,orders,pair,pullMenu,restoreBackup,signIn,signOut', 'Only the POS bridge is exposed');
+  check(exposure.bridge === 'backupNow,checkIn,getMenu,getState,kitchen,listBackups,listStaff,orders,pair,payments,printer,pullMenu,restoreBackup,shifts,signIn,signOut', 'Only the POS bridge is exposed');
   const prefs = await app.evaluate(({ BrowserWindow }) => {
     const p = BrowserWindow.getAllWindows()[0].webContents.getLastWebPreferences();
     return { contextIsolation: p.contextIsolation, nodeIntegration: p.nodeIntegration, sandbox: p.sandbox, webSecurity: p.webSecurity };
@@ -183,6 +183,24 @@ try {
   while (first()?.status !== 'SENT_TO_KITCHEN' && Date.now() - sentAt < 30_000) await new Promise((r) => setTimeout(r, 250));
   check(first()?.status === 'SENT_TO_KITCHEN', `The order reached the cloud, as sent to the kitchen, in ${Math.round((Date.now() - sentAt) / 1000)} s`);
 
+  // The kitchen screen shows the ticket; the cook moves it on.
+  await page.getByRole('button', { name: 'Kitchen', exact: true }).click();
+  const ticket = page.getByTestId('kitchen-ticket').first();
+  await ticket.getByText('1 × Biryani').first().waitFor();
+  check(true, 'Kitchen screen shows the ticket with the Biryani');
+  await ticket.getByRole('button', { name: 'Start' }).click();
+  await ticket.getByRole('button', { name: 'Ready' }).waitFor();
+  check(true, 'Cook started the ticket');
+  // The same screen on a second monitor, in its own window.
+  await page.getByRole('button', { name: 'Open on another screen' }).click();
+  const kitchenWindow = await app.waitForEvent('window');
+  await kitchenWindow.getByTestId('kitchen-ticket').getByText('1 × Biryani').first().waitFor();
+  check(true, 'Kitchen window on a second screen shows the same ticket');
+  await kitchenWindow.getByRole('button', { name: 'Ready' }).click();
+  await kitchenWindow.getByRole('button', { name: 'Served' }).waitFor();
+  await kitchenWindow.close();
+  await page.getByRole('button', { name: 'Back to orders' }).click();
+
   // A manager sets the receipt printer (through the bridge, as the settings screen does).
   const printerSet = await page.evaluate(async (port) => {
     await window.dineflow.signIn('staff0000002', '1357');
@@ -199,6 +217,7 @@ try {
   await page.getByRole('heading', { name: 'Shift open' }).waitFor();
   await page.getByRole('dialog', { name: 'Shift' }).getByRole('button', { name: 'Close', exact: true }).click();
   check(true, 'Shift opened with a LKR 5,000.00 float');
+  await page.getByTestId('open-order').filter({ hasText: 'T1-000001' }).click();
   await page.getByRole('button', { name: 'Pay', exact: true }).click();
   await page.getByTestId('due').getByText('LKR 3,900.00').waitFor();
   await page.getByLabel('Cash received').fill('5000');

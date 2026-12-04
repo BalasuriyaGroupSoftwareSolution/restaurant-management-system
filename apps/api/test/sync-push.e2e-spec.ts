@@ -45,6 +45,7 @@ function order(id: string, receiptNo: string, version: number, quantity = 1, sta
     payments: [],
     paidAt: null,
     shiftId: null,
+    kitchenTickets: [],
     lines: [
       {
         id: `${id.slice(0, -3)}L01`,

@@ -204,4 +204,28 @@ export const POS_MIGRATIONS: readonly PosMigration[] = [
       ALTER TABLE orders ADD COLUMN print_count INTEGER NOT NULL DEFAULT 0;
     `,
   },
+  {
+    id: 5,
+    name: 'kitchen-tickets',
+    sql: `
+      -- What the kitchen is asked to make (Stage 9). One ticket per kitchen station each
+      -- time an order is sent; a CANCEL ticket when a sent item is voided.
+      CREATE TABLE kitchen_tickets (
+        id           TEXT PRIMARY KEY,
+        order_id     TEXT NOT NULL REFERENCES orders(id),
+        station      TEXT NOT NULL,               -- product's kitchen station, or MAIN
+        number       INTEGER NOT NULL,            -- short ticket number the cooks call out, per trading day
+        kind         TEXT NOT NULL,               -- NEW, CANCEL
+        status       TEXT NOT NULL,               -- NEW, PREPARING, READY, DONE
+        line_ids     TEXT NOT NULL,               -- JSON array of order line ids
+        created_at   TEXT NOT NULL,
+        started_at   TEXT,
+        ready_at     TEXT,
+        done_at      TEXT,
+        print_count  INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE INDEX idx_tickets_active ON kitchen_tickets(status, created_at);
+      CREATE INDEX idx_tickets_order ON kitchen_tickets(order_id);
+    `,
+  },
 ];

@@ -42,7 +42,7 @@ export interface AddLineInput {
 }
 
 /** Every order action answers with the order as saved, or the reason it was refused. */
-export type OrderResult = { ok: true; order: PosOrder } | { ok: false; message: string; needsApproval?: boolean };
+export type OrderResult = { ok: true; order: PosOrder; notice?: string } | { ok: false; message: string; needsApproval?: boolean };
 
 /** What the cashier enters to take a payment (Stage 8). */
 export type PayInput =

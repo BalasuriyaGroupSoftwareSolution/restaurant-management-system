@@ -89,7 +89,36 @@ export interface PosOrder {
   paidAt: string | null;
   /** The till shift the order was paid in. */
   shiftId: string | null;
+  /** What the kitchen was asked to make, and how far it got (Stage 9). */
+  kitchenTickets: KitchenTicket[];
 }
+
+export const KitchenTicketStatus = {
+  New: 'NEW',
+  Preparing: 'PREPARING',
+  Ready: 'READY',
+  Done: 'DONE',
+} as const;
+export type KitchenTicketStatus = (typeof KitchenTicketStatus)[keyof typeof KitchenTicketStatus];
+
+export interface KitchenTicket {
+  id: string;
+  /** The product's kitchen station (e.g. GRILL, BAR), or MAIN. */
+  station: string;
+  /** Short number for the day, called out in the kitchen. */
+  number: number;
+  /** NEW = make these; CANCEL = stop making these (voided after sending). */
+  kind: 'NEW' | 'CANCEL';
+  status: KitchenTicketStatus;
+  lineIds: string[];
+  createdAt: string;
+  startedAt: string | null;
+  readyAt: string | null;
+  doneAt: string | null;
+}
+
+/** Lines without a kitchen station go to this one. */
+export const DEFAULT_KITCHEN_STATION = 'MAIN';
 
 /**
  * How a payment was taken.

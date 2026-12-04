@@ -107,7 +107,15 @@ export function registerIpc(
   pos: () => PosService,
   appUrl: () => string,
   listSystemPrinters: () => Promise<string[]> = () => Promise.resolve([]),
+  openKitchenWindow: () => void = () => undefined,
 ): void {
+  /** After a change that may create kitchen tickets: print them, and say so if that failed. */
+  const withTickets = async (work: () => PosOrder | Promise<PosOrder>): Promise<OrderResult> => {
+    const result = await orderAction(work);
+    if (!result.ok) return result;
+    const printed = await pos().printKitchenTickets(result.order.id);
+    return printed.ok ? result : { ...result, notice: printed.message };
+  };
   const handle = (channel: IpcChannel, handler: (...args: unknown[]) => unknown) => {
     ipcMain.handle(channel, (event: IpcMainInvokeEvent, ...args: unknown[]) => {
       const frame = event.senderFrame;
@@ -167,7 +175,7 @@ export function registerIpc(
     }),
   );
   handle(IpcChannel.ORDER_VOID_LINE, (orderId, lineId, reason, appr) =>
-    orderAction(() => pos().orders.voidLine(id(orderId), id(lineId), text(reason, 400), approval(appr))),
+    withTickets(() => pos().orders.voidLine(id(orderId), id(lineId), text(reason, 400), approval(appr))),
   );
   handle(IpcChannel.ORDER_LINE_DISCOUNT, (orderId, lineId, amount, appr) =>
     orderAction(() => pos().orders.setLineDiscount(id(orderId), id(lineId), int(amount), approval(appr))),
@@ -175,8 +183,8 @@ export function registerIpc(
   handle(IpcChannel.ORDER_DISCOUNT, (orderId, d, appr) =>
     orderAction(() => pos().orders.setOrderDiscount(id(orderId), discount(d), approval(appr))),
   );
-  handle(IpcChannel.ORDER_SEND, (orderId) => orderAction(() => pos().orders.sendToKitchen(id(orderId))));
-  handle(IpcChannel.ORDER_VOID, (orderId, reason, appr) => orderAction(() => pos().orders.voidOrder(id(orderId), text(reason, 400), approval(appr))));
+  handle(IpcChannel.ORDER_SEND, (orderId) => withTickets(() => pos().orders.sendToKitchen(id(orderId))));
+  handle(IpcChannel.ORDER_VOID, (orderId, reason, appr) => withTickets(() => pos().orders.voidOrder(id(orderId), text(reason, 400), approval(appr))));
   handle(IpcChannel.PAY, (orderId, input) => payAction(() => pos().pay(id(orderId), payInput(input))));
   handle(IpcChannel.PAY_CHECK_CARD, (orderId) => orderAction(() => pos().orders.checkPendingCard(id(orderId))));
   handle(IpcChannel.REFUND, (orderId, reason, appr) => orderAction(() => pos().orders.refund(id(orderId), text(reason, 400), approval(appr))));
@@ -198,6 +206,21 @@ export function registerIpc(
   handle(IpcChannel.PRINTER_SET, (config) => pos().setPrinter(obj(config)));
   handle(IpcChannel.PRINTER_TEST, () => pos().testPrint());
   handle(IpcChannel.PRINTER_LIST_SYSTEM, () => listSystemPrinters());
+  handle(IpcChannel.KITCHEN_LIST, (station) => pos().orders.kitchenTickets(station === undefined || station === null ? undefined : text(station, 40)));
+  handle(IpcChannel.KITCHEN_DONE, () => pos().orders.doneTickets());
+  handle(IpcChannel.KITCHEN_SET_STATUS, (ticketId, status) => {
+    if (status !== 'NEW' && status !== 'PREPARING' && status !== 'READY' && status !== 'DONE') throw new Error('Invalid input');
+    try {
+      return { ok: true, ticket: pos().orders.setTicketStatus(id(ticketId), status) };
+    } catch (error) {
+      if (error instanceof OrderError) return { ok: false, message: error.message };
+      throw error;
+    }
+  });
+  handle(IpcChannel.KITCHEN_REPRINT, (ticketId) => pos().reprintKitchenTicket(id(ticketId)));
+  handle(IpcChannel.KITCHEN_PRINTERS, () => pos().kitchenPrinters());
+  handle(IpcChannel.KITCHEN_PRINTER_SET, (station, config) => pos().setKitchenPrinter(text(station, 40), obj(config)));
+  handle(IpcChannel.KITCHEN_OPEN_WINDOW, () => openKitchenWindow());
   handle(IpcChannel.LIST_BACKUPS, () => pos().listBackups());
   handle(IpcChannel.RESTORE_BACKUP, (file) => {
     if (!pos().pin.can('settings.manage')) {

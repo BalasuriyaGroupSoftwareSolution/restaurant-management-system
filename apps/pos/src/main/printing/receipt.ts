@@ -122,3 +122,36 @@ export function shiftDoc(shift: PosShift, o: { header: ReceiptHeader; currencyCo
   parts.push({ kind: 'feed' });
   return { parts, openDrawer: false };
 }
+
+/** A kitchen ticket: big number, where it goes, what to make. No prices. */
+export function kitchenDoc(
+  t: {
+    number: number;
+    kind: 'NEW' | 'CANCEL';
+    station: string;
+    receiptNo: string;
+    channel: keyof typeof CHANNEL_TEXT;
+    tableLabel: string | null;
+    customerName: string | null;
+    createdAt: string;
+    lines: { quantity: number; name: string; variantName: string | null; modifiers: string[]; note: string | null }[];
+  },
+  timeZone: string,
+  copy = false,
+): PrintDoc {
+  const where = t.tableLabel ? `TABLE ${t.tableLabel}` : `${CHANNEL_TEXT[t.channel].toUpperCase()}${t.customerName ? ` ${t.customerName}` : ''}`;
+  const parts: DocPart[] = [];
+  if (t.kind === 'CANCEL') parts.push({ kind: 'title', text: '*** CANCEL ***' });
+  parts.push({ kind: 'title', text: `#${t.number} ${where}` });
+  parts.push({ kind: 'center', text: `${t.station} - ${t.receiptNo} - ${localTime(t.createdAt, timeZone)}${copy ? ' - COPY' : ''}` });
+  parts.push({ kind: 'rule' });
+  for (const l of t.lines) {
+    parts.push({ kind: 'row', left: `${l.quantity} x ${l.name}`, right: '', bold: true });
+    const extras = [l.variantName, ...l.modifiers.map((m) => `+ ${m}`)].filter(Boolean).join(', ');
+    if (extras) parts.push({ kind: 'text', text: `   ${extras}` });
+    if (l.note) parts.push({ kind: 'text', text: `   NOTE: ${l.note}` });
+  }
+  if (t.kind === 'CANCEL') parts.push({ kind: 'center', text: 'Stop making these items', bold: true });
+  parts.push({ kind: 'feed' });
+  return { parts, openDrawer: false };
+}

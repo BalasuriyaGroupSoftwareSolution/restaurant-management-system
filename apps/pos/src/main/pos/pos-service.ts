@@ -16,10 +16,10 @@ import { OrderError, OrderService, type OrderContext } from './order-service.js'
 import { ShiftService } from './shift-service.js';
 import { NoCardProvider, type CardProvider } from './card-provider.js';
 import { NetworkPrinter, NoPrinter, validPrinterConfig, type Printer, type PrinterConfig } from '../printing/printers.js';
-import { receiptDoc, shiftDoc, type PrintDoc } from '../printing/receipt.js';
+import { kitchenDoc, receiptDoc, shiftDoc, type PrintDoc } from '../printing/receipt.js';
 import { toHtml } from '../printing/receipt-html.js';
 import type { PayInput, PosOrder } from '../../shared/orders.js';
-import type { BranchMenu } from '@dineflow/shared-types';
+import { DEFAULT_KITCHEN_STATION, type BranchMenu } from '@dineflow/shared-types';
 
 const HOUR_MS = 3_600_000;
 
@@ -213,8 +213,73 @@ export class PosService {
     }
   }
 
+  // ---------- kitchen (Stage 9) ----------
+
+  /**
+   * Prints the order's kitchen tickets that have not printed yet, each on its
+   * station's printer (or the MAIN station's, if the station has none). A
+   * ticket that cannot print still shows on the kitchen screen, marked "not printed".
+   */
+  async printKitchenTickets(orderId: string): Promise<ActionResult> {
+    const settings = this.menus.settings();
+    const failures: string[] = [];
+    const order = this.orderService.get(orderId);
+    for (const t of order.kitchenTickets) {
+      const view = this.orderService.ticket(t.id);
+      if (view.printed) continue;
+      const config = this.kitchenPrinterFor(t.station);
+      if (config.type === 'NONE') continue;
+      try {
+        await this.printerFrom(config).print(kitchenDoc(view, settings?.timeZone ?? 'UTC'));
+        this.orderService.countTicketPrint(t.id);
+      } catch (error) {
+        failures.push(`${t.station}: ${describe(error)}`);
+      }
+    }
+    return failures.length ? { ok: false, message: `Kitchen ticket not printed (${failures.join('; ')})` } : { ok: true };
+  }
+
+  async reprintKitchenTicket(ticketId: string): Promise<ActionResult> {
+    try {
+      const view = this.orderService.ticket(ticketId);
+      await this.printerFrom(this.kitchenPrinterFor(view.station)).print(kitchenDoc(view, this.menus.settings()?.timeZone ?? 'UTC', view.printed));
+      this.orderService.countTicketPrint(ticketId);
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, message: describe(error) };
+    }
+  }
+
+  kitchenPrinters(): Record<string, PrinterConfig> {
+    const raw = getMeta(this.db, 'kitchen_printers');
+    return raw ? (JSON.parse(raw) as Record<string, PrinterConfig>) : {};
+  }
+
+  setKitchenPrinter(station: string, input: unknown): ActionResult {
+    if (!this.auth.can('settings.manage')) return { ok: false, message: 'Only a manager with settings permission can change printers' };
+    const name = station.trim().toUpperCase();
+    if (!/^[A-Z0-9 _-]{1,40}$/.test(name)) return { ok: false, message: 'Station name: letters, digits, spaces, - or _' };
+    try {
+      const all = this.kitchenPrinters();
+      all[name] = validPrinterConfig(input);
+      setMeta(this.db, 'kitchen_printers', JSON.stringify(all));
+      audit(this.db, 'printer.kitchen_changed', this.auth.current()?.staffId ?? null, { station: name, config: all[name] });
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, message: describe(error) };
+    }
+  }
+
+  private kitchenPrinterFor(station: string): PrinterConfig {
+    const all = this.kitchenPrinters();
+    return all[station] ?? all[DEFAULT_KITCHEN_STATION] ?? { type: 'NONE' };
+  }
+
   private printer(): Printer {
-    const config = this.printerConfig();
+    return this.printerFrom(this.printerConfig());
+  }
+
+  private printerFrom(config: PrinterConfig): Printer {
     if (config.type === 'NETWORK') return new NetworkPrinter(config);
     if (config.type === 'SYSTEM') {
       const print = this.options.systemPrint;

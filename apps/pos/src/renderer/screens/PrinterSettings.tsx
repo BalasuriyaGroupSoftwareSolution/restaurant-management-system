@@ -91,6 +91,62 @@ export function PrinterSettings() {
         </button>
       </div>
       {message && <p className="pt-2">{message}</p>}
+      <KitchenPrinters />
     </details>
+  );
+}
+
+/** Kitchen ticket printers, one per kitchen station. MAIN is used for stations with none of their own. */
+function KitchenPrinters() {
+  const [printers, setPrinters] = useState<Record<string, PrinterConfig>>({});
+  const [station, setStation] = useState('MAIN');
+  const [host, setHost] = useState('');
+  const [port, setPort] = useState('9100');
+  const [message, setMessage] = useState<string | null>(null);
+  const [tick, setTick] = useState(0);
+  useEffect(() => {
+    let live = true;
+    void window.dineflow.kitchen.printers().then((p) => live && setPrinters(p));
+    return () => {
+      live = false;
+    };
+  }, [tick]);
+  const save = (config: PrinterConfig) =>
+    void window.dineflow.kitchen.setPrinter(station, config).then((r) => {
+      setMessage(r.ok ? 'Saved' : r.message);
+      setTick((t) => t + 1);
+    });
+  return (
+    <div className="mt-4 border-t pt-3">
+      <h3 className="font-bold">Kitchen ticket printers</h3>
+      <ul className="text-sm">
+        {Object.entries(printers).map(([name, c]) => (
+          <li key={name}>
+            {name}: {c.type === 'NETWORK' ? `${c.host}:${c.port}` : c.type === 'SYSTEM' ? c.deviceName : 'no printer (screen only)'}
+          </li>
+        ))}
+      </ul>
+      <div className="flex flex-wrap items-end gap-2 pt-2">
+        <label className="flex flex-col text-sm">
+          Station
+          <input aria-label="Kitchen station" className="rounded border p-2" value={station} onChange={(e) => setStation(e.target.value)} />
+        </label>
+        <label className="flex flex-col text-sm">
+          Printer IP
+          <input aria-label="Kitchen printer IP" className="rounded border p-2" value={host} onChange={(e) => setHost(e.target.value)} />
+        </label>
+        <label className="flex flex-col text-sm">
+          Port
+          <input aria-label="Kitchen printer port" className="w-24 rounded border p-2" value={port} onChange={(e) => setPort(e.target.value)} />
+        </label>
+        <button type="button" className="rounded-lg bg-slate-900 px-4 py-2 font-bold text-white" onClick={() => save({ type: 'NETWORK', host, port: Number(port) || 0, columns: 48 })}>
+          Save printer
+        </button>
+        <button type="button" className="rounded-lg bg-slate-100 px-4 py-2 font-bold" onClick={() => save({ type: 'NONE' })}>
+          Screen only
+        </button>
+      </div>
+      {message && <p className="pt-2">{message}</p>}
+    </div>
   );
 }

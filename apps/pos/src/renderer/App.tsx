@@ -4,6 +4,7 @@ import { PairingScreen } from './screens/PairingScreen';
 import { SignInScreen } from './screens/SignInScreen';
 import { HomeScreen } from './screens/HomeScreen';
 import { BlockedScreen } from './screens/BlockedScreen';
+import { KitchenScreen } from './screens/KitchenScreen';
 
 export function App() {
   const state = usePos((s) => s.state);
@@ -15,6 +16,8 @@ export function App() {
     return () => clearInterval(timer);
   }, [refresh]);
 
+  // The kitchen window (second screen) shows only tickets; no sign-in on it.
+  if (window.location.hash === '#kitchen') return <KitchenScreen standalone />;
   if (!state) return <p className="p-8 text-lg">Starting…</p>;
   if (!state.paired) return <PairingScreen />;
   if (state.blocks.includes('DEVICE_REVOKED')) return <BlockedScreen state={state} />;

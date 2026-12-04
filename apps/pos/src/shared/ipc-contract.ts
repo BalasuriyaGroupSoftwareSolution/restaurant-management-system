@@ -1,5 +1,6 @@
 import type { BranchMenu } from '@dineflow/shared-types';
-import type { PosShift } from '@dineflow/shared-types';
+import type { KitchenTicketStatus, PosShift } from '@dineflow/shared-types';
+import type { KitchenTicketView } from './kitchen.js';
 import type { AddLineInput, Approval, NewOrderInput, OrderDiscountInput, OrderResult, OrderSummary, PayInput, PosOrder } from './orders.js';
 import type { PrinterConfig } from './printer.js';
 
@@ -46,6 +47,13 @@ export const IpcChannel = {
   PRINTER_SET: 'pos:printer-set',
   PRINTER_TEST: 'pos:printer-test',
   PRINTER_LIST_SYSTEM: 'pos:printer-list-system',
+  KITCHEN_LIST: 'pos:kitchen-list',
+  KITCHEN_DONE: 'pos:kitchen-done',
+  KITCHEN_SET_STATUS: 'pos:kitchen-set-status',
+  KITCHEN_REPRINT: 'pos:kitchen-reprint',
+  KITCHEN_PRINTERS: 'pos:kitchen-printers',
+  KITCHEN_PRINTER_SET: 'pos:kitchen-printer-set',
+  KITCHEN_OPEN_WINDOW: 'pos:kitchen-open-window',
 } as const;
 export type IpcChannel = (typeof IpcChannel)[keyof typeof IpcChannel];
 
@@ -81,7 +89,7 @@ export interface PosState {
 
 export type PayResult = { ok: true; order: PosOrder; printed: boolean; printMessage: string | null } | { ok: false; message: string; needsApproval?: boolean };
 export type ShiftResult = { ok: true; shift: PosShift } | { ok: false; message: string; needsApproval?: boolean };
-export type { PrinterConfig };
+export type { PrinterConfig, KitchenTicketView };
 
 export interface StaffSession {
   staffId: string;
@@ -153,6 +161,15 @@ export interface DineflowBridge {
     close(countedCashMinor: number, note: string | null): Promise<ShiftResult>;
     cash(type: 'PAY_IN' | 'PAY_OUT' | 'NO_SALE', amountMinor: number, reason: string, approval?: Approval): Promise<ShiftResult>;
     print(shiftId: string): Promise<ActionResult>;
+  };
+  kitchen: {
+    list(station?: string): Promise<KitchenTicketView[]>;
+    done(): Promise<KitchenTicketView[]>;
+    setStatus(ticketId: string, status: KitchenTicketStatus): Promise<{ ok: true; ticket: KitchenTicketView } | { ok: false; message: string }>;
+    reprint(ticketId: string): Promise<ActionResult>;
+    printers(): Promise<Record<string, PrinterConfig>>;
+    setPrinter(station: string, config: PrinterConfig): Promise<ActionResult>;
+    openWindow(): Promise<void>;
   };
   printer: {
     get(): Promise<PrinterConfig>;

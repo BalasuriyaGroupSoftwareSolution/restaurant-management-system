@@ -5,6 +5,7 @@ import { StatusBar } from './StatusBar';
 import { MenuBrowser } from './MenuBrowser';
 import { OrderScreen } from './OrderScreen';
 import { ShiftPanel } from './ShiftPanel';
+import { KitchenScreen } from './KitchenScreen';
 import { PrinterSettings } from './PrinterSettings';
 
 const BLOCK_TEXT: Record<SellBlock, string> = {
@@ -24,6 +25,7 @@ export function HomeScreen({ state }: { state: PosState }) {
   const [backups, setBackups] = useState<BackupInfo[]>([]);
   const [message, setMessage] = useState<string | null>(null);
   const [shiftOpen, setShiftOpen] = useState(false);
+  const [kitchen, setKitchen] = useState(false);
   const canRestore = session.permissions.includes('settings.manage');
 
   useEffect(() => {
@@ -75,10 +77,13 @@ export function HomeScreen({ state }: { state: PosState }) {
           <button type="button" className="rounded-lg bg-white px-5 py-3 font-bold shadow" onClick={() => setShiftOpen(true)}>
             Shift
           </button>
+          <button type="button" className="rounded-lg bg-white px-5 py-3 font-bold shadow" onClick={() => setKitchen((k) => !k)}>
+            {kitchen ? 'Back to orders' : 'Kitchen'}
+          </button>
         </div>
         {message && <p>{message}</p>}
 
-        {state.canSell ? <OrderScreen menuVersion={state.menuPulledAt} online={state.online} cardProvider={state.cardProvider} /> : <MenuBrowser version={state.menuPulledAt} />}
+        {kitchen ? <KitchenScreen standalone={false} /> : state.canSell ? <OrderScreen menuVersion={state.menuPulledAt} online={state.online} cardProvider={state.cardProvider} /> : <MenuBrowser version={state.menuPulledAt} />}
 
         {shiftOpen && <ShiftPanel currency={state.currencyCode ?? ''} onClose={() => setShiftOpen(false)} onChanged={() => void refresh()} />}
         {canRestore && <PrinterSettings />}

@@ -1,9 +1,10 @@
 import { calculateOrder, type CountryTaxPack, type OrderInput } from '@dineflow/tax-core';
-import { Permission, orderTaxInput, type BranchMenu } from '@dineflow/shared-types';
+import { DEFAULT_KITCHEN_STATION, Permission, orderTaxInput, type BranchMenu, type KitchenTicket, type KitchenTicketStatus } from '@dineflow/shared-types';
 import { audit, getMeta, setMeta, type PosDatabase } from '../db/database.js';
 import { localDate, uuidv7 } from '../ids.js';
 import type { PinAuth } from './pin-auth.js';
 import type { CardProvider, CardResult } from './card-provider.js';
+import type { KitchenTicketView } from '../../shared/kitchen.js';
 import type {
   AddLineInput,
   Approval,
@@ -67,6 +68,21 @@ interface OrderRow {
   void_reason: string | null;
   paid_at: string | null;
   shift_id: string | null;
+}
+
+interface TicketRow {
+  id: string;
+  order_id: string;
+  station: string;
+  number: number;
+  kind: 'NEW' | 'CANCEL';
+  status: KitchenTicketStatus;
+  line_ids: string;
+  created_at: string;
+  started_at: string | null;
+  ready_at: string | null;
+  done_at: string | null;
+  print_count: number;
 }
 
 interface PaymentRow {
@@ -136,7 +152,8 @@ export class OrderService {
     if (!row) throw new OrderError('Order not found');
     const lines = this.db.prepare('SELECT * FROM order_lines WHERE order_id = ? ORDER BY position').all(orderId) as LineRow[];
     const payments = this.db.prepare('SELECT * FROM payments WHERE order_id = ? ORDER BY taken_at, rowid').all(orderId) as PaymentRow[];
-    return toOrder(row, lines, payments);
+    const tickets = this.db.prepare('SELECT * FROM kitchen_tickets WHERE order_id = ? ORDER BY created_at, rowid').all(orderId) as TicketRow[];
+    return toOrder(row, lines, payments, tickets);
   }
 
   listOpen(): OrderSummary[] {
@@ -286,6 +303,7 @@ export class OrderService {
       this.db
         .prepare('UPDATE order_lines SET voided_at = ?, voided_by = ?, void_reason = ? WHERE id = ?')
         .run(new Date(this.now()).toISOString(), by, why, line.id);
+      if (line.sentAt) this.addTickets(order.id, 'CANCEL', [line]);
       audit(this.db, 'order.line_voided', staff, { orderId, lineId, approvedBy: by, reason: why });
     });
   }
@@ -338,6 +356,7 @@ export class OrderService {
       const at = new Date(this.now()).toISOString();
       this.db.prepare('UPDATE order_lines SET sent_at = ? WHERE order_id = ? AND sent_at IS NULL AND voided_at IS NULL').run(at, order.id);
       this.db.prepare(`UPDATE orders SET status = 'SENT_TO_KITCHEN' WHERE id = ?`).run(order.id);
+      this.addTickets(order.id, 'NEW', unsent);
     });
   }
 
@@ -350,8 +369,110 @@ export class OrderService {
     const by = await this.authorise(anySent ? Permission.ORDER_VOID_AFTER_SEND : Permission.ORDER_VOID_BEFORE_SEND, approval, staff);
     return this.write(order.id, 'order.voided', () => {
       this.db.prepare(`UPDATE orders SET status = 'VOIDED', voided_by = ?, void_reason = ? WHERE id = ?`).run(by, why, order.id);
+      const sent = order.lines.filter((l) => l.sentAt && !l.voidedAt);
+      if (sent.length) this.addTickets(order.id, 'CANCEL', sent);
       audit(this.db, 'order.voided', staff, { orderId, approvedBy: by, reason: why });
     });
+  }
+
+  // ---------- kitchen (Stage 9) ----------
+
+  /** Tickets the kitchen has not finished, oldest first; one station, or all. */
+  kitchenTickets(station?: string): KitchenTicketView[] {
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM kitchen_tickets WHERE status != 'DONE' ${station ? 'AND station = ?' : ''} ORDER BY created_at, rowid`,
+      )
+      .all(...(station ? [station] : [])) as TicketRow[];
+    return rows.map((t) => this.ticketView(t));
+  }
+
+  /** Recently finished tickets, newest first, so a cook can bring one back. */
+  doneTickets(limit = 10): KitchenTicketView[] {
+    const rows = this.db.prepare(`SELECT * FROM kitchen_tickets WHERE status = 'DONE' ORDER BY done_at DESC LIMIT ?`).all(limit) as TicketRow[];
+    return rows.map((t) => this.ticketView(t));
+  }
+
+  ticket(ticketId: string): KitchenTicketView {
+    const row = this.db.prepare('SELECT * FROM kitchen_tickets WHERE id = ?').get(ticketId) as TicketRow | undefined;
+    if (!row) throw new OrderError('Ticket not found');
+    return this.ticketView(row);
+  }
+
+  kitchenStations(): string[] {
+    return (this.db.prepare('SELECT DISTINCT station FROM kitchen_tickets ORDER BY station').all() as { station: string }[]).map((r) => r.station);
+  }
+
+  /**
+   * Moves a ticket on: NEW -> PREPARING -> READY -> DONE, or back one step
+   * (a mistaken tap). Done from the kitchen screen on this PC; recorded in the
+   * order and sent to the cloud with it.
+   */
+  setTicketStatus(ticketId: string, status: KitchenTicketStatus): KitchenTicketView {
+    const t = this.ticket(ticketId);
+    const order = ['NEW', 'PREPARING', 'READY', 'DONE'];
+    const from = order.indexOf(t.status);
+    const to = order.indexOf(status);
+    if (to < 0 || Math.abs(to - from) !== 1) throw new OrderError(`A ticket cannot go from ${t.status} to ${status}`);
+    const at = new Date(this.now()).toISOString();
+    const column = { NEW: null, PREPARING: 'started_at', READY: 'ready_at', DONE: 'done_at' }[status];
+    this.write(t.orderId, 'order.kitchen_status', () => {
+      this.db.prepare(`UPDATE kitchen_tickets SET status = ?${column ? `, ${column} = coalesce(${column}, ?)` : ''} WHERE id = ?`).run(...[status, ...(column ? [at] : []), ticketId]);
+      // Going back clears the later time so the kitchen's timings stay honest.
+      if (to < from) {
+        const clear = order.slice(to + 1).map((s) => ({ PREPARING: 'started_at', READY: 'ready_at', DONE: 'done_at' })[s as 'PREPARING']).filter(Boolean);
+        this.db.prepare(`UPDATE kitchen_tickets SET ${clear.map((c) => `${c} = NULL`).join(', ')} WHERE id = ?`).run(ticketId);
+      }
+    }, false);
+    return this.ticket(ticketId);
+  }
+
+  countTicketPrint(ticketId: string): void {
+    this.db.prepare('UPDATE kitchen_tickets SET print_count = print_count + 1 WHERE id = ?').run(ticketId);
+  }
+
+  private ticketView(t: TicketRow): KitchenTicketView {
+    const order = this.get(t.order_id);
+    const ids = JSON.parse(t.line_ids) as string[];
+    return {
+      ...toTicket(t),
+      orderId: order.id,
+      receiptNo: order.receiptNo,
+      channel: order.channel,
+      tableLabel: order.tableLabel,
+      customerName: order.customerName,
+      printed: t.print_count > 0,
+      lines: order.lines
+        .filter((l) => ids.includes(l.id))
+        .map((l) => ({
+          id: l.id,
+          quantity: l.quantity,
+          name: l.name,
+          variantName: l.variantName,
+          modifiers: l.modifiers.map((m) => m.name),
+          note: l.note,
+          voided: t.kind === 'NEW' && l.voidedAt !== null,
+        })),
+    };
+  }
+
+  /** One ticket per kitchen station for these lines. Ticket numbers restart each trading day. */
+  private addTickets(orderId: string, kind: 'NEW' | 'CANCEL', lines: PosOrderLine[]): void {
+    const at = new Date(this.now()).toISOString();
+    const day = (this.db.prepare('SELECT business_date AS d FROM orders WHERE id = ?').get(orderId) as { d: string }).d;
+    const byStation = new Map<string, string[]>();
+    for (const l of lines) {
+      const station = l.kitchenStation ?? DEFAULT_KITCHEN_STATION;
+      byStation.set(station, [...(byStation.get(station) ?? []), l.id]);
+    }
+    for (const [station, ids] of byStation) {
+      const key = `kitchen_seq_${day}`;
+      const number = Number(getMeta(this.db, key) ?? '0') + 1;
+      setMeta(this.db, key, String(number));
+      this.db
+        .prepare(`INSERT INTO kitchen_tickets (id, order_id, station, number, kind, status, line_ids, created_at) VALUES (?, ?, ?, ?, ?, 'NEW', ?, ?)`)
+        .run(uuidv7(this.now()), orderId, station, number, kind, JSON.stringify(ids), at);
+    }
   }
 
   // ---------- payments (Stage 8) ----------
@@ -633,7 +754,22 @@ export class OrderService {
   }
 }
 
-function toOrder(r: OrderRow, lines: LineRow[], payments: PaymentRow[]): PosOrder {
+function toTicket(t: TicketRow): KitchenTicket {
+  return {
+    id: t.id,
+    station: t.station,
+    number: t.number,
+    kind: t.kind,
+    status: t.status,
+    lineIds: JSON.parse(t.line_ids) as string[],
+    createdAt: t.created_at,
+    startedAt: t.started_at,
+    readyAt: t.ready_at,
+    doneAt: t.done_at,
+  };
+}
+
+function toOrder(r: OrderRow, lines: LineRow[], payments: PaymentRow[], tickets: TicketRow[]): PosOrder {
   return {
     id: r.id,
     receiptNo: r.receipt_no,
@@ -660,6 +796,7 @@ function toOrder(r: OrderRow, lines: LineRow[], payments: PaymentRow[]): PosOrde
     voidReason: r.void_reason,
     paidAt: r.paid_at,
     shiftId: r.shift_id,
+    kitchenTickets: tickets.map(toTicket),
     payments: payments.map((p) => ({
       id: p.id,
       method: p.method,

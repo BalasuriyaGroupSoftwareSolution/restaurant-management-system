@@ -56,7 +56,7 @@ export function OrderScreen({ menuVersion, online, cardProvider }: { menuVersion
     if (result.ok) {
       setOrder(result.order);
       setPending(null);
-      setMessage(null);
+      setMessage(result.notice ?? null);
       setTick((t) => t + 1);
     } else if (result.needsApproval && !approval) {
       setPending({ title, run });
