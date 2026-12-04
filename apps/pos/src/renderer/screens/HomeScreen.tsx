@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { BackupInfo, PosState, SellBlock } from '../../shared/ipc-contract';
 import { usePos } from '../store';
 import { StatusBar } from './StatusBar';
+import { MenuBrowser } from './MenuBrowser';
 
 const BLOCK_TEXT: Record<SellBlock, string> = {
   NOT_PAIRED: 'This till is not paired.',
@@ -9,6 +10,8 @@ const BLOCK_TEXT: Record<SellBlock, string> = {
   CHECK_IN_OVERDUE: 'This till has not reached DineFlow Cloud for 72 hours. Connect it to the internet to sell again.',
   RESYNC_AFTER_RESTORE: 'A backup was restored. Connect to the internet so the till can catch up before selling.',
   NO_STAFF_DATA: 'Staff have not been downloaded yet.',
+  MENU_NOT_LOADED: 'The menu has not been downloaded yet. Connect to the internet.',
+  TAX_RULES_OUT_OF_DATE: 'DineFlow Cloud uses newer tax rules than this POS. Install the latest DineFlow POS update.',
 };
 
 /** Stage 4 home: shows whether the till may sell. The order screen arrives in Stage 6. */
@@ -48,7 +51,7 @@ export function HomeScreen({ state }: { state: PosState }) {
         </div>
 
         {state.canSell ? (
-          <div className="rounded-xl bg-emerald-50 p-6 text-emerald-900">Ready to sell. (Taking orders arrives in Stage 6.)</div>
+          <div className="rounded-xl bg-emerald-50 p-4 text-emerald-900">Ready to sell. (Taking orders arrives in Stage 6.)</div>
         ) : (
           <div className="rounded-xl bg-amber-50 p-6 text-amber-900">
             <p className="mb-2 font-bold">Selling is paused</p>
@@ -68,8 +71,10 @@ export function HomeScreen({ state }: { state: PosState }) {
         </div>
         {message && <p>{message}</p>}
 
-        <section className="rounded-xl bg-white p-6 shadow">
-          <h2 className="mb-3 text-lg font-bold">Backups on this till</h2>
+        <MenuBrowser version={state.menuPulledAt} />
+
+        <details className="rounded-xl bg-white p-6 shadow">
+          <summary className="cursor-pointer text-lg font-bold">Backups on this till</summary>
           {backups.length === 0 && <p className="text-slate-600">None yet.</p>}
           <ul className="divide-y">
             {backups.map((b) => (
@@ -92,7 +97,7 @@ export function HomeScreen({ state }: { state: PosState }) {
               </li>
             ))}
           </ul>
-        </section>
+        </details>
       </main>
     </div>
   );

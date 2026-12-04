@@ -424,6 +424,12 @@ importers:
       '@dineflow/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
+      '@dineflow/tax-core':
+        specifier: workspace:*
+        version: link:../../packages/tax-core
+      '@dineflow/tax-country-lk':
+        specifier: workspace:*
+        version: link:../../packages/tax-country-lk
       '@eslint/js':
         specifier: ^10.0.1
         version: 10.0.1(eslint@10.16.0(jiti@2.7.0)(supports-color@8.1.1))

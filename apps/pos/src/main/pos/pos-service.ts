@@ -9,6 +9,9 @@ import { TerminalStore } from './terminal-store.js';
 import { PinAuth } from './pin-auth.js';
 import { saveStaffSnapshot } from './staff-sync.js';
 import { BackupService } from './backup.js';
+import { MenuSync } from '../cloud/menu-sync.js';
+import { POS_TAX_PACKS } from './tax-packs.js';
+import type { BranchMenu } from '@dineflow/shared-types';
 
 const HOUR_MS = 3_600_000;
 
@@ -30,6 +33,7 @@ export class PosService {
   private db: PosDatabase;
   private terminals: TerminalStore;
   private auth: PinAuth;
+  private menus: MenuSync;
   private readonly backups: BackupService;
   private readonly cloud: CloudClient;
   private readonly now: () => number;
@@ -42,6 +46,7 @@ export class PosService {
     this.db = openPosDatabase(options.dbFile, options.keys.databaseKey());
     this.terminals = new TerminalStore(this.db, options.keys);
     this.auth = new PinAuth(this.db, this.now);
+    this.menus = new MenuSync(this.db, this.cloud);
   }
 
   get database(): PosDatabase {
@@ -69,10 +74,17 @@ export class PosService {
     if (getMeta(this.db, 'needs_resync') !== null) blocks.push('RESYNC_AFTER_RESTORE');
     const hasStaff = (this.db.prepare('SELECT count(*) AS n FROM staff').get() as { n: number }).n > 0;
     if (terminal && !hasStaff) blocks.push('NO_STAFF_DATA');
+    const menuPulledAt = this.menus.pulledAt();
+    if (terminal && !menuPulledAt) blocks.push('MENU_NOT_LOADED');
+    const settings = this.menus.settings();
+    if (settings && POS_TAX_PACKS.get(settings.countryCode)?.version !== settings.taxPackVersion) {
+      blocks.push('TAX_RULES_OUT_OF_DATE');
+    }
     return {
       paired: terminal !== null,
       terminal,
       lastCheckInAt: lastCheckIn,
+      menuPulledAt,
       hoursUntilLock: hoursUntilLock === null ? null : Math.round(hoursUntilLock * 10) / 10,
       online: this.online,
       blocks,
@@ -110,8 +122,9 @@ export class PosService {
       const snapshot = await this.cloud.staff(creds);
       saveStaffSnapshot(this.db, snapshot);
       setMeta(this.db, 'last_check_in_at', new Date(this.now()).toISOString());
-      // A restored backup may be missing recent changes; a full refresh clears that.
-      // (From Stage 5 this also waits for the menu pull, and from Stage 7 for the outbox push.)
+      await this.menus.pull(creds, new Date(this.now()));
+      // A restored backup may be missing recent changes; staff and menu are now
+      // fresh, so it may sell again. (Stage 7 also waits for the outbox push.)
       setMeta(this.db, 'needs_resync', null);
       this.online = true;
       return { ok: true };
@@ -124,6 +137,31 @@ export class PosService {
       if (error instanceof CloudUnreachableError) this.online = false;
       return { ok: false, message: describe(error) };
     }
+  }
+
+  /** Pulls menu changes only. Runs every 30 seconds while online, so a price change reaches the till within a minute. */
+  async pullMenu(): Promise<ActionResult> {
+    const creds = this.terminals.credentials();
+    if (!creds) return { ok: false, message: 'This till is not paired' };
+    try {
+      await this.menus.pull(creds, new Date(this.now()));
+      this.online = true;
+      return { ok: true };
+    } catch (error) {
+      if (error instanceof DeviceRevokedError) {
+        this.terminals.markRevoked();
+        this.auth.signOut();
+        audit(this.db, 'terminal.revoked', null);
+      }
+      if (error instanceof CloudUnreachableError) this.online = false;
+      return { ok: false, message: describe(error) };
+    }
+  }
+
+  /** The menu from the local database only. */
+  menu(): BranchMenu | null {
+    const terminal = this.terminals.get();
+    return terminal ? this.menus.menu(terminal.branchId) : null;
   }
 
   backupNow(): ActionResult {
@@ -156,6 +194,7 @@ export class PosService {
       this.db = openPosDatabase(this.options.dbFile, this.options.keys.databaseKey());
       this.terminals = new TerminalStore(this.db, this.options.keys);
       this.auth = new PinAuth(this.db, this.now);
+      this.menus = new MenuSync(this.db, this.cloud);
       setMeta(this.db, 'needs_resync', new Date(this.now()).toISOString());
       audit(this.db, 'backup.restored', null, { file: name });
       return { ok: true };

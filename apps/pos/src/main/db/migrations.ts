@@ -54,4 +54,18 @@ export const POS_MIGRATIONS: readonly PosMigration[] = [
       );
     `,
   },
+  {
+    id: 2,
+    name: 'menu-cache',
+    sql: `
+      -- The menu as last pulled from the cloud (Stage 5). One row per cloud row,
+      -- stored whole as JSON: the menu is small and the shapes are shared with the API.
+      CREATE TABLE menu_row (
+        entity  TEXT NOT NULL,
+        id      TEXT NOT NULL,
+        data    TEXT NOT NULL,
+        PRIMARY KEY (entity, id)
+      );
+    `,
+  },
 ];

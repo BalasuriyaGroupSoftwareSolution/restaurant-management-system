@@ -1,4 +1,5 @@
 import { Column, VersionColumn } from 'typeorm';
+import { SyncTxidColumn } from './sync-txid.column.js';
 import { TenantOwnedEntity } from '../../tenancy/entities/tenant-owned.entity.js';
 
 /**
@@ -13,4 +14,8 @@ export abstract class CatalogEntity extends TenantOwnedEntity {
   /** Goes up on every change; the sync feed uses it with updatedAt. */
   @VersionColumn()
   revision!: number;
+
+  /** Set by the database on every insert and update; the POS menu feed reads changes in this order (Stage 5). */
+  @SyncTxidColumn()
+  syncTxid?: string;
 }

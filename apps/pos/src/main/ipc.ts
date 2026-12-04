@@ -30,6 +30,8 @@ export function registerIpc(ipcMain: IpcMain, pos: () => PosService, appUrl: () 
   handle(IpcChannel.SIGN_IN, (staffId, pin) => pos().pin.signIn(text(staffId, 40), text(pin, 8)));
   handle(IpcChannel.SIGN_OUT, () => pos().pin.signOut());
   handle(IpcChannel.CHECK_IN, () => pos().checkIn());
+  handle(IpcChannel.GET_MENU, () => pos().menu());
+  handle(IpcChannel.PULL_MENU, () => pos().pullMenu());
   handle(IpcChannel.BACKUP_NOW, () => {
     if (!pos().pin.can('settings.manage') && !pos().pin.can('shift.open_close')) {
       return { ok: false, message: 'You do not have permission to make a backup' };

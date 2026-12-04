@@ -2,3 +2,4 @@ export * from './common.js';
 export * from './orders.js';
 export * from './sync.js';
 export * from './tenancy.js';
+export * from './menu.js';

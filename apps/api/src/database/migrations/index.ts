@@ -1,9 +1,10 @@
 import { InitialSchema1796411306758 } from './1796411306758-InitialSchema.js';
 import { AddCatalog1796412154649 } from './1796412154649-AddCatalog.js';
+import { AddMenuSync1796413620799 } from './1796413620799-AddMenuSync.js';
 
 /**
  * Every migration, oldest first. When you generate a migration, add it here.
  * (Listing them explicitly works in both the Nest build and the TypeORM CLI,
  * with no file-glob differences between Windows and Linux.)
  */
-export const MIGRATIONS = [InitialSchema1796411306758, AddCatalog1796412154649];
+export const MIGRATIONS = [InitialSchema1796411306758, AddCatalog1796412154649, AddMenuSync1796413620799];

@@ -1,9 +1,17 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, In, IsNull, Repository } from 'typeorm';
+import { DataSource, Repository } from 'typeorm';
 import { recordPriceChange } from './price-history.js';
-import type { PriceMode, TaxCategory } from '@dineflow/tax-core';
+import { resolveBranchMenu, type BranchMenu } from '@dineflow/shared-types';
 import { BranchProductEntity, PRODUCT_ITSELF } from '../entities/branch-product.entity.js';
+import {
+  toBranchProductRow,
+  toCategoryRow,
+  toModifierGroupRow,
+  toModifierRow,
+  toProductRow,
+  toVariantRow,
+} from '../menu-rows.js';
 import { MenuCategoryEntity } from '../entities/menu-category.entity.js';
 import { ProductEntity } from '../entities/product.entity.js';
 import { ProductVariantEntity } from '../entities/product-variant.entity.js';
@@ -15,37 +23,6 @@ import { TenantEntity } from '../../tenancy/entities/tenant.entity.js';
 import { assertBranchAccess } from '../../tenancy/context/roles.js';
 import type { TenantContext } from '../../tenancy/context/tenant-context.js';
 import type { SetBranchProductDto } from '../catalog.dto.js';
-
-/** The menu as one branch sells it: branch prices applied, unavailable items removed. */
-export interface BranchMenu {
-  branchId: string;
-  currencyCode: string;
-  categories: { id: string; name: string; sortOrder: number; color: string | null }[];
-  products: BranchMenuProduct[];
-  modifierGroups: {
-    id: string;
-    name: string;
-    minSelect: number;
-    maxSelect: number;
-    modifiers: { id: string; name: string; priceMinor: number }[];
-  }[];
-}
-
-export interface BranchMenuProduct {
-  id: string;
-  categoryId: string;
-  name: string;
-  description: string | null;
-  sku: string | null;
-  barcode: string | null;
-  taxCategory: TaxCategory;
-  priceMode: PriceMode;
-  unitCode: string;
-  priceMinor: number;
-  kitchenStation: string | null;
-  variants: { id: string; name: string; priceMinor: number }[];
-  modifierGroupIds: string[];
-}
 
 @Injectable()
 export class BranchMenuService {
@@ -107,77 +84,30 @@ export class BranchMenuService {
     return this.menuForBranch(ctx.tenantId, branchId, tenant.currencyCode);
   }
 
-  /** Builds the menu one branch sells. Also used by the POS sync in Stage 5. */
+  /** Builds the menu one branch sells, with the same rules the POS uses offline (resolveBranchMenu). */
   async menuForBranch(tenantId: string, branchId: string, currencyCode: string): Promise<BranchMenu> {
-    const active = { tenantId, archivedAt: IsNull() };
-    const [categories, products, overrides] = await Promise.all([
-      this.categories.find({ where: active, order: { sortOrder: 'ASC', name: 'ASC' } }),
-      this.products.find({ where: active, order: { sortOrder: 'ASC', name: 'ASC' } }),
+    const t = { tenantId };
+    const [categories, products, variants, links, groups, modifiers, overrides] = await Promise.all([
+      this.categories.find({ where: t }),
+      this.products.find({ where: t }),
+      this.variants.find({ where: t }),
+      this.links.find({ where: t, order: { sortOrder: 'ASC' } }),
+      this.groups.find({ where: t }),
+      this.modifiers.find({ where: t }),
       this.overrides.find({ where: { tenantId, branchId } }),
     ]);
-    const productIds = products.map((p) => p.id);
-    const [variants, links] = productIds.length
-      ? await Promise.all([
-          this.variants.find({ where: { ...active, productId: In(productIds) }, order: { sortOrder: 'ASC' } }),
-          this.links.find({ where: { tenantId, productId: In(productIds) }, order: { sortOrder: 'ASC' } }),
-        ])
-      : [[], []];
-    const groupIds = [...new Set(links.map((l) => l.groupId))];
-    const [groups, modifiers] = groupIds.length
-      ? await Promise.all([
-          this.groups.find({ where: { ...active, id: In(groupIds) } }),
-          this.modifiers.find({ where: { ...active, groupId: In(groupIds) }, order: { sortOrder: 'ASC' } }),
-        ])
-      : [[], []];
-
-    const override = new Map(overrides.map((o) => [`${o.productId}/${o.variantKey}`, o]));
-    const activeGroupIds = new Set(groups.map((g) => g.id));
-    const categoryIds = new Set(categories.map((c) => c.id));
-
-    const menuProducts: BranchMenuProduct[] = [];
-    for (const p of products) {
-      const own = override.get(`${p.id}/${PRODUCT_ITSELF}`);
-      if (own && !own.available) continue;
-      if (!categoryIds.has(p.categoryId)) continue;
-      const productVariants = variants
-        .filter((v) => v.productId === p.id)
-        .map((v) => ({ v, o: override.get(`${p.id}/${v.id}`) }))
-        .filter(({ o }) => !o || o.available)
-        .map(({ v, o }) => ({ id: v.id, name: v.name, priceMinor: o?.priceMinor ?? v.priceMinor }));
-      const hadVariants = variants.some((v) => v.productId === p.id);
-      if (hadVariants && productVariants.length === 0) continue;
-      menuProducts.push({
-        id: p.id,
-        categoryId: p.categoryId,
-        name: p.name,
-        description: p.description,
-        sku: p.sku,
-        barcode: p.barcode,
-        taxCategory: p.taxCategory,
-        priceMode: p.priceMode,
-        unitCode: p.unitCode,
-        priceMinor: own?.priceMinor ?? p.priceMinor,
-        kitchenStation: p.kitchenStation,
-        variants: productVariants,
-        modifierGroupIds: links.filter((l) => l.productId === p.id && activeGroupIds.has(l.groupId)).map((l) => l.groupId),
-      });
-    }
-
-    return {
+    return resolveBranchMenu(
+      {
+        categories: categories.map(toCategoryRow),
+        products: products.map((p) => toProductRow(p, links)),
+        variants: variants.map(toVariantRow),
+        modifierGroups: groups.map(toModifierGroupRow),
+        modifiers: modifiers.map(toModifierRow),
+        branchProducts: overrides.map(toBranchProductRow),
+      },
       branchId,
       currencyCode,
-      categories: categories.map((c) => ({ id: c.id, name: c.name, sortOrder: c.sortOrder, color: c.color })),
-      products: menuProducts,
-      modifierGroups: groups.map((g) => ({
-        id: g.id,
-        name: g.name,
-        minSelect: g.minSelect,
-        maxSelect: g.maxSelect,
-        modifiers: modifiers
-          .filter((m) => m.groupId === g.id)
-          .map((m) => ({ id: m.id, name: m.name, priceMinor: m.priceMinor })),
-      })),
-    };
+    );
   }
 
   private async assertBranch(ctx: TenantContext, branchId: string): Promise<BranchEntity> {

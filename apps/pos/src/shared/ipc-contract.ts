@@ -1,3 +1,5 @@
+import type { BranchMenu } from '@dineflow/shared-types';
+
 /**
  * The only things the screens (renderer) can ask the main process to do.
  * The renderer has no Node.js, no file system and no network of its own:
@@ -14,6 +16,8 @@ export const IpcChannel = {
   BACKUP_NOW: 'pos:backup-now',
   LIST_BACKUPS: 'pos:list-backups',
   RESTORE_BACKUP: 'pos:restore-backup',
+  GET_MENU: 'pos:get-menu',
+  PULL_MENU: 'pos:pull-menu',
 } as const;
 export type IpcChannel = (typeof IpcChannel)[keyof typeof IpcChannel];
 
@@ -23,12 +27,15 @@ export type SellBlock =
   | 'DEVICE_REVOKED'
   | 'CHECK_IN_OVERDUE'
   | 'RESYNC_AFTER_RESTORE'
-  | 'NO_STAFF_DATA';
+  | 'NO_STAFF_DATA'
+  | 'MENU_NOT_LOADED'
+  | 'TAX_RULES_OUT_OF_DATE';
 
 export interface PosState {
   paired: boolean;
   terminal: { terminalId: string; terminalCode: string; branchId: string; tenantId: string; apiUrl: string } | null;
   lastCheckInAt: string | null;
+  menuPulledAt: string | null;
   /** Hours left before the 72-hour rule stops selling. null if never checked in. */
   hoursUntilLock: number | null;
   online: boolean;
@@ -80,4 +87,6 @@ export interface DineflowBridge {
   backupNow(): Promise<ActionResult>;
   listBackups(): Promise<BackupInfo[]>;
   restoreBackup(file: string): Promise<ActionResult>;
+  getMenu(): Promise<BranchMenu | null>;
+  pullMenu(): Promise<ActionResult>;
 }

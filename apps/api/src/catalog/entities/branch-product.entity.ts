@@ -2,6 +2,7 @@ import { Column, Entity, Index, VersionColumn } from 'typeorm';
 import { ID_LENGTH } from '../../base.entity.js';
 import { TenantOwnedEntity } from '../../tenancy/entities/tenant-owned.entity.js';
 import { moneyTransformer } from './money.transformer.js';
+import { SyncTxidColumn } from './sync-txid.column.js';
 
 /**
  * A branch's own setting for a product or one of its variants: a different
@@ -30,6 +31,9 @@ export class BranchProductEntity extends TenantOwnedEntity {
 
   @VersionColumn()
   revision!: number;
+
+  @SyncTxidColumn()
+  syncTxid?: string;
 }
 
-export const PRODUCT_ITSELF = '-';
+export { PRODUCT_ITSELF } from '@dineflow/shared-types';

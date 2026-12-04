@@ -20,6 +20,17 @@ const snapshot = {
   generatedAt: new Date().toISOString(),
 };
 
+const product = (id, name, priceMinor, sortOrder) => ({
+  entity: 'product',
+  row: { id, categoryId: 'cat-rice', name, description: null, sku: null, barcode: null, taxCategory: 'STANDARD', priceMode: 'INCLUSIVE', unitCode: 'PLATE', priceMinor, sortOrder, kitchenStation: null, archivedAt: null, modifierGroupIds: [] },
+});
+// The cloud's change log; the cursor is how many entries the till has seen.
+const menuLog = [
+  { entity: 'menu_category', row: { id: 'cat-rice', name: 'Rice', sortOrder: 0, color: null, archivedAt: null } },
+  product('p-fried-rice', 'Fried rice', 120000, 0),
+  product('p-biryani', 'Biryani', 180000, 1),
+];
+
 const cloud = createServer((req, res) => {
   const send = (status, body) => {
     res.writeHead(status, { 'Content-Type': 'application/json' });
@@ -29,6 +40,16 @@ const cloud = createServer((req, res) => {
   if (req.headers.authorization !== `Device ${PAIRED.terminalId}.${PAIRED.deviceSecret}`) return send(401, { message: 'no' });
   if (req.url === '/terminals/me/staff') return send(200, snapshot);
   if (req.url === '/terminals/me') return send(200, { id: PAIRED.terminalId, status: 'ACTIVE' });
+  if (req.url.startsWith('/sync/pull')) {
+    const from = Number(new URL(req.url, 'http://x').searchParams.get('cursor') ?? '0');
+    return send(200, {
+      changes: menuLog.slice(from),
+      cursor: String(menuLog.length),
+      hasMore: false,
+      settings: { currencyCode: 'LKR', countryCode: 'LK', timeZone: 'Asia/Colombo', taxPackVersion: 'lk-2026.12.1' },
+      serverTime: new Date().toISOString(),
+    });
+  }
   send(404, {});
 });
 await new Promise((r) => cloud.listen(0, '127.0.0.1', r));
@@ -38,7 +59,7 @@ const userData = mkdtempSync(join(tmpdir(), 'dineflow-smoke-'));
 const args = ['.'];
 if (process.platform === 'linux' && process.getuid?.() === 0) args.unshift('--no-sandbox');
 
-const app = await electron.launch({ executablePath, args, env: { ...process.env, DINEFLOW_USER_DATA: userData } });
+let app = await electron.launch({ executablePath, args, env: { ...process.env, DINEFLOW_USER_DATA: userData } });
 const check = (ok, what) => {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${what}`);
   if (!ok) process.exitCode = 1;
@@ -56,7 +77,7 @@ try {
     bridge: Object.keys(window.dineflow).sort().join(','),
   }));
   check(exposure.require === 'undefined' && exposure.process === 'undefined', 'No Node.js in the screens');
-  check(exposure.bridge === 'backupNow,checkIn,getState,listBackups,listStaff,pair,restoreBackup,signIn,signOut', 'Only the POS bridge is exposed');
+  check(exposure.bridge === 'backupNow,checkIn,getMenu,getState,listBackups,listStaff,pair,pullMenu,restoreBackup,signIn,signOut', 'Only the POS bridge is exposed');
   const prefs = await app.evaluate(({ BrowserWindow }) => {
     const p = BrowserWindow.getAllWindows()[0].webContents.getLastWebPreferences();
     return { contextIsolation: p.contextIsolation, nodeIntegration: p.nodeIntegration, sandbox: p.sandbox, webSecurity: p.webSecurity };
@@ -87,6 +108,15 @@ try {
   await page.getByText('Ready to sell').waitFor();
   check(true, 'PIN sign-in works; till may sell');
 
+  await page.getByText('LKR 1,800.00').waitFor();
+  check(true, 'Menu downloaded and shown from the local database');
+
+  // A price change in the cloud reaches the till within a minute, with nobody touching it.
+  const changedAt = Date.now();
+  menuLog.push(product('p-biryani', 'Biryani', 195000, 1));
+  await page.getByText('LKR 1,950.00').waitFor({ timeout: 60_000 });
+  check(true, `Price change reached the till in ${Math.round((Date.now() - changedAt) / 1000)} s (limit 60 s)`);
+
   await page.getByRole('button', { name: 'Back up now' }).click();
   await page.getByText('Backup made').waitFor();
   check(true, 'Backup made from the screen');
@@ -99,6 +129,18 @@ try {
   check(await page.getByText('Hello, Nimal').isVisible(), 'The till screen is still there after the blocked navigation');
 
 
+
+  // Restart with the cloud gone: the menu still loads.
+  await app.close();
+  cloud.close();
+  app = await electron.launch({ executablePath, args, env: { ...process.env, DINEFLOW_USER_DATA: userData } });
+  const again = await app.firstWindow();
+  await again.getByText('Who is signing in?').waitFor();
+  await again.getByRole('button', { name: /Nimal/ }).click();
+  for (const k of '2580') await again.getByRole('button', { name: k, exact: true }).click();
+  await again.getByText('LKR 1,950.00').waitFor();
+  check(await again.getByText('Offline').isVisible(), 'Restarted offline: shows Offline');
+  check(true, 'Restarted offline: staff sign in and the menu loads from the local database');
 } catch (error) {
   check(false, String(error));
   const page = app.windows()[0];

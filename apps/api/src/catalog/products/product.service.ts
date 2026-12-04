@@ -97,7 +97,11 @@ export class ProductService {
       await manager.save(product);
       await recordPriceChange(manager, ctx, { productId: id, oldPriceMinor: oldPrice, newPriceMinor: product.priceMinor });
       if (dto.variants) await this.syncVariants(manager, ctx, id, dto.variants);
-      if (dto.modifierGroupIds) await this.syncModifierGroups(manager, ctx.tenantId, id, dto.modifierGroupIds);
+      if (dto.modifierGroupIds) {
+        await this.syncModifierGroups(manager, ctx.tenantId, id, dto.modifierGroupIds);
+        // The links are part of the product as the POS sees it: touch the row so the menu feed sends it again.
+        await manager.query('UPDATE "product" SET "updatedAt" = now() WHERE "id" = $1 AND "tenantId" = $2', [id, ctx.tenantId]);
+      }
     });
     return this.get(ctx, id);
   }

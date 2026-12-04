@@ -1,6 +1,7 @@
 import { app, BrowserWindow, dialog, ipcMain, safeStorage, session, shell } from 'electron';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { MENU_PULL_INTERVAL_MS } from '@dineflow/shared-types';
 import { KeyStore } from './secrets.js';
 import { PosService } from './pos/pos-service.js';
 import { registerIpc } from './ipc.js';
@@ -126,6 +127,7 @@ void app.whenReady().then(() => {
 
   void pos.checkIn();
   setInterval(() => void pos?.checkIn(), CHECK_IN_EVERY_MS);
+  setInterval(() => void pos?.pullMenu(), MENU_PULL_INTERVAL_MS);
   setInterval(() => pos?.backupNow(), BACKUP_EVERY_MS);
 });
 

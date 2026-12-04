@@ -1,4 +1,9 @@
-import { DEVICE_AUTH_SCHEME, type TerminalPairingResult, type TerminalStaffSnapshot } from '@dineflow/shared-types';
+import {
+  DEVICE_AUTH_SCHEME,
+  type SyncPullResponse,
+  type TerminalPairingResult,
+  type TerminalStaffSnapshot,
+} from '@dineflow/shared-types';
 
 /** The cloud said this till's credentials are no longer valid (disabled, lost or unpaired). */
 export class DeviceRevokedError extends Error {}
@@ -67,6 +72,12 @@ export class CloudClient {
 
   staff(creds: DeviceCredentials): Promise<TerminalStaffSnapshot> {
     return this.request<TerminalStaffSnapshot>(`${creds.apiUrl}/terminals/me/staff`, { headers: this.auth(creds) }, true);
+  }
+
+  pullMenu(creds: DeviceCredentials, cursor: string | null): Promise<SyncPullResponse> {
+    const query = new URLSearchParams({ limit: '500' });
+    if (cursor) query.set('cursor', cursor);
+    return this.request<SyncPullResponse>(`${creds.apiUrl}/sync/pull?${query}`, { headers: this.auth(creds) }, true);
   }
 
   private auth(creds: DeviceCredentials): Record<string, string> {

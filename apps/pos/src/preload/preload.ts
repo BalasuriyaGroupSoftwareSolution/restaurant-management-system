@@ -12,6 +12,8 @@ const bridge: DineflowBridge = {
   backupNow: () => ipcRenderer.invoke(IpcChannel.BACKUP_NOW),
   listBackups: () => ipcRenderer.invoke(IpcChannel.LIST_BACKUPS),
   restoreBackup: (file) => ipcRenderer.invoke(IpcChannel.RESTORE_BACKUP, file),
+  getMenu: () => ipcRenderer.invoke(IpcChannel.GET_MENU),
+  pullMenu: () => ipcRenderer.invoke(IpcChannel.PULL_MENU),
 };
 
 contextBridge.exposeInMainWorld('dineflow', Object.freeze(bridge));
