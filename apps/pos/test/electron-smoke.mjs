@@ -133,6 +133,12 @@ const args = ['.'];
 if (process.platform === 'linux' && process.getuid?.() === 0) args.unshift('--no-sandbox');
 
 let app = await electron.launch({ executablePath, args, env: { ...process.env, DINEFLOW_USER_DATA: userData } });
+// Waits (up to 10 s) until get() returns something: a slow CI machine prints later than a fast one.
+const waitFor = async (get, ms = 10_000) => {
+  const until = Date.now() + ms;
+  while (!get() && Date.now() < until) await new Promise((r) => setTimeout(r, 100));
+  return get();
+};
 const check = (ok, what) => {
   console.log(`${ok ? 'PASS' : 'FAIL'}  ${what}`);
   if (!ok) process.exitCode = 1;
@@ -225,8 +231,10 @@ try {
   await ticket.getByRole('button', { name: 'Ready' }).waitFor();
   check(true, 'Cook started the ticket');
   // The same screen on a second monitor, in its own window.
+  // Start listening before the click: on a fast PC the window opens before a later listener would.
+  const kitchenOpened = app.waitForEvent('window', { timeout: 60_000 });
   await page.getByRole('button', { name: 'Open on another screen' }).click();
-  const kitchenWindow = await app.waitForEvent('window');
+  const kitchenWindow = await kitchenOpened;
   await kitchenWindow.getByTestId('kitchen-ticket').getByText('1 × Biryani').first().waitFor();
   check(true, 'Kitchen window on a second screen shows the same ticket');
   await kitchenWindow.getByRole('button', { name: 'Ready' }).click();
@@ -269,13 +277,11 @@ try {
   await page.getByTestId('change').getByText('LKR 1,100.00').waitFor();
   check(true, 'Cash payment: change LKR 1,100.00 shown');
   await page.getByTestId('invoice-status').getByText('Tax invoice 26DEC_BR1_00001 issued by DineFlow Cloud').waitFor();
-  await new Promise((r) => setTimeout(r, 300));
-  const invoice = printed[0] ?? '';
+  const invoice = (await waitFor(() => printed[0])) ?? '';
   check(invoice.includes('TAX INVOICE') && invoice.includes('26DEC_BR1_00001') && invoice.includes('TIN 987654321'), 'The tax invoice the cloud issued was printed instead of a receipt');
   check(printed.some((p) => p.includes('\x1bp\x00')), 'Cash drawer opened');
   await page.getByRole('button', { name: 'Print receipt again' }).click();
-  await new Promise((r) => setTimeout(r, 500));
-  const receipt = printed.find((p) => p.includes('RECEIPT T1-000001')) ?? '';
+  const receipt = (await waitFor(() => printed.find((p) => p.includes('RECEIPT T1-000001')))) ?? '';
   check(receipt.includes('TOTAL LKR (incl. VAT)') && receipt.includes('This is not a tax invoice.'), 'Receipt printed on the network printer, marked not a tax invoice');
   await page.getByRole('button', { name: 'Next order' }).click();
 
