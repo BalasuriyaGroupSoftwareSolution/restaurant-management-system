@@ -11,6 +11,7 @@ import { TillShiftEntity } from './entities/till-shift.entity.js';
 import { SalesOrderEntity } from './entities/sales-order.entity.js';
 import { SyncEventEntity } from './entities/sync-event.entity.js';
 import { TaxDocumentsModule } from '../tax-documents/tax-documents.module.js';
+import { BackOfficeModule } from '../back-office/back-office.module.js';
 
 /** POS tills: the menu feed (/sync/pull, Stage 5) and order upload (/sync/push, Stage 7). */
 @Module({
@@ -18,6 +19,7 @@ import { TaxDocumentsModule } from '../tax-documents/tax-documents.module.js';
     TenancyModule,
     CatalogModule,
     TaxDocumentsModule,
+    BackOfficeModule,
     TypeOrmModule.forFeature([TenantEntity, BranchEntity, SalesOrderEntity, SyncEventEntity, TillShiftEntity]),
   ],
   controllers: [SyncController, BranchOrdersController, BranchShiftsController],

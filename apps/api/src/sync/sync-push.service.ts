@@ -24,6 +24,7 @@ import { orderSnapshotProblem, shiftSnapshotProblem } from './order-snapshot.js'
 import { TillShiftEntity } from './entities/till-shift.entity.js';
 import type { SyncPushEventDto } from './sync-push.dto.js';
 import { TaxDocumentService } from '../tax-documents/tax-document.service.js';
+import { StockService } from '../back-office/stock.service.js';
 
 /**
  * Receives the changes a till saved while it took orders (POST /sync/push).
@@ -46,6 +47,7 @@ export class SyncPushService {
     @InjectRepository(SalesOrderEntity) private readonly orders: Repository<SalesOrderEntity>,
     @InjectRepository(BranchEntity) private readonly branches: Repository<BranchEntity>,
     private readonly taxDocs: TaxDocumentService,
+    private readonly stock: StockService,
   ) {}
 
   async push(terminal: TerminalEntity, events: SyncPushEventDto[]): Promise<SyncPushResponse> {
@@ -60,7 +62,10 @@ export class SyncPushService {
     }
     // Tax invoices asked for at the till are issued once the paid order is here (Stage 10).
     // After the push transactions, so a problem issuing never stops a till uploading its sales.
-    for (const posOrderId of synced) await this.taxDocs.afterOrderSynced(terminal.tenantId, posOrderId);
+    for (const posOrderId of synced) {
+      await this.taxDocs.afterOrderSynced(terminal.tenantId, posOrderId);
+      await this.stock.afterOrderSynced(terminal.tenantId, posOrderId); // Stage 11: recipes use up stock
+    }
     return { results, serverTime: new Date().toISOString() };
   }
 

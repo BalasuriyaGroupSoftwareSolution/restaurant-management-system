@@ -36,6 +36,12 @@ export const Dashboard = () => {
           <Link to={`/${PORTAL_ROUTES.TAX_DOCUMENTS}`} className="btn btn-primary">
             Tax invoices
           </Link>{' '}
+          <Link to={`/${PORTAL_ROUTES.REPORTS}`} className="btn btn-primary">
+            Reports
+          </Link>{' '}
+          <Link to={`/${PORTAL_ROUTES.STOCK}`} className="btn btn-primary">
+            Stock
+          </Link>{' '}
           <Link to={`/${PORTAL_ROUTES.SETTINGS}`} className="btn btn-outline">
             Open Account Settings
           </Link>

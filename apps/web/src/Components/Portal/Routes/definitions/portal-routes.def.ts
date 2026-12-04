@@ -5,4 +5,6 @@ export const PORTAL_ROUTES = {
   MENU: 'menu',
   ORDERS: 'orders',
   TAX_DOCUMENTS: 'tax-documents',
+  REPORTS: 'reports',
+  STOCK: 'stock',
 } as const;

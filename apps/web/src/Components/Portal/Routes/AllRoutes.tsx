@@ -5,6 +5,8 @@ import { Settings } from '../Settings/Settings';
 import { MenuPage } from '../Menu/MenuPage';
 import { OrdersPage } from '../Orders/OrdersPage';
 import { TaxDocumentsPage } from '../TaxDocuments/TaxDocumentsPage';
+import { ReportsPage } from '../BackOffice/ReportsPage';
+import { StockPage } from '../BackOffice/StockPage';
 import { AuthRoutes } from './AuthRoutes';
 import { PORTAL_ROUTES } from './definitions/portal-routes.def';
 
@@ -49,6 +51,22 @@ export function AllRoutes() {
         element={
           <ProtectedRoute>
             <TaxDocumentsPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path={PORTAL_ROUTES.REPORTS}
+        element={
+          <ProtectedRoute>
+            <ReportsPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path={PORTAL_ROUTES.STOCK}
+        element={
+          <ProtectedRoute>
+            <StockPage />
           </ProtectedRoute>
         }
       />
