@@ -67,10 +67,20 @@ export const SRI_LANKA_PACK: CountryTaxPack = {
     { code: 'L', label: 'Litre' },
     { code: 'ML', label: 'Millilitre' },
   ],
+  untaxedCategories: [TaxCategory.EXEMPT, TaxCategory.OUT_OF_SCOPE],
+  rounding: {
+    level: 'TOTAL_PER_RATE',
+    mode: 'HALF_UP',
+    note:
+      'IRD has not published a rounding rule (open question Q10). Until it does: tax per rate on the total, ' +
+      'rounded half up to 2 decimals. Confirm with the tax adviser before VAT tax invoices are enabled.',
+  },
 };
 
 /**
  * Exempt and out-of-scope items have no rate on purpose: rateOn() throws for
  * them, and the calculation in Stage 6 treats them as untaxed without a rate.
  */
-export const UNTAXED_CATEGORIES = [TaxCategory.EXEMPT, TaxCategory.OUT_OF_SCOPE] as const;
+export const UNTAXED_CATEGORIES = SRI_LANKA_PACK.untaxedCategories;
+
+export { LK_GOLDEN_CASES, runGoldenCase, type GoldenCase } from './golden.js';

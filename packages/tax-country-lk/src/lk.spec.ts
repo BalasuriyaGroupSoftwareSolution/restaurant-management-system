@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { rateOn, TaxCategory, validatePack } from '@dineflow/tax-core';
-import { SRI_LANKA_PACK } from './index.js';
+import { LK_GOLDEN_CASES, runGoldenCase, SRI_LANKA_PACK } from './index.js';
 
 describe('Sri Lanka pack', () => {
   it('is internally consistent', () => {
@@ -18,5 +18,14 @@ describe('Sri Lanka pack', () => {
 
   it('uses LKR with 2 decimals in Asia/Colombo', () => {
     expect(SRI_LANKA_PACK).toMatchObject({ currencyCode: 'LKR', currencyDecimals: 2, timeZone: 'Asia/Colombo' });
+  });
+
+  describe('golden cases (also run by the API and the POS)', () => {
+    for (const c of LK_GOLDEN_CASES) {
+      it(`${c.name}: ${c.why}`, () => {
+        const { actual, expected } = runGoldenCase(SRI_LANKA_PACK, c);
+        expect(actual).toEqual(expected);
+      });
+    }
   });
 });

@@ -44,6 +44,14 @@ export interface CountryTaxPack {
   categories: readonly CategoryDefinition[];
   rates: readonly TaxRateEntry[];
   units: readonly UnitDefinition[];
+  /** Categories that carry no tax and need no rate (exempt, out of scope). */
+  untaxedCategories: readonly TaxCategory[];
+  /**
+   * How tax is rounded to the currency's minor unit. TOTAL_PER_RATE = tax is
+   * worked out exactly on the total of each rate and rounded once (half up);
+   * line amounts are then shares of that total. Confirm per country with a tax adviser.
+   */
+  rounding: { level: 'TOTAL_PER_RATE'; mode: 'HALF_UP'; note: string };
 }
 
 /**

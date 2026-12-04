@@ -77,7 +77,7 @@ try {
     bridge: Object.keys(window.dineflow).sort().join(','),
   }));
   check(exposure.require === 'undefined' && exposure.process === 'undefined', 'No Node.js in the screens');
-  check(exposure.bridge === 'backupNow,checkIn,getMenu,getState,listBackups,listStaff,pair,pullMenu,restoreBackup,signIn,signOut', 'Only the POS bridge is exposed');
+  check(exposure.bridge === 'backupNow,checkIn,getMenu,getState,listBackups,listStaff,orders,pair,pullMenu,restoreBackup,signIn,signOut', 'Only the POS bridge is exposed');
   const prefs = await app.evaluate(({ BrowserWindow }) => {
     const p = BrowserWindow.getAllWindows()[0].webContents.getLastWebPreferences();
     return { contextIsolation: p.contextIsolation, nodeIntegration: p.nodeIntegration, sandbox: p.sandbox, webSecurity: p.webSecurity };
@@ -121,6 +121,36 @@ try {
   await page.getByText('Backup made').waitFor();
   check(true, 'Backup made from the screen');
 
+  // Take an order on the screen.
+  await page.getByRole('button', { name: 'New takeaway' }).click();
+  await page.getByLabel('Customer name').fill('Saman');
+  await page.getByRole('button', { name: 'Start order' }).click();
+  await page.getByTestId('cart-receipt').getByText('T1-000001').waitFor();
+  await page.getByTestId('menu-item').filter({ hasText: 'Biryani' }).click();
+  await page.getByTestId('menu-item').filter({ hasText: 'Biryani' }).click();
+  await page.getByTestId('cart-total').getByText('LKR 3,900.00').waitFor();
+  check(true, 'Order taken on the screen: 2 x Biryani = LKR 3,900.00');
+  await page.getByLabel('Discount percent').fill('50');
+  await page.getByRole('button', { name: 'Apply discount' }).click();
+  await page.getByRole('dialog', { name: /Approval needed/ }).waitFor();
+  check(true, 'A 50% discount by a cashier asks for approval');
+  await page.getByRole('button', { name: 'Cancel' }).click();
+  await page.getByRole('button', { name: 'Send to kitchen' }).click();
+  await page.getByText('sent to kitchen').waitFor();
+  check(true, 'Order sent to the kitchen');
+
+  // 50 more orders through the app's own bridge, then the app is killed without warning.
+  const taken = await page.evaluate(async () => {
+    const o = window.dineflow.orders;
+    for (let i = 0; i < 50; i++) {
+      const r = await o.create({ channel: 'TAKEAWAY', customerName: `Guest ${i}` });
+      if (!r.ok) return r.message;
+      const l = await o.addLine(r.order.id, { productId: 'p-fried-rice', quantity: 1 });
+      if (!l.ok) return l.message;
+    }
+    return (await o.listOpen()).length;
+  });
+  check(taken === 51, `51 open orders before the crash (got ${taken})`);
   await page.evaluate(() => {
     window.location.href = 'https://example.com/';
   });
@@ -128,10 +158,10 @@ try {
   check(page.url().startsWith('file:'), 'Navigation away from the app is blocked');
   check(await page.getByText('Hello, Nimal').isVisible(), 'The till screen is still there after the blocked navigation');
 
+  app.process().kill('SIGKILL');
+  await new Promise((r) => setTimeout(r, 500));
 
-
-  // Restart with the cloud gone: the menu still loads.
-  await app.close();
+  // Restart with the cloud gone: the menu and every order are still there.
   cloud.close();
   app = await electron.launch({ executablePath, args, env: { ...process.env, DINEFLOW_USER_DATA: userData } });
   const again = await app.firstWindow();
@@ -141,6 +171,10 @@ try {
   await again.getByText('LKR 1,950.00').waitFor();
   check(await again.getByText('Offline').isVisible(), 'Restarted offline: shows Offline');
   check(true, 'Restarted offline: staff sign in and the menu loads from the local database');
+  const survived = await again.evaluate(async () => (await window.dineflow.orders.listOpen()).length);
+  check(survived === 51, `After the app was killed, all 51 orders are still there (got ${survived})`);
+  await again.getByTestId('open-order').first().waitFor();
+  check(true, 'Open orders shown after the restart');
 } catch (error) {
   check(false, String(error));
   const page = app.windows()[0];

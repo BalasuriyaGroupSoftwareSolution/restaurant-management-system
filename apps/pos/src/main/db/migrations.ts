@@ -68,4 +68,82 @@ export const POS_MIGRATIONS: readonly PosMigration[] = [
       );
     `,
   },
+  {
+    id: 3,
+    name: 'orders-and-outbox',
+    sql: `
+      -- Orders taken on this till (Stage 6). Written in one transaction with
+      -- their outbox entry, so an order is never saved without its sync record.
+      CREATE TABLE orders (
+        id                TEXT PRIMARY KEY,          -- UUIDv7, made on the till
+        receipt_no        TEXT NOT NULL UNIQUE,      -- e.g. T1-000123 (a receipt, not a tax invoice number)
+        status            TEXT NOT NULL,             -- OPEN, SENT_TO_KITCHEN, PAID, VOIDED
+        channel           TEXT NOT NULL,             -- DINE_IN, TAKEAWAY, DELIVERY
+        table_label       TEXT,
+        guests            INTEGER,
+        customer_name     TEXT,
+        customer_phone    TEXT,
+        delivery_address  TEXT,
+        note              TEXT,
+        order_discount    TEXT,                      -- JSON OrderDiscount or NULL
+        net_minor         INTEGER NOT NULL,
+        tax_minor         INTEGER NOT NULL,
+        total_minor       INTEGER NOT NULL,
+        discount_minor    INTEGER NOT NULL,
+        tax_breakdown     TEXT NOT NULL,             -- JSON
+        pack_version      TEXT NOT NULL,
+        business_date     TEXT NOT NULL,             -- YYYY-MM-DD in the tenant's time zone
+        opened_by         TEXT NOT NULL,
+        opened_at         TEXT NOT NULL,
+        updated_at        TEXT NOT NULL,
+        version           INTEGER NOT NULL,
+        voided_by         TEXT,
+        void_reason       TEXT
+      );
+      CREATE INDEX idx_orders_status ON orders(status);
+
+      CREATE TABLE order_lines (
+        id                  TEXT PRIMARY KEY,
+        order_id            TEXT NOT NULL REFERENCES orders(id),
+        position            INTEGER NOT NULL,
+        product_id          TEXT NOT NULL,
+        variant_id          TEXT,
+        name                TEXT NOT NULL,           -- copied when sold: later menu changes never alter the order
+        variant_name        TEXT,
+        modifiers           TEXT NOT NULL,           -- JSON [{id, name, priceMinor}]
+        quantity            INTEGER NOT NULL,
+        unit_price_minor    INTEGER NOT NULL,        -- size + modifiers, as sold
+        price_mode          TEXT NOT NULL,
+        tax_category        TEXT NOT NULL,
+        unit_code           TEXT NOT NULL,
+        kitchen_station     TEXT,
+        note                TEXT,
+        line_discount_minor INTEGER NOT NULL DEFAULT 0,
+        tax_minor           INTEGER NOT NULL DEFAULT 0,
+        total_minor         INTEGER NOT NULL DEFAULT 0,
+        sent_at             TEXT,
+        voided_at           TEXT,
+        voided_by           TEXT,
+        void_reason         TEXT
+      );
+      CREATE INDEX idx_order_lines_order ON order_lines(order_id);
+
+      -- Changes waiting to be sent to the cloud (pushed in Stage 7). Never deleted
+      -- before the cloud confirms them.
+      CREATE TABLE outbox (
+        seq              INTEGER PRIMARY KEY AUTOINCREMENT,
+        idempotency_key  TEXT NOT NULL UNIQUE,
+        type             TEXT NOT NULL,
+        aggregate_id     TEXT NOT NULL,
+        payload          TEXT NOT NULL,
+        status           TEXT NOT NULL DEFAULT 'PENDING',
+        attempts         INTEGER NOT NULL DEFAULT 0,
+        last_error       TEXT,
+        next_attempt_at  TEXT,
+        created_at       TEXT NOT NULL,
+        synced_at        TEXT
+      );
+      CREATE INDEX idx_outbox_status ON outbox(status, seq);
+    `,
+  },
 ];

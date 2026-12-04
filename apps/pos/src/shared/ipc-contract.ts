@@ -1,4 +1,5 @@
 import type { BranchMenu } from '@dineflow/shared-types';
+import type { AddLineInput, Approval, NewOrderInput, OrderDiscountInput, OrderResult, OrderSummary, PosOrder } from './orders.js';
 
 /**
  * The only things the screens (renderer) can ask the main process to do.
@@ -18,6 +19,17 @@ export const IpcChannel = {
   RESTORE_BACKUP: 'pos:restore-backup',
   GET_MENU: 'pos:get-menu',
   PULL_MENU: 'pos:pull-menu',
+  ORDER_LIST_OPEN: 'pos:order-list-open',
+  ORDER_GET: 'pos:order-get',
+  ORDER_CREATE: 'pos:order-create',
+  ORDER_UPDATE_DETAILS: 'pos:order-update-details',
+  ORDER_ADD_LINE: 'pos:order-add-line',
+  ORDER_UPDATE_LINE: 'pos:order-update-line',
+  ORDER_VOID_LINE: 'pos:order-void-line',
+  ORDER_LINE_DISCOUNT: 'pos:order-line-discount',
+  ORDER_DISCOUNT: 'pos:order-discount',
+  ORDER_SEND: 'pos:order-send',
+  ORDER_VOID: 'pos:order-void',
 } as const;
 export type IpcChannel = (typeof IpcChannel)[keyof typeof IpcChannel];
 
@@ -89,4 +101,17 @@ export interface DineflowBridge {
   restoreBackup(file: string): Promise<ActionResult>;
   getMenu(): Promise<BranchMenu | null>;
   pullMenu(): Promise<ActionResult>;
+  orders: {
+    listOpen(): Promise<OrderSummary[]>;
+    get(orderId: string): Promise<PosOrder | null>;
+    create(input: NewOrderInput): Promise<OrderResult>;
+    updateDetails(orderId: string, input: NewOrderInput): Promise<OrderResult>;
+    addLine(orderId: string, input: AddLineInput): Promise<OrderResult>;
+    updateLine(orderId: string, lineId: string, changes: { quantity?: number; note?: string | null }): Promise<OrderResult>;
+    voidLine(orderId: string, lineId: string, reason: string, approval?: Approval): Promise<OrderResult>;
+    setLineDiscount(orderId: string, lineId: string, amountMinor: number, approval?: Approval): Promise<OrderResult>;
+    setOrderDiscount(orderId: string, discount: OrderDiscountInput, approval?: Approval): Promise<OrderResult>;
+    sendToKitchen(orderId: string): Promise<OrderResult>;
+    voidOrder(orderId: string, reason: string, approval?: Approval): Promise<OrderResult>;
+  };
 }

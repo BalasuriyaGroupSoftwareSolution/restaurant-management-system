@@ -3,6 +3,7 @@ import type { BackupInfo, PosState, SellBlock } from '../../shared/ipc-contract'
 import { usePos } from '../store';
 import { StatusBar } from './StatusBar';
 import { MenuBrowser } from './MenuBrowser';
+import { OrderScreen } from './OrderScreen';
 
 const BLOCK_TEXT: Record<SellBlock, string> = {
   NOT_PAIRED: 'This till is not paired.',
@@ -14,7 +15,7 @@ const BLOCK_TEXT: Record<SellBlock, string> = {
   TAX_RULES_OUT_OF_DATE: 'DineFlow Cloud uses newer tax rules than this POS. Install the latest DineFlow POS update.',
 };
 
-/** Stage 4 home: shows whether the till may sell. The order screen arrives in Stage 6. */
+/** The till's home: the order screen when selling is allowed, otherwise why it is paused. */
 export function HomeScreen({ state }: { state: PosState }) {
   const refresh = usePos((s) => s.refresh);
   const session = state.session!;
@@ -41,7 +42,7 @@ export function HomeScreen({ state }: { state: PosState }) {
   return (
     <div className="flex h-screen flex-col">
       <StatusBar state={state} />
-      <main className="flex flex-1 flex-col gap-6 p-8">
+      <main className="flex min-h-0 flex-1 flex-col gap-4 p-4">
         <div className="flex items-center gap-4">
           <h1 className="text-2xl font-bold">Hello, {session.displayName}</h1>
           <span className="rounded bg-slate-200 px-2 py-1 text-sm">{session.role}</span>
@@ -51,7 +52,7 @@ export function HomeScreen({ state }: { state: PosState }) {
         </div>
 
         {state.canSell ? (
-          <div className="rounded-xl bg-emerald-50 p-4 text-emerald-900">Ready to sell. (Taking orders arrives in Stage 6.)</div>
+          <div className="rounded-xl bg-emerald-50 p-2 text-emerald-900">Ready to sell.</div>
         ) : (
           <div className="rounded-xl bg-amber-50 p-6 text-amber-900">
             <p className="mb-2 font-bold">Selling is paused</p>
@@ -71,7 +72,7 @@ export function HomeScreen({ state }: { state: PosState }) {
         </div>
         {message && <p>{message}</p>}
 
-        <MenuBrowser version={state.menuPulledAt} />
+        {state.canSell ? <OrderScreen menuVersion={state.menuPulledAt} /> : <MenuBrowser version={state.menuPulledAt} />}
 
         <details className="rounded-xl bg-white p-6 shadow">
           <summary className="cursor-pointer text-lg font-bold">Backups on this till</summary>

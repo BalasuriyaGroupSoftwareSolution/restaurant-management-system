@@ -11,6 +11,7 @@ import { saveStaffSnapshot } from './staff-sync.js';
 import { BackupService } from './backup.js';
 import { MenuSync } from '../cloud/menu-sync.js';
 import { POS_TAX_PACKS } from './tax-packs.js';
+import { OrderService, type OrderContext } from './order-service.js';
 import type { BranchMenu } from '@dineflow/shared-types';
 
 const HOUR_MS = 3_600_000;
@@ -34,6 +35,7 @@ export class PosService {
   private terminals: TerminalStore;
   private auth: PinAuth;
   private menus: MenuSync;
+  private orderService: OrderService;
   private readonly backups: BackupService;
   private readonly cloud: CloudClient;
   private readonly now: () => number;
@@ -47,6 +49,7 @@ export class PosService {
     this.terminals = new TerminalStore(this.db, options.keys);
     this.auth = new PinAuth(this.db, this.now);
     this.menus = new MenuSync(this.db, this.cloud);
+    this.orderService = this.makeOrders();
   }
 
   get database(): PosDatabase {
@@ -55,6 +58,32 @@ export class PosService {
 
   get pin(): PinAuth {
     return this.auth;
+  }
+
+  get orders(): OrderService {
+    return this.orderService;
+  }
+
+  private makeOrders(): OrderService {
+    return new OrderService(this.db, this.auth, () => this.orderContext(), this.now);
+  }
+
+  private orderContext(): OrderContext {
+    const state = this.state();
+    const settings = this.menus.settings();
+    const pack = settings ? POS_TAX_PACKS.get(settings.countryCode) : undefined;
+    const menu = this.menu();
+    if (!state.terminal || !settings || !pack || !menu) {
+      return { canSell: false, blocks: state.blocks.length ? state.blocks : ['MENU_NOT_LOADED'] } as unknown as OrderContext;
+    }
+    return {
+      terminalCode: state.terminal.terminalCode,
+      timeZone: settings.timeZone,
+      pack,
+      menu,
+      canSell: state.canSell,
+      blocks: state.blocks,
+    };
   }
 
   close(): void {
@@ -195,6 +224,7 @@ export class PosService {
       this.terminals = new TerminalStore(this.db, this.options.keys);
       this.auth = new PinAuth(this.db, this.now);
       this.menus = new MenuSync(this.db, this.cloud);
+      this.orderService = this.makeOrders();
       setMeta(this.db, 'needs_resync', new Date(this.now()).toISOString());
       audit(this.db, 'backup.restored', null, { file: name });
       return { ok: true };
