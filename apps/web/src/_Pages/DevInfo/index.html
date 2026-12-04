@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <link rel="icon" type="image/png" href="/logo-symbol-black.webp" />
+  <meta name="viewport" content="width=device-width, user-scalable=no, minimum-scale=1.0, maximum-scale=1.0" />
+  <title>DineFlow Dev Info</title>
+  <style>
+    body {
+      font-family: "Helvetica";
+      color: white;
+      background-color: rgba(31, 41, 55, 1);
+    }
+
+    pre {
+      color: aqua;
+    }
+
+    a.button {
+      display: inline-block;
+      text-decoration: none;
+      background-color: #007bff;
+      /* Blue background */
+      color: white;
+      /* White text */
+      font-size: 16px;
+      font-weight: bold;
+      padding: 10px 20px;
+      /* Padding for button-like appearance */
+      margin: 10px;
+      border-radius: 5px;
+      /* Rounded corners */
+      border: 1px solid #007bff;
+      /* Border matching the background */
+      text-align: center;
+      /* Center the text */
+      transition: background-color 0.3s, box-shadow 0.3s;
+      /* Smooth hover effects */
+    }
+
+    /* Hover state */
+    a.button:hover {
+      background-color: #0056b3;
+      /* Darker blue on hover */
+      box-shadow: 0px 4px 6px rgba(0, 0, 0, 0.1);
+      /* Subtle shadow */
+    }
+
+    /* Active state */
+    a.button:active {
+      background-color: #004080;
+      /* Even darker blue */
+      box-shadow: inset 0px 2px 4px rgba(0, 0, 0, 0.2);
+      /* Inset shadow */
+    }
+  </style>
+</head>
+
+<body>
+  <h2>
+    <a href="/_Pages/Website/" class="button">OPEN</a>
+    DineFlow Website
+  </h2>
+  <h2>
+    <a href="/_Pages/Portal/" class="button">OPEN</a>
+    DineFlow Portal
+  </h2>
+  <hr />
+  <h2>
+    Run DineFlow Web;
+    <pre>pnpm run dev</pre>
+  </h2>
+  <h2>
+    Run DineFlow Website;
+    <pre>pnpm run dev-website</pre>
+  </h2>
+  <h2>
+    Run DineFlow Portal;
+    <pre>pnpm run dev-portal</pre>
+  </h2>
+  <hr />
+  <h2>
+    Build DineFlow Web;
+    <pre>pnpm build</pre>
+  </h2>
+  <h2>
+    Build DineFlow Website;
+    <pre>pnpm build-website</pre>
+  </h2>
+  <h2>
+    Build DineFlow Portal;
+    <pre>pnpm build-portal</pre>
+  </h2>
+  <hr />
+</body>
+
+</html>

@@ -1,0 +1,97 @@
+services:
+  dineflow-api-dev:
+    build:
+      context: ./infra
+      dockerfile: Dockerfile.dev
+    container_name: dineflow-api-dev
+    depends_on:
+      dineflow-db-dev:
+        condition: service_healthy
+      dineflow-redis-dev:
+        condition: service_healthy
+      dineflow-garage-dev:
+        condition: service_healthy
+    ports:
+      - '${DOCKER_API_PORT:-3000}:3000'
+    volumes:
+      - .:/app
+      - ./nest-cli.docker.json:/app/nest-cli.json # override settings in Docker
+      - balasuriya-pnpm-dev:/pnpm
+      - dineflow-node-modules-dev:/app/node_modules
+      - dineflow-dist-dev:/app/dist
+
+  dineflow-db-dev:
+    image: postgis/postgis:17-3.5-alpine
+    container_name: dineflow-db-dev
+    environment:
+      POSTGRES_USER: ${DB_USERNAME}
+      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_DB: ${DB_NAME}
+    volumes:
+      - dineflow-db-dev:/var/lib/postgresql/data
+    ports:
+      - '${DOCKER_DB_PORT:-5432}:5432'
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${DB_USERNAME} -d ${DB_NAME}']
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  dineflow-redis-dev:
+    image: redis:7-alpine
+    container_name: dineflow-redis-dev
+    command: >
+      redis-server
+      --appendonly yes
+      --requirepass ${REDIS_PASSWORD}
+      --maxmemory 256mb
+      --maxmemory-policy noeviction
+    ports:
+      - '${DOCKER_REDIS_PORT:-6379}:6379'
+    volumes:
+      - dineflow-redis-dev:/data
+    healthcheck:
+      test: ['CMD', 'redis-cli', '-a', '${REDIS_PASSWORD}', 'ping']
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  dineflow-garage-dev:
+    image: dxflrs/garage:v2.3.0
+    container_name: dineflow-garage-dev
+    command: ['/garage', 'server', '--single-node', '--default-bucket']
+    environment:
+      GARAGE_DEFAULT_ACCESS_KEY: ${AWS_ACCESS_KEY}
+      GARAGE_DEFAULT_SECRET_KEY: ${AWS_SECRET_KEY}
+      GARAGE_DEFAULT_BUCKET: ${AWS_BUCKET_NAME}
+      RUST_LOG: 'garage=info,garage_api_common=warn'
+    ports:
+      - '${DOCKER_GARAGE_PORT:-7030}:3900'
+    volumes:
+      - dineflow-garage-dev:/data
+      - ./infra/garage/garage.toml:/etc/garage.toml:ro
+    healthcheck:
+      test: ['CMD', '/garage', 'status']
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+volumes:
+  dineflow-node-modules-dev:
+    name: dineflow-node-modules-dev
+  balasuriya-pnpm-dev:
+    external: true
+    name: balasuriya-pnpm-dev
+  dineflow-dist-dev:
+    name: dineflow-dist-dev
+  dineflow-db-dev:
+    name: dineflow-db-dev
+  dineflow-redis-dev:
+    name: dineflow-redis-dev
+  dineflow-garage-dev:
+    name: dineflow-garage-dev
+# Run below command to start the development environment:
+# pnpm run dev
+# DO NOT USE docker compose up as it will not work properly.
+# After API is up and running, seed the database with:
+# docker compose exec dineflow-api-dev pnpm run seed

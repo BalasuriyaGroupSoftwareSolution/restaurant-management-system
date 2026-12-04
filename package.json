@@ -1,0 +1,22 @@
+{
+  "name": "dineflow",
+  "private": true,
+  "description": "DineFlow restaurant management platform (cloud + offline POS)",
+  "packageManager": "pnpm@12.26.0",
+  "engines": {
+    "node": ">=22.12.0",
+    "pnpm": ">=12.0.0"
+  },
+  "scripts": {
+    "build": "turbo run build",
+    "dev": "turbo run dev",
+    "dev:api": "turbo run dev --filter=@dineflow/api",
+    "dev:web": "turbo run dev --filter=@dineflow/web",
+    "lint": "turbo run lint",
+    "test": "turbo run test",
+    "typecheck": "turbo run typecheck"
+  },
+  "devDependencies": {
+    "turbo": "^2.11.13"
+  }
+}

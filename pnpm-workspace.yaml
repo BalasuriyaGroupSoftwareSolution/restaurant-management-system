@@ -1,0 +1,12 @@
+packages:
+  - 'apps/*'
+  - 'packages/*'
+
+# Packages allowed to run install scripts (merged from the old api/ and web/ files).
+allowBuilds:
+  '@nestjs/core': true
+  '@scarf/scarf': false
+  esbuild: true
+  msgpackr-extract: true
+  unrs-resolver: true
+  '@parcel/watcher': true

@@ -1,5 +1,0 @@
-services:
-  odysseus-api-dev:
-    volumes:
-      # Override settings in Docker: Hot reload fix for windows users
-      - ./tsconfig.docker.json:/app/tsconfig.json
