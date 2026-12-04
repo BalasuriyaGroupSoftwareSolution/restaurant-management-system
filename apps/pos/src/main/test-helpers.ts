@@ -8,6 +8,7 @@ import type {
   SyncPullResponse,
   SyncPushEvent,
   SyncPushResult,
+  TaxDocumentView,
   TerminalPairingResult,
   TerminalStaffSnapshot,
 } from '@dineflow/shared-types';
@@ -85,6 +86,10 @@ export class FakeCloud {
   menuLog: MenuChange[] = sampleMenu();
   pageSize = 500;
   taxPackVersion = 'lk-2026.12.1';
+  /** Stage 10: documents the fake cloud issued, by order id. Set `invoiceProblem` to make it refuse (BLOCKED). */
+  invoiceDocs = new Map<string, TaxDocumentView[]>();
+  invoiceProblem: string | null = null;
+  private invoiceSeq = 0;
 
   /** Changes the cloud's menu: the next pull sends this row again. */
   change(change: MenuChange): void {
@@ -122,17 +127,34 @@ export class FakeCloud {
         const seqs = [...this.orders.values()].map((o) => Number(o.receiptNo.split('-')[1]));
         return json(200, { lastReceiptSeq: Math.max(0, ...seqs) });
       }
+      if (u.includes('/sync/documents')) {
+        const order = this.orders.get(new URL(u).searchParams.get('posOrderId') ?? '');
+        if (!order?.invoiceRequest) return json(200, { request: null, documents: [] });
+        const documents = this.invoiceDocs.get(order.id) ?? [];
+        const status = documents.length ? 'ISSUED' : this.invoiceProblem && order.status === 'PAID' ? 'BLOCKED' : 'WAITING';
+        return json(200, { request: { status, problem: status === 'BLOCKED' ? this.invoiceProblem : null }, documents });
+      }
       if (u.endsWith('/terminals/me')) return json(200, { id: PAIRED.terminalId, status: 'ACTIVE' });
       return json(404, { message: 'Not found' });
     };
     return handler(url, init);
   }) as typeof fetch;
 
+  /** Like the real cloud: a paid order with an invoice request gets its document once. */
+  private issueInvoice(order: PosOrder): void {
+    if (order.status !== 'PAID' || !order.invoiceRequest || this.invoiceProblem || this.invoiceDocs.has(order.id)) return;
+    this.invoiceDocs.set(order.id, [fakeTaxDocument(order, ++this.invoiceSeq)]);
+  }
+
   private push({ events }: { events: SyncPushEvent[] }): Response {
     this.pushBatches.push(events.length);
     const results: SyncPushResult[] = events.map((e) => {
       if (this.received.has(e.idempotencyKey)) return { idempotencyKey: e.idempotencyKey, status: 'DUPLICATE' };
       this.received.set(e.idempotencyKey, e);
+      if (!e.type.startsWith('order.')) {
+        this.applied.set(e.idempotencyKey, (this.applied.get(e.idempotencyKey) ?? 0) + 1);
+        return { idempotencyKey: e.idempotencyKey, status: 'APPLIED' };
+      }
       const order = e.payload as PosOrder;
       if (!order.receiptNo.startsWith(`${PAIRED.terminalCode}-`)) {
         return { idempotencyKey: e.idempotencyKey, status: 'REJECTED', error: 'Receipt was not numbered by this till' };
@@ -141,6 +163,7 @@ export class FakeCloud {
       const had = this.orders.get(order.id);
       if (had && had.version >= order.version) return { idempotencyKey: e.idempotencyKey, status: 'STALE' };
       this.orders.set(order.id, order);
+      this.issueInvoice(order);
       return { idempotencyKey: e.idempotencyKey, status: 'APPLIED' };
     });
     if (this.mode === 'loseAnswer') {
@@ -149,6 +172,37 @@ export class FakeCloud {
     }
     return json(200, { results, serverTime: new Date().toISOString() });
   }
+}
+
+export function fakeTaxDocument(order: PosOrder, seq: number): TaxDocumentView {
+  const r = order.invoiceRequest!;
+  const tax = r.kind === 'TAX_INVOICE';
+  return {
+    id: `doc-${seq}`,
+    type: tax ? 'TAX_INVOICE' : 'COMMERCIAL_INVOICE',
+    documentNumber: tax ? `26DEC_BR1_${String(seq).padStart(5, '0')}` : `CI-BR1-${String(seq).padStart(6, '0')}`,
+    title: tax ? 'TAX INVOICE' : 'INVOICE',
+    notices: tax ? [] : ['This is not a tax invoice.'],
+    issueDate: '12/04/2026',
+    supplyDate: '12/04/2026',
+    issuedAt: new Date().toISOString(),
+    supplier: { tin: '123456789', name: 'Lanka Bites (Pvt) Ltd', address: '1 Main Street, Colombo' },
+    buyer: { tin: r.buyerTin, name: r.buyerName, address: r.buyerAddress },
+    lines: order.lines
+      .filter((l) => !l.voidedAt)
+      .map((l) => ({ description: l.name, quantity: l.quantity, unitCode: l.unitCode, netMinor: l.totalMinor - l.taxMinor, taxMinor: l.taxMinor, totalMinor: l.totalMinor, rateBasisPoints: 1800, taxCategory: l.taxCategory })),
+    otherLines: [],
+    breakdown: [{ rateBasisPoints: 1800, netMinor: order.netMinor, taxMinor: order.taxMinor }],
+    netMinor: order.netMinor,
+    taxMinor: order.taxMinor,
+    totalMinor: order.totalMinor,
+    currencyCode: 'LKR',
+    receiptNo: order.receiptNo,
+    relatesToNumber: null,
+    reason: null,
+    filingStatus: tax ? 'ACCEPTED' : 'NOT_REQUIRED',
+    packVersion: order.packVersion,
+  };
 }
 
 function json(status: number, body: unknown): Response {
@@ -175,7 +229,7 @@ export function sampleMenu(): MenuChange[] {
 export const PRODUCT_BASE = base;
 
 /** A paired till with a menu, the cashier Nimal signed in, and Stage 6 permissions. */
-export async function setUpSellingTill(options: { cards?: CardProvider } = {}) {
+export async function setUpSellingTill(options: { cards?: CardProvider; invoiceWaitMs?: number } = {}) {
   const dir = tempDir();
   const cloud = new FakeCloud();
   // Give the cashier and manager the permissions Stage 6 checks.
@@ -199,6 +253,7 @@ export async function setUpSellingTill(options: { cards?: CardProvider } = {}) {
       cloud: new CloudClient(cloud.fetch),
       now: () => clock.now,
       cards: options.cards,
+      invoiceWaitMs: options.invoiceWaitMs ?? 1_500,
     });
   const pos = make();
   await pos.pair('https://api.dineflow.example.com', 'ABCD2345');

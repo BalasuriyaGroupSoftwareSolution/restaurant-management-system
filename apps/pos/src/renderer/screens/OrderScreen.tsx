@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { BranchMenu, BranchMenuProduct } from '@dineflow/shared-types';
 import { formatMinor } from '@dineflow/tax-core';
-import type { PayResult, StaffTile } from '../../shared/ipc-contract';
+import type { InvoiceOutcome, PayResult, StaffTile } from '../../shared/ipc-contract';
 import { PayDialog } from './PayDialog';
 import type { Approval, NewOrderInput, OrderChannel, OrderResult, OrderSummary, PosOrder } from '../../shared/orders';
 
@@ -200,7 +200,15 @@ export function OrderScreen({ menuVersion, online, cardProvider }: { menuVersion
                 Change {money(paid.order.payments.reduce((s, p) => s + p.changeMinor, 0))}
               </p>
             )}
-            {!paid.printed && <p className="rounded bg-amber-50 p-2 text-amber-900">Receipt not printed: {paid.printMessage}</p>}
+            {paid.invoice && <InvoiceStatus invoice={paid.invoice} />}
+            {!paid.printed && <p className="rounded bg-amber-50 p-2 text-amber-900">Not printed: {paid.printMessage}</p>}
+            {paid.invoice?.documents
+              .filter((d) => d.type !== 'CREDIT_NOTE')
+              .map((d) => (
+                <button key={d.id} type="button" className={`${btn} bg-slate-100`} onClick={() => void window.dineflow.payments.printDocument(d.id).then((r) => !r.ok && setMessage(r.message))}>
+                  Print {d.documentNumber} again
+                </button>
+              ))}
             <button type="button" className={`${btn} bg-slate-100`} onClick={() => void window.dineflow.payments.printReceipt(paid.order.id).then((r) => !r.ok && setMessage(r.message))}>
               Print receipt again
             </button>
@@ -493,5 +501,28 @@ function ApprovalDialog({ title, onApprove, onCancel }: { title: string; onAppro
         </button>
       </div>
     </Dialog>
+  );
+}
+
+/** What happened to the customer's invoice request when the sale was paid (Stage 10). */
+function InvoiceStatus({ invoice }: { invoice: InvoiceOutcome }) {
+  const doc = invoice.documents.find((d) => d.type !== 'CREDIT_NOTE');
+  if (doc) {
+    return (
+      <p className="rounded bg-emerald-50 p-2 text-emerald-900" data-testid="invoice-status">
+        {doc.type === 'TAX_INVOICE' ? 'Tax invoice' : 'Invoice'} {doc.documentNumber} issued by DineFlow Cloud
+      </p>
+    );
+  }
+  const text =
+    invoice.status === 'BLOCKED'
+      ? `Invoice not issued: ${invoice.problem}. A manager can fix it in the dashboard.`
+      : invoice.status === 'CANCELLED'
+        ? 'Invoice request cancelled.'
+        : 'Tax invoice to follow: DineFlow Cloud issues it when this sale reaches it. The receipt says so.';
+  return (
+    <p className="rounded bg-amber-50 p-2 text-amber-900" data-testid="invoice-status">
+      {text}
+    </p>
   );
 }

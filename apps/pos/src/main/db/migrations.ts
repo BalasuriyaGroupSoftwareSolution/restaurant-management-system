@@ -228,4 +228,26 @@ export const POS_MIGRATIONS: readonly PosMigration[] = [
       CREATE INDEX idx_tickets_order ON kitchen_tickets(order_id);
     `,
   },
+  {
+    id: 6,
+    name: 'invoice-requests',
+    sql: `
+      -- A customer's request for a VAT tax invoice (Stage 10), as JSON. Saved with the order and
+      -- sent to the cloud with it; the till never issues the invoice itself.
+      ALTER TABLE orders ADD COLUMN invoice_request TEXT;
+
+      -- Documents the cloud issued for this till's sales, kept so they can be reprinted offline.
+      -- Exactly as the cloud sent them; never changed here.
+      CREATE TABLE tax_documents (
+        id               TEXT PRIMARY KEY,
+        order_id         TEXT NOT NULL REFERENCES orders(id),
+        type             TEXT NOT NULL,             -- TAX_INVOICE, CREDIT_NOTE, COMMERCIAL_INVOICE
+        document_number  TEXT NOT NULL,
+        body             TEXT NOT NULL,             -- the document as JSON
+        fetched_at       TEXT NOT NULL,
+        print_count      INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE INDEX idx_tax_documents_order ON tax_documents(order_id);
+    `,
+  },
 ];

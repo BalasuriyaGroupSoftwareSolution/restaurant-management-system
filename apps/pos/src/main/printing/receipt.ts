@@ -1,5 +1,5 @@
 import { formatMinor } from '@dineflow/tax-core';
-import type { PosOrder, PosShift, ReceiptHeader } from '@dineflow/shared-types';
+import type { PosOrder, PosShift, ReceiptHeader, TaxDocumentView } from '@dineflow/shared-types';
 
 /**
  * A printable document as plain parts, so the same receipt can go to an
@@ -31,6 +31,8 @@ export interface ReceiptOptions {
   timeZone: string;
   /** 2nd and later prints say COPY. */
   copy: boolean;
+  /** The customer asked for a tax invoice that the cloud has not issued yet (till offline, Stage 10). */
+  invoiceToFollow?: boolean;
 }
 
 /** Formats a time in the restaurant's time zone, e.g. 04/12/2026 10:30. */
@@ -79,6 +81,11 @@ export function receiptDoc(order: PosOrder, o: ReceiptOptions): PrintDoc {
   if (order.status === 'REFUNDED') parts.push({ kind: 'center', text: 'REFUNDED', bold: true });
   parts.push({ kind: 'rule' });
   for (const line of o.notice) parts.push({ kind: 'center', text: line });
+  if (o.invoiceToFollow) {
+    const kind = order.invoiceRequest?.kind === 'COMMERCIAL_INVOICE' ? 'INVOICE' : 'TAX INVOICE';
+    parts.push({ kind: 'center', text: `${kind} TO FOLLOW`, bold: true });
+    parts.push({ kind: 'center', text: `For ${order.invoiceRequest?.buyerName ?? ''}. Issued separately.` });
+  }
   parts.push({ kind: 'center', text: 'Thank you' });
   parts.push({ kind: 'feed' });
   const tookCash = order.payments.some((p) => p.method === 'CASH' && p.status === 'APPROVED');
@@ -152,6 +159,56 @@ export function kitchenDoc(
     if (l.note) parts.push({ kind: 'text', text: `   NOTE: ${l.note}` });
   }
   if (t.kind === 'CANCEL') parts.push({ kind: 'center', text: 'Stop making these items', bold: true });
+  parts.push({ kind: 'feed' });
+  return { parts, openDrawer: false };
+}
+
+/**
+ * A document the cloud issued (VAT tax invoice, credit note, commercial
+ * invoice), printed exactly as issued. The till never changes it. Every print
+ * after the first says COPY ONLY (VAT Act s.20(5): a lost tax invoice is
+ * replaced only by a copy clearly marked as a copy).
+ */
+export function taxDocumentDoc(d: TaxDocumentView, copy: boolean): PrintDoc {
+  const money = (n: number) => formatMinor(n, 2);
+  const rate = (bp: number | null) => (bp === null ? '' : `${bp / 100}%`);
+  const parts: DocPart[] = [{ kind: 'title', text: d.title }];
+  if (copy) parts.push({ kind: 'center', text: 'COPY ONLY', bold: true });
+  for (const n of d.notices) parts.push({ kind: 'center', text: n, bold: true });
+  parts.push(
+    { kind: 'rule' },
+    { kind: 'row', left: 'No.', right: d.documentNumber, bold: true },
+    { kind: 'row', left: 'Date', right: d.issueDate },
+    { kind: 'row', left: 'Date of supply', right: d.supplyDate },
+    { kind: 'row', left: 'Receipt', right: d.receiptNo },
+  );
+  if (d.relatesToNumber) parts.push({ kind: 'row', left: 'For invoice', right: d.relatesToNumber });
+  if (d.reason) parts.push({ kind: 'text', text: `Reason: ${d.reason}` });
+  const party = (label: string, p: TaxDocumentView['supplier']) => {
+    parts.push({ kind: 'rule' }, { kind: 'text', text: `${label}: ${p.name}` });
+    if (p.tin) parts.push({ kind: 'text', text: `TIN ${p.tin}` });
+    parts.push({ kind: 'text', text: p.address });
+  };
+  party('Supplier', d.supplier);
+  party('Purchaser', d.buyer);
+  parts.push({ kind: 'rule' });
+  for (const l of d.lines) {
+    parts.push({ kind: 'row', left: `${l.quantity} ${l.unitCode} ${l.description}`, right: money(l.totalMinor) });
+    if (d.type !== 'COMMERCIAL_INVOICE') parts.push({ kind: 'text', text: `   excl. VAT ${money(l.netMinor)}  VAT ${rate(l.rateBasisPoints)} ${money(l.taxMinor)}` });
+  }
+  parts.push({ kind: 'rule' });
+  if (d.type !== 'COMMERCIAL_INVOICE') {
+    for (const b of d.breakdown) {
+      parts.push({ kind: 'row', left: `Value excl. VAT @ ${rate(b.rateBasisPoints)}`, right: money(b.netMinor) });
+      parts.push({ kind: 'row', left: `VAT @ ${rate(b.rateBasisPoints)}`, right: money(b.taxMinor) });
+    }
+  }
+  parts.push({ kind: 'row', left: `TOTAL ${d.currencyCode}`, right: money(d.totalMinor), bold: true });
+  if (d.otherLines.length) {
+    parts.push({ kind: 'rule' }, { kind: 'center', text: 'Not subject to VAT (same sale)' });
+    for (const l of d.otherLines) parts.push({ kind: 'row', left: `${l.quantity} ${l.unitCode} ${l.description}`, right: money(l.totalMinor) });
+    parts.push({ kind: 'row', left: 'Total not subject to VAT', right: money(d.otherLines.reduce((s, l) => s + l.totalMinor, 0)) });
+  }
   parts.push({ kind: 'feed' });
   return { parts, openDrawer: false };
 }

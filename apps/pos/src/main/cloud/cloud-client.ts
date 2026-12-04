@@ -4,6 +4,7 @@ import {
   type SyncPushEvent,
   type SyncPushResponse,
   type TerminalPairingResult,
+  type TaxDocumentView,
   type TerminalStaffSnapshot,
 } from '@dineflow/shared-types';
 
@@ -33,6 +34,11 @@ export interface TerminalMe {
   branchId: string;
   code: string;
   status: string;
+}
+
+export interface TillDocuments {
+  request: { status: 'WAITING' | 'ISSUED' | 'BLOCKED' | 'CANCELLED'; problem: string | null } | null;
+  documents: TaxDocumentView[];
 }
 
 type FetchLike = typeof fetch;
@@ -92,6 +98,11 @@ export class CloudClient {
 
   syncState(creds: DeviceCredentials): Promise<{ lastReceiptSeq: number }> {
     return this.request<{ lastReceiptSeq: number }>(`${creds.apiUrl}/sync/state`, { headers: this.auth(creds) }, true);
+  }
+
+  /** Documents the cloud issued for one of this till's sales (Stage 10). */
+  documents(creds: DeviceCredentials, posOrderId: string): Promise<TillDocuments> {
+    return this.request<TillDocuments>(`${creds.apiUrl}/sync/documents?${new URLSearchParams({ posOrderId })}`, { headers: this.auth(creds) }, true);
   }
 
   private auth(creds: DeviceCredentials): Record<string, string> {

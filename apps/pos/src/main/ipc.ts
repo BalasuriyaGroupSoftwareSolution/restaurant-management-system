@@ -1,9 +1,9 @@
 import type { IpcMain, IpcMainInvokeEvent } from 'electron';
 import { IpcChannel } from '../shared/ipc-contract.js';
 import { isTrustedSender } from './security.js';
-import type { PosService } from './pos/pos-service.js';
+import type { PayOutcome, PosService } from './pos/pos-service.js';
 import { OrderError } from './pos/order-service.js';
-import type { AddLineInput, Approval, NewOrderInput, OrderDiscountInput, OrderResult, PayInput, PosOrder } from '../shared/orders.js';
+import type { AddLineInput, Approval, InvoiceRequestInput, NewOrderInput, OrderDiscountInput, OrderResult, PayInput, PosOrder } from '../shared/orders.js';
 import type { PayResult, ShiftResult } from '../shared/ipc-contract.js';
 import type { PosShift } from '@dineflow/shared-types';
 
@@ -74,7 +74,18 @@ function payInput(value: unknown): PayInput {
   throw new Error('Invalid input');
 }
 
-async function payAction(work: () => Promise<{ order: PosOrder; printed: boolean; printMessage: string | null }>): Promise<PayResult> {
+function invoiceInput(value: unknown): InvoiceRequestInput | null {
+  if (value === null) return null;
+  const v = obj<Record<string, unknown>>(value);
+  if (v.kind !== 'TAX_INVOICE' && v.kind !== 'COMMERCIAL_INVOICE') throw new Error('Invalid input');
+  const str = (x: unknown, max: number) => {
+    if (typeof x !== 'string' || x.length > max) throw new Error('Invalid input');
+    return x;
+  };
+  return { kind: v.kind, buyerTin: optText(v.buyerTin, 20) ?? null, buyerName: str(v.buyerName, 200), buyerAddress: str(v.buyerAddress, 400) };
+}
+
+async function payAction(work: () => Promise<PayOutcome>): Promise<PayResult> {
   try {
     return { ok: true, ...(await work()) };
   } catch (error) {
@@ -190,6 +201,16 @@ export function registerIpc(
   handle(IpcChannel.REFUND, (orderId, reason, appr) => orderAction(() => pos().orders.refund(id(orderId), text(reason, 400), approval(appr))));
   handle(IpcChannel.LIST_RECENT, () => pos().orders.listRecent());
   handle(IpcChannel.PRINT_RECEIPT, (orderId) => pos().printReceipt(id(orderId)));
+  handle(IpcChannel.INVOICE_REQUEST, (orderId, input) => orderAction(() => pos().requestInvoice(id(orderId), invoiceInput(input))));
+  handle(IpcChannel.INVOICE_ISSUE, async (orderId) => {
+    try {
+      return { ok: true, ...(await pos().issueTaxInvoice(id(orderId))) };
+    } catch (error) {
+      return { ok: false, message: error instanceof Error ? error.message : String(error) };
+    }
+  });
+  handle(IpcChannel.INVOICE_DOCUMENTS, (orderId) => pos().fetchTaxDocuments(id(orderId)));
+  handle(IpcChannel.INVOICE_PRINT, (documentId) => pos().printTaxDocument(id(documentId)));
   handle(IpcChannel.SHIFT_CURRENT, () => pos().shifts.current());
   handle(IpcChannel.SHIFT_OPEN, (amount) => shiftAction(() => pos().shifts.open(int(amount))));
   handle(IpcChannel.SHIFT_CLOSE, (amount, note) => shiftAction(() => pos().shifts.close(int(amount), optText(note, 400) ?? null)));

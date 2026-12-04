@@ -3,3 +3,4 @@ export * from './orders.js';
 export * from './sync.js';
 export * from './tenancy.js';
 export * from './menu.js';
+export * from './documents.js';

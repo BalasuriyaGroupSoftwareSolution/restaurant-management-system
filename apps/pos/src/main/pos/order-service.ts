@@ -8,6 +8,8 @@ import type { KitchenTicketView } from '../../shared/kitchen.js';
 import type {
   AddLineInput,
   Approval,
+  InvoiceRequest,
+  InvoiceRequestInput,
   NewOrderInput,
   OrderDiscountInput,
   OrderSummary,
@@ -67,6 +69,7 @@ interface OrderRow {
   version: number;
   void_reason: string | null;
   paid_at: string | null;
+  invoice_request: string | null;
   shift_id: string | null;
 }
 
@@ -475,6 +478,41 @@ export class OrderService {
     }
   }
 
+  // ---------- invoice requests (Stage 10) ----------
+
+  /**
+   * The customer wants a VAT tax invoice (or an invoice with their name). The
+   * till only records the request with the order; the cloud issues the
+   * invoice when the paid order reaches it. Pass null to remove a request
+   * before payment.
+   */
+  requestInvoice(orderId: string, input: InvoiceRequestInput | null): PosOrder {
+    const staff = this.requireStaff(Permission.ORDER_TAKE);
+    const order = this.get(orderId);
+    if (order.status === 'VOIDED' || order.status === 'REFUNDED') throw new OrderError(`This order is ${order.status.toLowerCase()}`);
+    if (order.status === 'PAID' && order.invoiceRequest) throw new OrderError('An invoice was already requested for this sale. A manager can change it in the dashboard.');
+    let request: InvoiceRequest | null = null;
+    if (input) {
+      if (input.kind !== 'TAX_INVOICE' && input.kind !== 'COMMERCIAL_INVOICE') throw new OrderError('Choose the kind of invoice');
+      const buyerName = text(input.buyerName, 200, 'Customer name');
+      const buyerAddress = text(input.buyerAddress, 400, 'Address');
+      if (!buyerName || !buyerAddress) throw new OrderError('Enter the customer\'s name and address as they should appear on the invoice');
+      let buyerTin: string | null = null;
+      if (input.kind === 'TAX_INVOICE') {
+        const rules = this.ctx().pack.documents;
+        if (!rules) throw new OrderError('Tax invoices are not available for this country yet');
+        buyerTin = (input.buyerTin ?? '').replace(/[\s-]/g, '');
+        const problem = rules.tinProblem(buyerTin);
+        if (problem) throw new OrderError(problem);
+      }
+      request = { kind: input.kind, buyerTin, buyerName, buyerAddress, requestedBy: staff, requestedAt: new Date(this.now()).toISOString() };
+    }
+    return this.write(order.id, 'order.invoice_requested', () => {
+      this.db.prepare('UPDATE orders SET invoice_request = ? WHERE id = ?').run(request ? JSON.stringify(request) : null, order.id);
+      audit(this.db, 'order.invoice_requested', staff, { orderId, kind: request?.kind ?? null });
+    }, false);
+  }
+
   // ---------- payments (Stage 8) ----------
 
   /** What is still to pay: the total less approved payments. */
@@ -797,6 +835,7 @@ function toOrder(r: OrderRow, lines: LineRow[], payments: PaymentRow[], tickets:
     paidAt: r.paid_at,
     shiftId: r.shift_id,
     kitchenTickets: tickets.map(toTicket),
+    invoiceRequest: r.invoice_request ? (JSON.parse(r.invoice_request) as InvoiceRequest) : null,
     payments: payments.map((p) => ({
       id: p.id,
       method: p.method,

@@ -1,4 +1,5 @@
 import { TaxCategory, type CountryTaxPack } from '@dineflow/tax-core';
+import { LK_DOCUMENT_RULES } from './documents.js';
 
 /**
  * Sri Lanka country pack.
@@ -16,6 +17,7 @@ export const SRI_LANKA_PACK: CountryTaxPack = {
   currencyDecimals: 2,
   timeZone: 'Asia/Colombo',
   version: 'lk-2026.12.1',
+  documents: LK_DOCUMENT_RULES,
   taxName: 'VAT',
   receiptNotice: {
     lines: ['This is not a tax invoice.', 'VAT registered? Ask for a VAT tax invoice.'],
@@ -90,3 +92,5 @@ export const SRI_LANKA_PACK: CountryTaxPack = {
 export const UNTAXED_CATEGORIES = SRI_LANKA_PACK.untaxedCategories;
 
 export { LK_GOLDEN_CASES, runGoldenCase, type GoldenCase } from './golden.js';
+export { LK_DOCUMENT_RULES } from './documents.js';
+export { RamisStubAdapter, dineflowFilingCsv } from './ramis.js';

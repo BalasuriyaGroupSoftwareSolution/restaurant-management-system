@@ -23,6 +23,7 @@ import { SyncEventEntity } from './entities/sync-event.entity.js';
 import { orderSnapshotProblem, shiftSnapshotProblem } from './order-snapshot.js';
 import { TillShiftEntity } from './entities/till-shift.entity.js';
 import type { SyncPushEventDto } from './sync-push.dto.js';
+import { TaxDocumentService } from '../tax-documents/tax-document.service.js';
 
 /**
  * Receives the changes a till saved while it took orders (POST /sync/push).
@@ -44,13 +45,22 @@ export class SyncPushService {
     @InjectRepository(TenantEntity) private readonly tenants: Repository<TenantEntity>,
     @InjectRepository(SalesOrderEntity) private readonly orders: Repository<SalesOrderEntity>,
     @InjectRepository(BranchEntity) private readonly branches: Repository<BranchEntity>,
+    private readonly taxDocs: TaxDocumentService,
   ) {}
 
   async push(terminal: TerminalEntity, events: SyncPushEventDto[]): Promise<SyncPushResponse> {
     const tenant = await this.tenants.findOneByOrFail({ id: terminal.tenantId });
     const pack = TAX_PACKS.get(tenant.countryCode) ?? null;
     const results: SyncPushResult[] = [];
-    for (const event of events) results.push(await this.applyWithRetry(terminal, pack, event));
+    const synced = new Set<string>();
+    for (const event of events) {
+      const result = await this.applyWithRetry(terminal, pack, event);
+      results.push(result);
+      if (result.status === SyncPushStatus.Applied && event.type.startsWith('order.')) synced.add(event.aggregateId);
+    }
+    // Tax invoices asked for at the till are issued once the paid order is here (Stage 10).
+    // After the push transactions, so a problem issuing never stops a till uploading its sales.
+    for (const posOrderId of synced) await this.taxDocs.afterOrderSynced(terminal.tenantId, posOrderId);
     return { results, serverTime: new Date().toISOString() };
   }
 
@@ -163,6 +173,7 @@ export class SyncPushService {
       taxCheckDetail: check.detail,
     });
     await m.save(row);
+    await this.taxDocs.recordTillRequest(m, row);
     return { status: SyncPushStatus.Applied };
   }
 

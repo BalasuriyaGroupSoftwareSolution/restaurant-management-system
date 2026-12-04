@@ -34,6 +34,10 @@ const bridge: DineflowBridge = {
     refund: (orderId, reason, approval) => ipcRenderer.invoke(IpcChannel.REFUND, orderId, reason, approval),
     listRecent: () => ipcRenderer.invoke(IpcChannel.LIST_RECENT),
     printReceipt: (orderId) => ipcRenderer.invoke(IpcChannel.PRINT_RECEIPT, orderId),
+    requestInvoice: (orderId, input) => ipcRenderer.invoke(IpcChannel.INVOICE_REQUEST, orderId, input),
+    issueInvoice: (orderId) => ipcRenderer.invoke(IpcChannel.INVOICE_ISSUE, orderId),
+    documents: (orderId) => ipcRenderer.invoke(IpcChannel.INVOICE_DOCUMENTS, orderId),
+    printDocument: (documentId) => ipcRenderer.invoke(IpcChannel.INVOICE_PRINT, documentId),
   }),
   shifts: Object.freeze({
     current: () => ipcRenderer.invoke(IpcChannel.SHIFT_CURRENT),

@@ -52,6 +52,15 @@ export function orderSnapshotProblem(p: unknown, aggregateId: string): string | 
       if (!isOptStr(pay.reference, 64) || !isOptStr(pay.cardLast4, 4)) return `payments[${i}].reference`;
     }
   }
+  // Invoice requests arrive from Stage 10 tills. The TIN itself is checked when the cloud issues the invoice.
+  if (o.invoiceRequest !== undefined && o.invoiceRequest !== null) {
+    const r = o.invoiceRequest as Record<string, unknown>;
+    if (typeof r !== 'object') return 'invoiceRequest';
+    if (r.kind !== 'TAX_INVOICE' && r.kind !== 'COMMERCIAL_INVOICE') return 'invoiceRequest.kind';
+    if (!isOptStr(r.buyerTin, 20)) return 'invoiceRequest.buyerTin';
+    if (!isStr(r.buyerName, 200) || !isStr(r.buyerAddress, 400)) return 'invoiceRequest.buyer';
+    if (!isStr(r.requestedBy, 36) || !isDate(r.requestedAt)) return 'invoiceRequest.requestedAt';
+  }
   const d = o.orderDiscount as Record<string, unknown> | null;
   if (d !== null && d !== undefined) {
     if (d.type === 'PERCENT' ? !isInt(d.basisPoints) || (d.basisPoints as number) > 10000 : d.type !== 'AMOUNT' || !isInt(d.amountMinor)) {

@@ -70,6 +70,38 @@ const cloud = createServer(async (req, res) => {
     const seqs = [...cloudOrders.values()].map((o) => Number(o.receiptNo.split('-')[1]));
     return send(200, { lastReceiptSeq: Math.max(0, ...seqs) });
   }
+  if (req.url.startsWith('/sync/documents')) {
+    // Stage 10: like the real cloud, a paid order with an invoice request gets a tax invoice.
+    const o = cloudOrders.get(new URL(req.url, 'http://x').searchParams.get('posOrderId'));
+    if (!o?.invoiceRequest) return send(200, { request: null, documents: [] });
+    if (o.status !== 'PAID') return send(200, { request: { status: 'WAITING', problem: null }, documents: [] });
+    const r = o.invoiceRequest;
+    const doc = {
+      id: `doc-${o.id.slice(-8)}`,
+      type: 'TAX_INVOICE',
+      documentNumber: '26DEC_BR1_00001',
+      title: 'TAX INVOICE',
+      notices: [],
+      issueDate: '12/04/2026',
+      supplyDate: '12/04/2026',
+      issuedAt: new Date().toISOString(),
+      supplier: { tin: '123456789', name: 'Lanka Bites (Pvt) Ltd', address: '12 Galle Road, Colombo 3' },
+      buyer: { tin: r.buyerTin, name: r.buyerName, address: r.buyerAddress },
+      lines: o.lines.filter((l) => !l.voidedAt).map((l) => ({ description: l.name, quantity: l.quantity, unitCode: l.unitCode, netMinor: l.totalMinor - l.taxMinor, taxMinor: l.taxMinor, totalMinor: l.totalMinor, rateBasisPoints: 1800, taxCategory: l.taxCategory })),
+      otherLines: [],
+      breakdown: [{ rateBasisPoints: 1800, netMinor: o.netMinor, taxMinor: o.taxMinor }],
+      netMinor: o.netMinor,
+      taxMinor: o.taxMinor,
+      totalMinor: o.totalMinor,
+      currencyCode: 'LKR',
+      receiptNo: o.receiptNo,
+      relatesToNumber: null,
+      reason: null,
+      filingStatus: 'ACCEPTED',
+      packVersion: o.packVersion,
+    };
+    return send(200, { request: { status: 'ISSUED', problem: null }, documents: [doc] });
+  }
   if (req.url === '/terminals/me') return send(200, { id: PAIRED.terminalId, status: 'ACTIVE' });
   if (req.url.startsWith('/sync/pull')) {
     const from = Number(new URL(req.url, 'http://x').searchParams.get('cursor') ?? '0');
@@ -220,14 +252,30 @@ try {
   await page.getByTestId('open-order').filter({ hasText: 'T1-000001' }).click();
   await page.getByRole('button', { name: 'Pay', exact: true }).click();
   await page.getByTestId('due').getByText('LKR 3,900.00').waitFor();
+  // Stage 10: the customer asks for a VAT tax invoice. The till checks the TIN and saves the request with the order.
+  await page.getByRole('button', { name: 'Tax invoice', exact: true }).click();
+  await page.getByLabel('Customer TIN').fill('12345');
+  await page.getByLabel('Invoice name').fill('Lanka Traders (Pvt) Ltd');
+  await page.getByLabel('Invoice address').fill('10 Galle Road, Colombo 3');
+  await page.getByRole('button', { name: 'Save invoice details' }).click();
+  await page.getByText('A Sri Lankan TIN is 9 digits').waitFor();
+  await page.getByLabel('Customer TIN').fill('987654321');
+  await page.getByRole('button', { name: 'Save invoice details' }).click();
+  await page.getByTestId('invoice-request').getByText('TIN 987654321').waitFor();
+  check(true, 'Tax invoice request: a wrong TIN is refused, the details are saved with the order');
   await page.getByLabel('Cash received').fill('5000');
   await page.getByRole('button', { name: 'Take cash' }).click();
   await page.getByTestId('change').getByText('LKR 1,100.00').waitFor();
   check(true, 'Cash payment: change LKR 1,100.00 shown');
+  await page.getByTestId('invoice-status').getByText('Tax invoice 26DEC_BR1_00001 issued by DineFlow Cloud').waitFor();
   await new Promise((r) => setTimeout(r, 300));
-  const receipt = printed[0] ?? '';
-  check(receipt.includes('RECEIPT T1-000001') && receipt.includes('TOTAL LKR (incl. VAT)') && receipt.includes('This is not a tax invoice.'), 'Receipt printed on the network printer, marked not a tax invoice');
-  check(receipt.includes('\x1bp\x00'), 'Cash drawer opened');
+  const invoice = printed[0] ?? '';
+  check(invoice.includes('TAX INVOICE') && invoice.includes('26DEC_BR1_00001') && invoice.includes('TIN 987654321'), 'The tax invoice the cloud issued was printed instead of a receipt');
+  check(printed.some((p) => p.includes('\x1bp\x00')), 'Cash drawer opened');
+  await page.getByRole('button', { name: 'Print receipt again' }).click();
+  await new Promise((r) => setTimeout(r, 500));
+  const receipt = printed.find((p) => p.includes('RECEIPT T1-000001')) ?? '';
+  check(receipt.includes('TOTAL LKR (incl. VAT)') && receipt.includes('This is not a tax invoice.'), 'Receipt printed on the network printer, marked not a tax invoice');
   await page.getByRole('button', { name: 'Next order' }).click();
 
   // 50 more orders through the app's own bridge, then the app is killed without warning.

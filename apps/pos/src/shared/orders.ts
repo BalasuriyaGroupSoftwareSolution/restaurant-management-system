@@ -3,7 +3,15 @@
 import type { OrderChannel, OrderStatus as PosOrderStatus, PosOrder } from '@dineflow/shared-types';
 
 // The order itself is shared with the cloud, which receives it in Stage 7.
-export type { OrderChannel, OrderDiscountInput, PosOrder, PosOrderLine, PosPayment, OrderStatus as PosOrderStatus } from '@dineflow/shared-types';
+export type { InvoiceRequest, OrderChannel, OrderDiscountInput, PosOrder, PosOrderLine, PosPayment, OrderStatus as PosOrderStatus, TaxDocumentView } from '@dineflow/shared-types';
+
+/** What the cashier types when a customer asks for an invoice (Stage 10). */
+export interface InvoiceRequestInput {
+  kind: 'TAX_INVOICE' | 'COMMERCIAL_INVOICE';
+  buyerTin?: string | null;
+  buyerName: string;
+  buyerAddress: string;
+}
 
 /** Someone with more rights approving an action with their PIN (e.g. a manager for a void). */
 export interface Approval {

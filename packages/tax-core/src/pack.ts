@@ -1,4 +1,5 @@
 import type { TaxCategory } from './categories.js';
+import type { DocumentRules } from './documents.js';
 
 /**
  * One tax rate for one category, valid from a date. Rates are never edited:
@@ -57,6 +58,12 @@ export interface CountryTaxPack {
    * invoice; the country decides the exact words. `source` says where they come from.
    */
   receiptNotice: { lines: readonly string[]; source: string };
+  /**
+   * Rules for the documents the cloud issues (tax invoices, credit notes,
+   * commercial invoices): numbering, required words, date format, TIN check.
+   * A country without them cannot issue tax documents in DineFlow.
+   */
+  documents?: DocumentRules;
 }
 
 /**

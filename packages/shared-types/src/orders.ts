@@ -91,6 +91,23 @@ export interface PosOrder {
   shiftId: string | null;
   /** What the kitchen was asked to make, and how far it got (Stage 9). */
   kitchenTickets: KitchenTicket[];
+  /**
+   * The customer asked for a VAT tax invoice or an invoice with their name
+   * (Stage 10). The till never issues it: the cloud does, once the paid order
+   * reaches it. Missing on orders from tills older than Stage 10.
+   */
+  invoiceRequest?: InvoiceRequest | null;
+}
+
+/** A customer's request for an invoice, taken at the till and issued by the cloud. */
+export interface InvoiceRequest {
+  /** TAX_INVOICE needs the buyer's TIN; COMMERCIAL_INVOICE is for a buyer who is not VAT-registered. */
+  kind: 'TAX_INVOICE' | 'COMMERCIAL_INVOICE';
+  buyerTin: string | null;
+  buyerName: string;
+  buyerAddress: string;
+  requestedBy: string;
+  requestedAt: string;
 }
 
 export const KitchenTicketStatus = {

@@ -12,6 +12,7 @@ import {
   TerminalEntity,
 } from '../tenancy/entities/index.js';
 import { CATALOG_ENTITIES } from '../catalog/entities/index.js';
+import { TAX_DOCUMENT_ENTITIES } from '../tax-documents/entities/index.js';
 
 /** Every TypeORM entity. Add new entities here so the app and the migration CLI both see them. */
 export const ENTITIES = [
@@ -27,4 +28,5 @@ export const ENTITIES = [
   SalesOrderEntity,
   SyncEventEntity,
   TillShiftEntity,
+  ...TAX_DOCUMENT_ENTITIES,
 ];

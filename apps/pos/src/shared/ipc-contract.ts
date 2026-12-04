@@ -1,7 +1,7 @@
 import type { BranchMenu } from '@dineflow/shared-types';
 import type { KitchenTicketStatus, PosShift } from '@dineflow/shared-types';
 import type { KitchenTicketView } from './kitchen.js';
-import type { AddLineInput, Approval, NewOrderInput, OrderDiscountInput, OrderResult, OrderSummary, PayInput, PosOrder } from './orders.js';
+import type { AddLineInput, Approval, InvoiceRequestInput, NewOrderInput, OrderDiscountInput, OrderResult, OrderSummary, PayInput, PosOrder } from './orders.js';
 import type { PrinterConfig } from './printer.js';
 
 /**
@@ -54,6 +54,10 @@ export const IpcChannel = {
   KITCHEN_PRINTERS: 'pos:kitchen-printers',
   KITCHEN_PRINTER_SET: 'pos:kitchen-printer-set',
   KITCHEN_OPEN_WINDOW: 'pos:kitchen-open-window',
+  INVOICE_REQUEST: 'pos:invoice-request',
+  INVOICE_ISSUE: 'pos:invoice-issue',
+  INVOICE_DOCUMENTS: 'pos:invoice-documents',
+  INVOICE_PRINT: 'pos:invoice-print',
 } as const;
 export type IpcChannel = (typeof IpcChannel)[keyof typeof IpcChannel];
 
@@ -87,7 +91,18 @@ export interface PosState {
   appVersion: string;
 }
 
-export type PayResult = { ok: true; order: PosOrder; printed: boolean; printMessage: string | null } | { ok: false; message: string; needsApproval?: boolean };
+/**
+ * Where a customer's invoice request stands (Stage 10). The cloud issues the
+ * invoice; OFFLINE means the till could not ask, so a receipt says it will follow.
+ */
+export interface InvoiceOutcome {
+  status: 'ISSUED' | 'WAITING' | 'BLOCKED' | 'CANCELLED' | 'OFFLINE';
+  problem: string | null;
+  documents: { id: string; type: string; documentNumber: string; printCount: number }[];
+}
+export type InvoiceResult = (InvoiceOutcome & { ok: true; printed: boolean; printMessage: string | null }) | { ok: false; message: string };
+
+export type PayResult = { ok: true; order: PosOrder; printed: boolean; printMessage: string | null; invoice: InvoiceOutcome | null } | { ok: false; message: string; needsApproval?: boolean };
 export type ShiftResult = { ok: true; shift: PosShift } | { ok: false; message: string; needsApproval?: boolean };
 export type { PrinterConfig, KitchenTicketView };
 
@@ -154,6 +169,12 @@ export interface DineflowBridge {
     refund(orderId: string, reason: string, approval?: Approval): Promise<OrderResult>;
     listRecent(): Promise<OrderSummary[]>;
     printReceipt(orderId: string): Promise<ActionResult>;
+    /** Stage 10: record (or remove, with null) the customer's invoice request. */
+    requestInvoice(orderId: string, input: InvoiceRequestInput | null): Promise<OrderResult>;
+    /** Stage 10: ask the cloud for the requested invoice and print it. */
+    issueInvoice(orderId: string): Promise<InvoiceResult>;
+    documents(orderId: string): Promise<InvoiceOutcome>;
+    printDocument(documentId: string): Promise<ActionResult>;
   };
   shifts: {
     current(): Promise<PosShift | null>;

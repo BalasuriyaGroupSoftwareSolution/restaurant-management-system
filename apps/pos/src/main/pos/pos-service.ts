@@ -16,9 +16,10 @@ import { OrderError, OrderService, type OrderContext } from './order-service.js'
 import { ShiftService } from './shift-service.js';
 import { NoCardProvider, type CardProvider } from './card-provider.js';
 import { NetworkPrinter, NoPrinter, validPrinterConfig, type Printer, type PrinterConfig } from '../printing/printers.js';
-import { kitchenDoc, receiptDoc, shiftDoc, type PrintDoc } from '../printing/receipt.js';
+import { kitchenDoc, receiptDoc, shiftDoc, taxDocumentDoc, type PrintDoc } from '../printing/receipt.js';
 import { toHtml } from '../printing/receipt-html.js';
-import type { PayInput, PosOrder } from '../../shared/orders.js';
+import type { InvoiceRequestInput, PayInput, PosOrder, TaxDocumentView } from '../../shared/orders.js';
+import type { InvoiceOutcome } from '../../shared/ipc-contract.js';
 import { DEFAULT_KITCHEN_STATION, type BranchMenu } from '@dineflow/shared-types';
 
 const HOUR_MS = 3_600_000;
@@ -34,6 +35,8 @@ export interface PosServiceOptions {
   cards?: CardProvider;
   /** Prints an HTML page on a Windows printer (set by the Electron main process). */
   systemPrint?: (html: string, deviceName: string) => Promise<void>;
+  /** How long a payment waits for the cloud to issue a requested tax invoice before printing a receipt instead. Default 10 s. */
+  invoiceWaitMs?: number;
 }
 
 /** What a payment returns to the screen: the order, and whether the receipt printed. */
@@ -41,6 +44,8 @@ export interface PayOutcome {
   order: PosOrder;
   printed: boolean;
   printMessage: string | null;
+  /** Set when the customer asked for a tax invoice (Stage 10). */
+  invoice: InvoiceOutcome | null;
 }
 
 /**
@@ -125,9 +130,94 @@ export class PosService {
   /** Takes a payment; when the order is fully paid, prints the receipt (and opens the drawer for cash). */
   async pay(orderId: string, input: PayInput): Promise<PayOutcome> {
     const order = await this.orderService.pay(orderId, input);
-    if (order.status !== 'PAID') return { order, printed: false, printMessage: null };
+    if (order.status !== 'PAID') return { order, printed: false, printMessage: null, invoice: null };
+    if (order.invoiceRequest) {
+      // The cloud issues the tax invoice; give it a few seconds. If it is not back in time
+      // (offline, slow), the customer gets a receipt that says the invoice will follow.
+      const invoice = await this.issueTaxInvoice(order.id);
+      if (invoice.printed) {
+        // The tax invoice replaces the receipt; the drawer still opens for cash.
+        if (order.payments.some((p) => p.method === 'CASH' && p.status === 'APPROVED')) await this.openDrawer();
+        return { order, printed: true, printMessage: null, invoice };
+      }
+      const printed = await this.printReceipt(order.id);
+      return { order, printed: printed.ok, printMessage: printed.ok ? null : (printed.message ?? null), invoice };
+    }
     const printed = await this.printReceipt(order.id);
-    return { order, printed: printed.ok, printMessage: printed.ok ? null : (printed.message ?? null) };
+    return { order, printed: printed.ok, printMessage: printed.ok ? null : (printed.message ?? null), invoice: null };
+  }
+
+  // ---------- tax invoices (Stage 10): issued by the cloud, printed here ----------
+
+  /** Records the customer's request for an invoice on the order (null removes it before payment). */
+  requestInvoice(orderId: string, input: InvoiceRequestInput | null): PosOrder {
+    return this.orderService.requestInvoice(orderId, input);
+  }
+
+  /**
+   * Sends the sale to the cloud, waits up to `invoiceWaitMs` for the cloud to
+   * issue the requested invoice, and prints it if it came back. Never issues
+   * anything itself.
+   */
+  async issueTaxInvoice(orderId: string): Promise<InvoiceOutcome & { printed: boolean; printMessage: string | null }> {
+    const waitMs = this.options.invoiceWaitMs ?? 10_000;
+    const outcome = await Promise.race([
+      this.fetchTaxDocuments(orderId, waitMs),
+      new Promise<InvoiceOutcome>((resolve) => setTimeout(() => resolve({ status: 'WAITING', problem: 'DineFlow Cloud did not answer in time', documents: this.localDocuments(orderId) }), waitMs + 2_000)),
+    ]);
+    const doc = outcome.documents.find((d) => d.type !== 'CREDIT_NOTE' && d.printCount === 0);
+    if (!doc) return { ...outcome, printed: false, printMessage: null };
+    const printed = await this.printTaxDocument(doc.id);
+    return { ...outcome, documents: this.localDocuments(orderId), printed: printed.ok, printMessage: printed.ok ? null : (printed.message ?? null) };
+  }
+
+  /** Asks the cloud for the documents it issued for a sale, polling while a request is waiting. Keeps them for offline reprints. */
+  async fetchTaxDocuments(orderId: string, waitMs = 0): Promise<InvoiceOutcome> {
+    const creds = this.terminals.credentials();
+    if (!creds) return { status: 'OFFLINE', problem: 'This till is not paired', documents: this.localDocuments(orderId) };
+    // A customer is waiting: send now, even if the regular push is backing off.
+    await this.pushOutbox(true);
+    const deadline = Date.now() + waitMs;
+    for (;;) {
+      let answer;
+      try {
+        answer = await this.cloud.documents(creds, orderId);
+        this.online = true;
+      } catch (error) {
+        if (error instanceof CloudUnreachableError) this.online = false;
+        return { status: 'OFFLINE', problem: describe(error), documents: this.localDocuments(orderId) };
+      }
+      const insert = this.db.prepare(
+        `INSERT OR IGNORE INTO tax_documents (id, order_id, type, document_number, body, fetched_at) VALUES (?, ?, ?, ?, ?, ?)`,
+      );
+      for (const d of answer.documents) insert.run(d.id, orderId, d.type, d.documentNumber, JSON.stringify(d), new Date(this.now()).toISOString());
+      // No request in the cloud yet: the sale has not arrived there (still in this till's outbox).
+      const status = answer.request?.status ?? 'WAITING';
+      if (status !== 'WAITING' || Date.now() >= deadline) {
+        return { status, problem: answer.request?.problem ?? null, documents: this.localDocuments(orderId) };
+      }
+      await new Promise((r) => setTimeout(r, 1_000));
+    }
+  }
+
+  localDocuments(orderId: string): InvoiceOutcome['documents'] {
+    const rows = this.db
+      .prepare('SELECT id, type, document_number, print_count FROM tax_documents WHERE order_id = ? ORDER BY fetched_at, rowid')
+      .all(orderId) as { id: string; type: string; document_number: string; print_count: number }[];
+    return rows.map((r) => ({ id: r.id, type: r.type, documentNumber: r.document_number, printCount: r.print_count }));
+  }
+
+  /** Prints a document exactly as the cloud issued it. Reprints say COPY ONLY. */
+  async printTaxDocument(documentId: string): Promise<ActionResult> {
+    try {
+      const row = this.db.prepare('SELECT body, print_count FROM tax_documents WHERE id = ?').get(documentId) as { body: string; print_count: number } | undefined;
+      if (!row) return { ok: false, message: 'Document not found on this till' };
+      await this.printer().print(taxDocumentDoc(JSON.parse(row.body) as TaxDocumentView, row.print_count > 0));
+      this.db.prepare('UPDATE tax_documents SET print_count = print_count + 1 WHERE id = ?').run(documentId);
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, message: describe(error) };
+    }
   }
 
   /** Prints (or reprints) a paid order's receipt. A failed print never undoes the sale. */
@@ -148,6 +238,7 @@ export class PosService {
         cashierName: cashier?.n ?? '',
         timeZone: settings.timeZone,
         copy: count > 1,
+        invoiceToFollow: !!order.invoiceRequest && !this.localDocuments(order.id).some((d) => d.type === 'TAX_INVOICE' || d.type === 'COMMERCIAL_INVOICE'),
       });
       await this.printer().print(doc);
       return { ok: true };
@@ -407,12 +498,12 @@ export class PosService {
   }
 
   /** Sends saved orders to the cloud. Runs every few seconds; does nothing when there is nothing to send. */
-  async pushOutbox(): Promise<ActionResult> {
+  async pushOutbox(force = false): Promise<ActionResult> {
     const creds = this.terminals.credentials();
     if (!creds) return { ok: false, message: 'This till is not paired' };
     if (this.outbox.counts().pending === 0) return { ok: true };
     try {
-      await this.outbox.push(creds);
+      await this.outbox.push(creds, { force });
       this.online = true;
       return { ok: true };
     } catch (error) {

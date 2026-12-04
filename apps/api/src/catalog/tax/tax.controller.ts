@@ -11,7 +11,9 @@ export class TaxController {
   /** The tenant's country pack: categories, rates with their sources, and units. For the menu screens. */
   @Get('pack')
   @TenantScoped()
-  pack(@CurrentTenant() ctx: TenantContext) {
-    return this.packs.packForTenant(ctx.tenantId);
+  async pack(@CurrentTenant() ctx: TenantContext) {
+    // The document rules contain functions, which are not data to send; their sources are.
+    const { documents, ...data } = await this.packs.packForTenant(ctx.tenantId);
+    return { ...data, documentRules: documents ? { titles: documents.titles, issueLimitDays: documents.issueLimitDays, sources: documents.sources } : null };
   }
 }

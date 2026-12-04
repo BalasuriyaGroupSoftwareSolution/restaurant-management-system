@@ -4,6 +4,7 @@ import { Dashboard } from '../Dashboard/Dashboard';
 import { Settings } from '../Settings/Settings';
 import { MenuPage } from '../Menu/MenuPage';
 import { OrdersPage } from '../Orders/OrdersPage';
+import { TaxDocumentsPage } from '../TaxDocuments/TaxDocumentsPage';
 import { AuthRoutes } from './AuthRoutes';
 import { PORTAL_ROUTES } from './definitions/portal-routes.def';
 
@@ -40,6 +41,14 @@ export function AllRoutes() {
         element={
           <ProtectedRoute>
             <OrdersPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path={PORTAL_ROUTES.TAX_DOCUMENTS}
+        element={
+          <ProtectedRoute>
+            <TaxDocumentsPage />
           </ProtectedRoute>
         }
       />
