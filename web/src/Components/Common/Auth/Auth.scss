@@ -1,0 +1,50 @@
+@use '../../../Styles/variables' as *;
+
+.oauth-buttons-container {
+  margin-top: 20px;
+  margin-bottom: 16px;
+}
+
+.oauth-divider {
+  display: flex;
+  align-items: center;
+  text-align: center;
+  margin-bottom: 16px;
+
+  &::before,
+  &::after {
+    content: '';
+    flex: 1;
+    border-bottom: 1px solid $color-border;
+  }
+
+  span {
+    padding: 0 12px;
+    color: $color-text-muted;
+    font-size: 13px;
+    text-transform: uppercase;
+    letter-spacing: 0.5px;
+  }
+}
+
+.oauth-buttons-group {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+
+.btn-oauth {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: 500;
+  width: 100%;
+
+  .oauth-icon {
+    flex-shrink: 0;
+  }
+}
+

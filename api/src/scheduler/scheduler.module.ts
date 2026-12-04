@@ -1,0 +1,25 @@
+import { Module } from '@nestjs/common';
+import { BullModule } from '@nestjs/bullmq';
+import { ConfigModule, ConfigService } from '@nestjs/config';
+import { SchedulerService } from './scheduler.service.js';
+import { SchedulerProcessor } from './scheduler.processor.js';
+import { SCHEDULER_QUEUE } from './scheduler.queue.js';
+import { getBullQueuePrefix } from '../config/redis.config.js';
+import { EmailModule } from '../email/email.module.js';
+
+@Module({
+  imports: [
+    BullModule.registerQueueAsync({
+      name: SCHEDULER_QUEUE,
+      imports: [ConfigModule],
+      inject: [ConfigService],
+      useFactory: (configService: ConfigService) => ({
+        prefix: getBullQueuePrefix(configService, SCHEDULER_QUEUE),
+      }),
+    }),
+    EmailModule,
+  ],
+  providers: [SchedulerService, SchedulerProcessor],
+  exports: [SchedulerService],
+})
+export class SchedulerModule {}

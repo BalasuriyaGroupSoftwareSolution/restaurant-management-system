@@ -1,0 +1,20 @@
+@use '../../../Styles/variables' as *;
+
+.avatar-img {
+  border-radius: 50%;
+  object-fit: cover;
+  display: inline-block;
+  border: 1px solid $color-border;
+}
+
+.avatar-fallback {
+  border-radius: 50%;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-weight: 600;
+  user-select: none;
+  flex-shrink: 0;
+}
+

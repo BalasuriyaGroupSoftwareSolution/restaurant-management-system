@@ -1,0 +1,84 @@
+import { Injectable, type OnModuleInit, Logger } from '@nestjs/common';
+import { InjectQueue } from '@nestjs/bullmq';
+import { Queue } from 'bullmq';
+import { CronExpression } from '@nestjs/schedule';
+import {
+  SCHEDULER_QUEUE,
+  CLEANUP_EXPIRED_DATA_JOB,
+  SCHEDULER_HEARTBEAT_JOB,
+} from './scheduler.queue.js';
+
+/**
+ * Registers the repeatable cron jobs of the API in the BullMQ scheduler queue.
+ *
+ * Registration happens on every application start through `upsertJobScheduler`,
+ * so changing a schedule here takes effect on the next deploy and each job exists
+ * once in Redis even with several API instances. All cron patterns run in UTC. Jobs
+ * carry no data and keep failed runs (up to 1000); no retry option is set, so a
+ * failed run is not retried before the next tick. `SchedulerProcessor` executes them.
+ */
+@Injectable()
+export class SchedulerService implements OnModuleInit {
+  private readonly logger = new Logger(SchedulerService.name);
+  private readonly TIMEZONE = 'UTC';
+
+  constructor(
+    @InjectQueue(SCHEDULER_QUEUE) private readonly schedulerQueue: Queue,
+  ) {}
+
+  /**
+   * NestJS lifecycle hook that runs on module initialization.
+   * Triggers the setup of repeatable jobs; a Redis failure here fails startup.
+   */
+  async onModuleInit(): Promise<void> {
+    await this.setupRepeatableJobs();
+  }
+
+  /**
+   * Configures all repeatable jobs (Cron jobs) in the BullMQ queue.
+   * Each job is registered with an upsert, ensuring that existing schedules are updated
+   * if the configuration changes.
+   */
+  private async setupRepeatableJobs(): Promise<void> {
+    this.logger.log('Setting up repeatable jobs...');
+
+    // Job: Cleanup expired data (Daily at midnight)
+    await this.schedulerQueue.upsertJobScheduler(
+      CLEANUP_EXPIRED_DATA_JOB,
+      {
+        pattern: CronExpression.EVERY_DAY_AT_MIDNIGHT,
+        tz: this.TIMEZONE,
+      },
+      {
+        name: CLEANUP_EXPIRED_DATA_JOB,
+        data: {},
+        opts: {
+          removeOnComplete: true,
+          removeOnFail: 1000,
+        },
+      },
+    );
+    this.logger.log('Cleanup expired data job scheduled successfully.');
+
+    // Job: Scheduler heartbeat (Every hour)
+    await this.schedulerQueue.upsertJobScheduler(
+      SCHEDULER_HEARTBEAT_JOB,
+      {
+        pattern: CronExpression.EVERY_HOUR,
+        tz: this.TIMEZONE,
+      },
+      {
+        name: SCHEDULER_HEARTBEAT_JOB,
+        data: {},
+        opts: {
+          removeOnComplete: true,
+          removeOnFail: 1000,
+        },
+      },
+    );
+    this.logger.log('Heartbeat monitor job scheduled successfully.');
+
+    // 3) Add the relevant job name to the scheduler's queue as above (using upsertJobScheduler)
+    // [Find 2) step in scheduler.processor.ts]
+  }
+}

@@ -1,0 +1,34 @@
+import { Routes, Route, Navigate } from 'react-router-dom';
+import { ProtectedRoute } from '../../../ProtectedRoute';
+import { Dashboard } from '../Dashboard/Dashboard';
+import { Settings } from '../Settings/Settings';
+import { AuthRoutes } from './AuthRoutes';
+import { PORTAL_ROUTES } from './definitions/portal-routes.def';
+
+export function AllRoutes() {
+  return (
+    <Routes>
+      {AuthRoutes()}
+      <Route
+        path={PORTAL_ROUTES.DASHBOARD}
+        element={
+          <ProtectedRoute>
+            <Dashboard />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path={PORTAL_ROUTES.SETTINGS}
+        element={
+          <ProtectedRoute>
+            <Settings />
+          </ProtectedRoute>
+        }
+      />
+      <Route path={PORTAL_ROUTES.INDEX} element={<Navigate to={`/${PORTAL_ROUTES.DASHBOARD}`} replace />} />
+      <Route path="*" element={<Navigate to={`/${PORTAL_ROUTES.DASHBOARD}`} replace />} />
+    </Routes>
+  );
+}
+
+export default AllRoutes;

@@ -1,0 +1,20 @@
+@use './common.scss' as *;
+
+.portal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 16px 24px;
+  background-color: #ffffff;
+  border-bottom: 1px solid #e2e8f0;
+
+  .portal-title {
+    font-size: 18px;
+    font-weight: 700;
+  }
+
+  .portal-nav {
+    display: flex;
+    gap: 12px;
+  }
+}

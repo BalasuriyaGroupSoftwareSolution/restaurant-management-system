@@ -1,0 +1,10 @@
+@use '../../../Styles/variables' as *;
+
+.dashboard-title {
+  margin-bottom: 12px;
+}
+
+.dashboard-subtitle {
+  color: $color-text-muted;
+  margin-bottom: 20px;
+}
