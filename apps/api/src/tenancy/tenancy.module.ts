@@ -18,6 +18,7 @@ import { BranchService } from './branches/branch.service.js';
 import { BranchController } from './branches/branch.controller.js';
 import { TerminalService } from './terminals/terminal.service.js';
 import { TerminalController } from './terminals/terminal.controller.js';
+import { TerminalStaffService } from './terminals/terminal-staff.service.js';
 import { DeviceAuthGuard } from './terminals/device-auth.guard.js';
 import { StaffService } from './staff/staff.service.js';
 import { StaffController } from './staff/staff.controller.js';
@@ -56,6 +57,7 @@ import { RolePermissionsController } from './roles/role-permissions.controller.j
     TaxProfileService,
     BranchService,
     TerminalService,
+    TerminalStaffService,
     StaffService,
     RolePermissionsService,
   ],

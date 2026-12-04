@@ -138,3 +138,28 @@ export const DEFAULT_ROLE_PERMISSIONS: Readonly<
   },
   KITCHEN: { permissions: [P.KITCHEN_BUMP], maxDiscountPercent: 0 },
 };
+
+/** One staff member as a paired POS keeps them, to check PINs while offline. */
+export interface TerminalStaffMember {
+  id: string;
+  displayName: string;
+  role: StaffRole;
+  /** bcrypt hash of the PIN, or null if no PIN is set (that person cannot sign in on a till). */
+  pinHash: string | null;
+  pinUpdatedAt: string | null;
+}
+
+/**
+ * What a paired POS downloads to sign staff in offline: the active staff of its
+ * branch (and staff who work across all branches) and every role's permissions.
+ */
+export interface TerminalStaffSnapshot {
+  branchId: string;
+  staff: TerminalStaffMember[];
+  roles: RolePermissions[];
+  /** Server time when this was made, ISO 8601. */
+  generatedAt: string;
+}
+
+/** Days a POS may sell without reaching the cloud before it stops (the 72-hour check-in rule). */
+export const POS_MAX_OFFLINE_HOURS = 72;

@@ -13,6 +13,9 @@ jobs:
   build-and-test:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    env:
+      # The POS unit tests run in Node; the Electron runtime is only needed by the Windows job.
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     steps:
       - uses: actions/checkout@v4
 
@@ -60,6 +63,7 @@ jobs:
       DB_PASSWORD: postgres
       DB_NAME: dineflow_e2e
       SHA_SECRET: ci-only-secret
+      ELECTRON_SKIP_BINARY_DOWNLOAD: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -70,3 +74,20 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm turbo run build --filter=@dineflow/api
       - run: pnpm --filter @dineflow/api test:e2e
+
+  # Starts the real POS app on Windows (DPAPI, sandbox, CSP) and walks through
+  # pairing, PIN sign-in and a backup against a fake cloud.
+  pos-windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm turbo run build --filter=@dineflow/pos
+      - run: pnpm --filter @dineflow/pos test
+      - run: pnpm --filter @dineflow/pos exec node test/electron-smoke.mjs

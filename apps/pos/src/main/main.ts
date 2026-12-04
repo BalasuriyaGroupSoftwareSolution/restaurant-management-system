@@ -1,0 +1,139 @@
+import { app, BrowserWindow, dialog, ipcMain, safeStorage, session, shell } from 'electron';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { KeyStore } from './secrets.js';
+import { PosService } from './pos/pos-service.js';
+import { registerIpc } from './ipc.js';
+import {
+  contentSecurityPolicy,
+  FORBIDDEN_SWITCHES,
+  isAllowedNavigation,
+  permissionAllowed,
+  secureWebPreferences,
+} from './security.js';
+
+const CHECK_IN_EVERY_MS = 5 * 60_000;
+const BACKUP_EVERY_MS = 6 * 60 * 60_000;
+
+const devServerUrl = app.isPackaged ? null : (process.env.DINEFLOW_DEV_SERVER_URL ?? null);
+const appUrl = devServerUrl ?? pathToFileURL(join(__dirname, '../renderer/index.html')).toString();
+
+// Refuse debugging switches in the shipped app (fuses also turn off ELECTRON_RUN_AS_NODE and --inspect).
+if (app.isPackaged && FORBIDDEN_SWITCHES.some((s) => app.commandLine.hasSwitch(s))) {
+  app.exit(1);
+}
+
+// Development and tests only: keep data in another folder.
+if (!app.isPackaged && process.env.DINEFLOW_USER_DATA) {
+  app.setPath('userData', process.env.DINEFLOW_USER_DATA);
+}
+
+// One POS per Windows user: two copies would fight over the database.
+if (!app.requestSingleInstanceLock()) {
+  app.quit();
+}
+
+// Every renderer is sandboxed. (Linux CI runs as root, where Chromium needs --no-sandbox; never on Windows.)
+if (!(process.platform === 'linux' && app.commandLine.hasSwitch('no-sandbox'))) {
+  app.enableSandbox();
+}
+
+// Linux development machines often have no keyring; Windows always uses DPAPI.
+if (!app.isPackaged && process.platform === 'linux') {
+  app.commandLine.appendSwitch('password-store', 'basic');
+}
+
+let pos: PosService | null = null;
+let win: BrowserWindow | null = null;
+
+function startPos(): PosService {
+  const data = app.getPath('userData');
+  // Linux development machines without a keyring only (never Windows, never packaged).
+  if (!app.isPackaged && process.platform === 'linux' && safeStorage.getSelectedStorageBackend() === 'basic_text') {
+    safeStorage.setUsePlainTextEncryption(true);
+  }
+  // DPAPI on Windows: only this Windows user on this PC can unlock the keys.
+  const keys = new KeyStore(join(data, 'keys'), {
+    isAvailable: () => safeStorage.isEncryptionAvailable(),
+    encrypt: (plain) => safeStorage.encryptString(plain),
+    decrypt: (cipher) => safeStorage.decryptString(cipher),
+  });
+  return new PosService({
+    dbFile: join(data, 'pos.db'),
+    backupDir: join(data, 'backups'),
+    keys,
+    appVersion: app.getVersion(),
+  });
+}
+
+function createWindow(): BrowserWindow {
+  const window = new BrowserWindow({
+    width: 1280,
+    height: 800,
+    minWidth: 1024,
+    minHeight: 700,
+    show: false,
+    autoHideMenuBar: true,
+    title: 'DineFlow POS',
+    webPreferences: { ...secureWebPreferences(join(__dirname, 'preload.cjs')), devTools: !app.isPackaged },
+  });
+  window.once('ready-to-show', () => window.show());
+  void window.loadURL(appUrl);
+  return window;
+}
+
+app.on('web-contents-created', (_event, contents) => {
+  // No new windows; links to the web open in the normal browser.
+  contents.setWindowOpenHandler(({ url }) => {
+    if (url.startsWith('https://')) void shell.openExternal(url);
+    return { action: 'deny' };
+  });
+  contents.on('will-navigate', (event, url) => {
+    if (!isAllowedNavigation(url, appUrl)) event.preventDefault();
+  });
+  contents.on('will-redirect', (event, url) => {
+    if (!isAllowedNavigation(url, appUrl)) event.preventDefault();
+  });
+  contents.on('will-attach-webview', (event) => event.preventDefault());
+});
+
+app.on('second-instance', () => {
+  if (win) {
+    if (win.isMinimized()) win.restore();
+    win.focus();
+  }
+});
+
+void app.whenReady().then(() => {
+  const devOrigin = devServerUrl ? new URL(devServerUrl).origin : null;
+  const csp = contentSecurityPolicy(devOrigin);
+  session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
+    callback({ responseHeaders: { ...details.responseHeaders, 'Content-Security-Policy': [csp] } });
+  });
+  session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => callback(permissionAllowed(permission)));
+  session.defaultSession.setPermissionCheckHandler((_wc, permission) => permissionAllowed(permission));
+  session.defaultSession.setDevicePermissionHandler(() => false);
+
+  try {
+    pos = startPos();
+  } catch (error) {
+    dialog.showErrorBox('DineFlow POS cannot start', error instanceof Error ? error.message : String(error));
+    app.exit(1);
+    return;
+  }
+  registerIpc(ipcMain, () => pos!, () => appUrl);
+  win = createWindow();
+
+  void pos.checkIn();
+  setInterval(() => void pos?.checkIn(), CHECK_IN_EVERY_MS);
+  setInterval(() => pos?.backupNow(), BACKUP_EVERY_MS);
+});
+
+app.on('window-all-closed', () => {
+  if (pos) {
+    pos.backupNow();
+    pos.close();
+    pos = null;
+  }
+  app.quit();
+});

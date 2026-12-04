@@ -6,6 +6,7 @@ import { TenantScoped } from '../context/tenant-scoped.decorator.js';
 import { CurrentTenant } from '../context/current-tenant.decorator.js';
 import type { TenantContext } from '../context/tenant-context.js';
 import { TerminalService } from './terminal.service.js';
+import { TerminalStaffService } from './terminal-staff.service.js';
 import {
   CreateTerminalDto,
   DeactivateTerminalDto,
@@ -18,7 +19,10 @@ import type { TerminalEntity } from '../entities/terminal.entity.js';
 
 @Controller('terminals')
 export class TerminalController {
-  constructor(private readonly service: TerminalService) {}
+  constructor(
+    private readonly service: TerminalService,
+    private readonly staff: TerminalStaffService,
+  ) {}
 
   // ---- Called by the POS app (no user login) ----
 
@@ -38,6 +42,14 @@ export class TerminalController {
   @Get('me')
   me(@CurrentTerminal() terminal: TerminalEntity) {
     return terminal;
+  }
+
+  /** Staff and role permissions for offline PIN sign-in on this terminal. */
+  @Public()
+  @UseGuards(DeviceAuthGuard)
+  @Get('me/staff')
+  myStaff(@CurrentTerminal() terminal: TerminalEntity) {
+    return this.staff.snapshot(terminal);
   }
 
   // ---- Called from the dashboard by managers ----

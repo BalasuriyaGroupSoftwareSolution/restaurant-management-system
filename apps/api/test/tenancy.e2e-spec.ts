@@ -168,6 +168,14 @@ run('Stage 2: tenants, branches, terminals, staff (e2e)', () => {
     const staffList = await request(server).get('/staff').set(as(owner, tenantId)).expect(200);
     expect(staffList.body.every((s: Record<string, unknown>) => !('pinHash' in s))).toBe(true);
 
+    // The paired till downloads its branch's staff, with PIN hashes, for offline sign-in.
+    const tillStaff = await request(server).get('/terminals/me/staff').set('Authorization', deviceAuth).expect(200);
+    expect(tillStaff.body.branchId).toBe(branch.body.id);
+    const nimal = tillStaff.body.staff.find((s: { id: string }) => s.id === staff.body.id);
+    expect(nimal.pinHash).toMatch(/^\$2[aby]\$/);
+    expect(tillStaff.body.roles.map((r: { role: string }) => r.role)).toContain(StaffRole.CASHIER);
+    await request(server).get('/terminals/me/staff').set(as(owner, tenantId)).expect(401);
+
     // The manager cannot create an admin, and cannot touch tax profiles.
     await request(server)
       .post('/staff')
@@ -196,6 +204,7 @@ run('Stage 2: tenants, branches, terminals, staff (e2e)', () => {
       .expect(200);
     expect(disabled.body.status).toBe(TerminalStatus.DISABLED);
     await request(server).get('/terminals/me').set('Authorization', deviceAuth).expect(401);
+    await request(server).get('/terminals/me/staff').set('Authorization', deviceAuth).expect(401);
     await request(server).post(`/terminals/${terminal.body.id}/pairing-code`).set(as(owner, tenantId)).expect(400);
     const lost = await request(server)
       .post(`/terminals/${terminal.body.id}/report-lost`)

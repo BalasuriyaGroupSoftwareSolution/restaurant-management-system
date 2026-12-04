@@ -1,0 +1,7 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "types": ["node", "vitest/globals"]
+  },
+  "include": ["src/main", "src/preload", "src/shared", "scripts/*.d.ts", "vitest.config.ts", "vite.config.ts"]
+}
