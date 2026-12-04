@@ -40,6 +40,7 @@ describe('SchedulerProcessor', () => {
       recipients: ['recipient@balasuriya-software.com'],
       subject: 'Security Alert',
       text: 'Notice',
+      html: '<p>Notice</p>',
     };
 
     const job = {

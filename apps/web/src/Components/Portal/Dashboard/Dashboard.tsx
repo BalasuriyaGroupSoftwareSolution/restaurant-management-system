@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { useAuth } from '../../../Context/AuthContext';
+import { useAuth } from '../../../Context/useAuth';
 import { Header } from '../../Common/Header/Header';
 import { MediaManager } from '../../Common/MediaManager/MediaManager';
 import { PORTAL_ROUTES } from '../Routes/definitions/portal-routes.def';

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useAuth } from '../../../Context/AuthContext';
+import { useAuth } from '../../../Context/useAuth';
 import './SessionManager.scss';
 
 export const SessionManager = () => {

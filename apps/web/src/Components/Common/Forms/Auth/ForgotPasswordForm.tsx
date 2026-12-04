@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { APIManager } from '../../../../API/ApiManager';
-import { usePasswordReset } from '../../../../Context/PasswordResetContext';
+import { usePasswordReset } from '../../../../Context/usePasswordReset';
 import { COMMON_ROUTES } from '../../Routes/definitions/common-routes.def';
 import { Turnstile } from '../../Auth/Turnstile';
 import { CAPTCHA_SITE_KEY } from '../../../../constants';

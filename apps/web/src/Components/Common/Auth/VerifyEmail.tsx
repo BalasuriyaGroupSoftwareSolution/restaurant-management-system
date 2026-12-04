@@ -13,9 +13,12 @@ export const VerifyEmail = ({
   const [searchParams] = useSearchParams();
   const token = searchParams.get('token') || '';
 
-  const [verifying, setVerifying] = useState(false);
+  // Verification starts as soon as the page opens with a token.
+  const [verifying, setVerifying] = useState(Boolean(token));
   const [success, setSuccess] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(
+    token ? null : 'No verification token provided in the URL.',
+  );
 
   // Resend state
   const [resendEmail, setResendEmail] = useState('');
@@ -25,15 +28,11 @@ export const VerifyEmail = ({
   const attemptedRef = useRef(false);
 
   useEffect(() => {
-    if (!token) {
-      setError('No verification token provided in the URL.');
-      return;
-    }
+    if (!token) return;
 
     if (attemptedRef.current) return;
     attemptedRef.current = true;
 
-    setVerifying(true);
     APIManager.verifyEmail({ token })
       .then(async (response) => {
         setVerifying(false);

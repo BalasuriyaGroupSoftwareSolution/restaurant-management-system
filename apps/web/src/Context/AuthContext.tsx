@@ -1,6 +1,4 @@
 import {
-  createContext,
-  useContext,
   useState,
   useEffect,
   useRef,
@@ -11,31 +9,7 @@ import { APIMethods } from '../API/ApiMethods';
 import type { User, UserProfile, SessionResponseDto } from '../API/responses.interfaces';
 import type { LoginParams, CreateUserParams, UpdateUserParams } from '../API/requests.interfaces';
 
-interface AuthContextType {
-  user: User | null;
-  isAuthenticated: boolean;
-  loading: boolean;
-  sessions: SessionResponseDto[];
-  login: (credentials: LoginParams) => Promise<{ success: boolean; message?: string }>;
-  signup: (params: CreateUserParams) => Promise<{ success: boolean; message?: string }>;
-  updateUserProfile: (params: UpdateUserParams) => Promise<{ success: boolean; message?: string; user?: User }>;
-  logout: () => Promise<void>;
-  checkAuth: () => Promise<void>;
-  refreshAuth: () => Promise<boolean>;
-  fetchSessions: () => Promise<void>;
-  revokeSession: (sid: string) => Promise<boolean>;
-  revokeOtherSessions: () => Promise<boolean>;
-}
-
-export const AuthContext = createContext<AuthContextType | undefined>(undefined);
-
-export const useAuth = (): AuthContextType => {
-  const context = useContext(AuthContext);
-  if (!context) {
-    throw new Error('useAuth must be used within an AuthProvider');
-  }
-  return context;
-};
+import { AuthContext } from './useAuth';
 
 export const AuthProvider = ({ children }: { children: ReactNode }) => {
   const [user, setUser] = useState<User | null>(null);
@@ -45,7 +19,8 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
 
   const initialized = useRef(false);
   const isAuthenticatedRef = useRef(isAuthenticated);
-  let refreshPromise: Promise<boolean> | null = null;
+  // Shared by concurrent 403 responses so only one token refresh runs at a time.
+  const refreshPromiseRef = useRef<Promise<boolean> | null>(null);
 
   useEffect(() => {
     isAuthenticatedRef.current = isAuthenticated;
@@ -88,11 +63,11 @@ export const AuthProvider = ({ children }: { children: ReactNode }) => {
   useEffect(() => {
     APIMethods.errorHandler = async (status: number) => {
       if (status === 403) {
-        if (!refreshPromise) {
-          refreshPromise = refreshAuth();
+        if (!refreshPromiseRef.current) {
+          refreshPromiseRef.current = refreshAuth();
         }
-        const refreshed = await refreshPromise;
-        refreshPromise = null;
+        const refreshed = await refreshPromiseRef.current;
+        refreshPromiseRef.current = null;
         if (!refreshed) {
           await logout();
         }

@@ -1,5 +1,4 @@
 import { test, expect } from '../../fixtures/test';
-import { testUsers } from '../../data/users';
 
 test.describe('Website Login', () => {
   test('should display all login form elements @smoke', async ({ loginPage }) => {

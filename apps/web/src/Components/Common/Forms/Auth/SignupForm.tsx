@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { useAuth } from '../../../../Context/AuthContext';
+import { useAuth } from '../../../../Context/useAuth';
 import { COMMON_ROUTES } from '../../Routes/definitions/common-routes.def';
 import { OAuthButtons } from '../../Auth/OAuthButtons';
 import './AuthForms.scss';

@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { APIManager } from '../../../../API/ApiManager';
-import { usePasswordReset } from '../../../../Context/PasswordResetContext';
+import { usePasswordReset } from '../../../../Context/usePasswordReset';
 import { COMMON_ROUTES } from '../../Routes/definitions/common-routes.def';
 import './AuthForms.scss';
 

@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { useAuth } from '../../../Context/AuthContext';
+import { useAuth } from '../../../Context/useAuth';
 import { Avatar } from '../Avatar/Avatar';
 import { COMMON_ROUTES } from '../Routes/definitions/common-routes.def';
 import './Header.scss';

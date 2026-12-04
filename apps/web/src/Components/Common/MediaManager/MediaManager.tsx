@@ -30,15 +30,15 @@ const MediaThumbnail = ({ item, icon }: { item: MediaItem; icon: string }) => {
 
 export const MediaManager = () => {
   const [mediaList, setMediaList] = useState<MediaItem[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
   const [message, setMessage] = useState<{ text: string; type: 'success' | 'error' } | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const fetchMedia = async () => {
+    setLoading(true);
     try {
-      setLoading(true);
       const res = await APIManager.getMyMedia();
       if (res.ok) {
         const data = await res.json();
@@ -51,8 +51,25 @@ export const MediaManager = () => {
     }
   };
 
+  // First load. `loading` starts as true, and state is only set once the
+  // request settles, so the effect itself never sets state synchronously.
   useEffect(() => {
-    fetchMedia();
+    let cancelled = false;
+    APIManager.getMyMedia()
+      .then(async (res) => {
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!cancelled) setMediaList(Array.isArray(data) ? data : []);
+      })
+      .catch(() => {
+        if (!cancelled) setMessage({ text: 'Failed to load media assets.', type: 'error' });
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {

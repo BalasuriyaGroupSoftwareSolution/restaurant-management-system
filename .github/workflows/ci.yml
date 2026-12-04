@@ -29,11 +29,9 @@ jobs:
 
       - run: pnpm test
 
-      # The template from which this repo was created currently has lint and type errors
-      # in a few files. These two steps report them without failing the build until
-      # they are fixed (Stage 1, task 1.6). Then delete the two `continue-on-error` lines.
       - run: pnpm typecheck
-        continue-on-error: true
 
       - run: pnpm lint
-        continue-on-error: true
+
+      # Stage 1 acceptance checks that CI can run (versions, line endings, naming).
+      - run: node scripts/verify-stage1.mjs --skip-build

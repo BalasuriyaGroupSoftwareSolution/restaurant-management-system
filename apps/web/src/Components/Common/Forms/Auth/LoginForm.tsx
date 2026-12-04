@@ -1,6 +1,6 @@
-import { useState, useEffect, type FormEvent } from 'react';
+import { useState, type FormEvent } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { useAuth } from '../../../../Context/AuthContext';
+import { useAuth } from '../../../../Context/useAuth';
 import { APIManager } from '../../../../API/ApiManager';
 import { COMMON_ROUTES } from '../../Routes/definitions/common-routes.def';
 import { OAuthButtons } from '../../Auth/OAuthButtons';
@@ -39,18 +39,9 @@ export const LoginForm = ({
   const { login } = useAuth();
   const navigate = useNavigate();
 
-  useEffect(() => {
-    const oauthError = searchParams.get('error');
-    if (oauthError) {
-      if (oauthError === 'access_denied') {
-        setError('Social sign-in was cancelled or access was denied.');
-      } else if (oauthError === 'oauth_failed') {
-        setError('Social sign-in failed. Please try again or use your email and password.');
-      } else {
-        setError(`Authentication error: ${oauthError}`);
-      }
-    }
-  }, [searchParams]);
+  // An OAuth error comes back in the URL; show it until the user submits the form.
+  const oauthErrorMessage = describeOAuthError(searchParams.get('error'));
+  const shownError = error ?? oauthErrorMessage;
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
@@ -110,7 +101,7 @@ export const LoginForm = ({
 
   return (
     <div>
-      {error && <div className="alert alert-error">{error}</div>}
+      {shownError && <div className="alert alert-error">{shownError}</div>}
       {resendSuccess && <div className="alert alert-success">{resendSuccess}</div>}
 
       {showResend && !resendSuccess && (
@@ -182,3 +173,12 @@ export const LoginForm = ({
 };
 
 export default LoginForm;
+
+function describeOAuthError(code: string | null): string | null {
+  if (!code) return null;
+  if (code === 'access_denied') return 'Social sign-in was cancelled or access was denied.';
+  if (code === 'oauth_failed') {
+    return 'Social sign-in failed. Please try again or use your email and password.';
+  }
+  return `Authentication error: ${code}`;
+}

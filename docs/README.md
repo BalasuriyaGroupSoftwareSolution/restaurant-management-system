@@ -5,6 +5,7 @@
 | Offline POS architecture, implementation plan and Stage 1 guide | Shared Claude Doc: "DineFlow offline POS: architecture, plan and Stage 1" |
 | Sri Lanka IRD and RAMIS compliance research | Shared Claude Doc: "DineFlow: Sri Lanka IRD and RAMIS compliance research and plan" |
 | API architecture, auth, config, routing, storage | [`apps/api/docs/`](../apps/api/docs/) |
+| Acceptance tests for each stage (must pass before the next stage starts) | [`docs/acceptance/`](acceptance/) |
 | Web app | [`apps/web/README.md`](../apps/web/README.md) |
 
 Architecture decisions are recorded here as `docs/decisions/NNNN-title.md` from Stage 2 onwards.

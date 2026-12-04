@@ -1,6 +1,6 @@
 import { useEffect, useState, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { useAuth } from '../../../Context/AuthContext';
+import { useAuth } from '../../../Context/useAuth';
 import { LoadingIndicator } from '../LoadingIndicator';
 import { COMMON_ROUTES } from '../Routes/definitions/common-routes.def';
 

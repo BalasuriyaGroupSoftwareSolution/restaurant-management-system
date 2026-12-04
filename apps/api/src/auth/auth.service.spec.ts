@@ -25,6 +25,7 @@ describe('AuthService - OAuth Nonce & Adaptive Captcha', () => {
   let mockUserService: {
     findByEmail: ReturnType<typeof vi.fn>;
     findOrCreateOAuthUser: ReturnType<typeof vi.fn>;
+    updateRefreshTokenHash: ReturnType<typeof vi.fn>;
   };
 
   beforeEach(async () => {

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
-import { useAuth } from './Context/AuthContext';
+import { useAuth } from './Context/useAuth';
 import { LoadingIndicator } from './Components/Common/LoadingIndicator';
 import { COMMON_ROUTES } from './Components/Common/Routes/definitions/common-routes.def';
 

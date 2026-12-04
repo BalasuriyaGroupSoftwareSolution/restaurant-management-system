@@ -143,7 +143,7 @@ export class APIMethods {
           const isFile = item instanceof File || item instanceof Blob;
           const isObject = typeof item === 'object' && item !== null;
 
-          let itemKey = '';
+          let itemKey: string;
           if (isFile) {
             itemKey = `${formKey}`;
           } else if (isObject) {
