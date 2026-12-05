@@ -3,6 +3,7 @@ import type { ThrottlerModuleOptions } from '@nestjs/throttler';
 import type { ConfigService } from '@nestjs/config';
 import type { ConnectionOptions as BullConnectionOptions } from 'bullmq';
 import KeyvRedis from '@keyv/redis';
+import { Keyv } from 'keyv';
 import { ThrottlerStorageRedisService } from '@nest-lab/throttler-storage-redis';
 import { Redis } from 'ioredis';
 import { ENV_KEYS } from './env.keys.js';
@@ -28,7 +29,9 @@ export function createCacheConfig(configService: ConfigService): CacheModuleOpti
   }
 
   const redisUrl = getRedisUrl(configService);
-  const store = new KeyvRedis(redisUrl, { connectionTimeout: 5000 });
+  // cache-manager 7 needs a Keyv instance: given the bare KeyvRedis store, set()
+  // reports success but nothing is saved (sessions vanished, refresh always failed).
+  const store = new Keyv({ store: new KeyvRedis(redisUrl, { connectionTimeout: 5000 }) });
 
   return {
     stores: [store],
