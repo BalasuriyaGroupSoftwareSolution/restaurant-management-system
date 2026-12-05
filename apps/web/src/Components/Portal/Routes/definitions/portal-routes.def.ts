@@ -8,4 +8,5 @@ export const PORTAL_ROUTES = {
   REPORTS: 'reports',
   STOCK: 'stock',
   TILLS: 'tills',
+  SETUP: 'setup',
 } as const;

@@ -27,6 +27,9 @@ export const Dashboard = () => {
             Account metadata, profile photo management, credential security, and active device sessions are accessible from your account settings.
           </p>
 
+          <Link to={`/${PORTAL_ROUTES.SETUP}`} className="btn btn-primary">
+            Restaurant setup
+          </Link>{' '}
           <Link to={`/${PORTAL_ROUTES.MENU}`} className="btn btn-primary">
             Manage the menu
           </Link>{' '}

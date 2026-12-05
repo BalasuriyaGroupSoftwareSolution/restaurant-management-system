@@ -64,6 +64,13 @@ const replaceOrAdd = (key, value) => {
 };
 
 replaceOrAdd('API_URL', API_URL);
+// The API runs on this computer and reaches the Docker services through their
+// published ports, so seed and migration commands work with the same .env.
+replaceOrAdd('PORT', DOCKER_API_PORT);
+replaceOrAdd('DB_HOST', 'localhost');
+replaceOrAdd('DB_PORT', getEnv('DOCKER_DB_PORT', '5432'));
+replaceOrAdd('REDIS_HOST', 'localhost');
+replaceOrAdd('REDIS_PORT', getEnv('DOCKER_REDIS_PORT', '6379'));
 replaceOrAdd('AWS_ENDPOINT', AWS_ENDPOINT);
 
 function isLocalHostname(hostname) {
@@ -137,16 +144,7 @@ try {
   console.warn('Not every Docker service is healthy (see above). Is Docker Desktop running? Starting the API anyway.');
 }
 
-// The containers are reached through the ports they publish on this computer.
-const hostEnv = {
-  ...process.env,
-  PORT: DOCKER_API_PORT,
-  DB_HOST: 'localhost',
-  DB_PORT: getEnv('DOCKER_DB_PORT', '5432'),
-  REDIS_HOST: 'localhost',
-  REDIS_PORT: getEnv('DOCKER_REDIS_PORT', '6379'),
-};
-const api = spawn('pnpm', ['start:dev'], { cwd: rootDir, stdio: 'inherit', shell: true, env: hostEnv });
+const api = spawn('pnpm', ['start:dev'], { cwd: rootDir, stdio: 'inherit', shell: true, env: process.env });
 
 console.log(`API starting at ${API_URL} (also http://localhost:${DOCKER_API_PORT}); wait for "Application started".`);
 
