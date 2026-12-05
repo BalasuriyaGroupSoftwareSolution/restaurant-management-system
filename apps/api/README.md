@@ -49,16 +49,18 @@ Copy the development environment template:
 cp example.dev.env .env
 ```
 
-### 3. Start Infrastructure (Docker)
-```bash
-docker compose up -d
-```
-
-### 4. Install Dependencies & Run API
+### 3. Start everything (Docker must be running)
 ```bash
 pnpm install
-pnpm run start:dev
+pnpm dev
 ```
+`pnpm dev` starts PostgreSQL, Redis and storage in Docker in the background, then runs the API on this
+computer with hot reload at `http://localhost:<DOCKER_API_PORT>` (4010 in `example.dev.env`). Wait for
+"Application started". Stop the Docker services with `docker compose stop`.
+
+The API itself does not run in Docker for development: it uses the workspace packages in `packages/`,
+which a container of `apps/api` alone cannot see. (The old container is kept under the compose profile
+`api-container`.) For production use the image in `apps/api/Dockerfile`.
 
 ### 5. Running Tests
 ```bash

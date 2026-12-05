@@ -1,5 +1,6 @@
 import type { CorsOptions } from '@nestjs/common/interfaces/external/cors-options.interface.js';
 import type { ConfigService } from '@nestjs/config';
+import { TENANT_HEADER } from '@dineflow/shared-types';
 import { ENV_KEYS } from './env.keys.js';
 import {
   getAllowedOrigins,
@@ -31,6 +32,8 @@ export function createCorsOptions(configService: ConfigService): CorsOptions {
       'Authorization',
       'Origin',
       'X-Requested-With',
+      // The dashboard names the restaurant it works on in this header (Stage 2).
+      TENANT_HEADER,
     ],
     exposedHeaders: ['x-client-ip', 'x-request-id'],
   };

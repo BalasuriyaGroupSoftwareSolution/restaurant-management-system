@@ -1,5 +1,8 @@
 services:
+  # The API in a container: not started by default (`pnpm dev` runs the API on
+  # this computer instead, because it needs the workspace packages). Kept for reference.
   dineflow-api-dev:
+    profiles: ['api-container']
     build:
       context: ./infra
       dockerfile: Dockerfile.dev

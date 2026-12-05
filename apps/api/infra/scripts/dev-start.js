@@ -3,7 +3,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawn, execSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
-import open from 'open';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -65,6 +64,13 @@ const replaceOrAdd = (key, value) => {
 };
 
 replaceOrAdd('API_URL', API_URL);
+// The API runs on this computer and reaches the Docker services through their
+// published ports, so seed and migration commands work with the same .env.
+replaceOrAdd('PORT', DOCKER_API_PORT);
+replaceOrAdd('DB_HOST', 'localhost');
+replaceOrAdd('DB_PORT', getEnv('DOCKER_DB_PORT', '5432'));
+replaceOrAdd('REDIS_HOST', 'localhost');
+replaceOrAdd('REDIS_PORT', getEnv('DOCKER_REDIS_PORT', '6379'));
 replaceOrAdd('AWS_ENDPOINT', AWS_ENDPOINT);
 
 function isLocalHostname(hostname) {
@@ -118,48 +124,31 @@ if (rawAllowedOrigins) {
 
 fs.writeFileSync(envPath, envContent);
 
-// Ensure the Docker volume for global pnpm exists
-const volumeName = 'balasuriya-pnpm-dev';
-try {
-  execSync(`docker volume inspect ${volumeName}`, { stdio: 'ignore' });
-  console.log(`Docker volume "${volumeName}" already exists.`);
-} catch {
-  console.log(`Creating Docker volume "${volumeName}"...`);
-  execSync(`docker volume create ${volumeName}`, { stdio: 'inherit' });
-}
-
-// Run docker compose up in the root directory
+// Start the database, Redis and storage in Docker (in the background), then
+// run the API itself on this computer with hot reload. The API is not run in
+// Docker any more: it needs the shared workspace packages (packages/*), which
+// a container of apps/api alone cannot see.
 const rootDir = path.resolve(__dirname, '../../');
-let composeCmd, composeArgs;
-
-if (process.platform === 'win32') {
-  composeCmd = 'docker';
-  composeArgs = [
-    'compose',
-    '-f',
-    'docker-compose.yml',
-    '-f',
-    'docker-compose.windows.yml',
-    'up',
-  ];
-} else {
-  composeCmd = 'docker';
-  composeArgs = ['compose', 'up'];
+const composeFiles = process.platform === 'win32' ? ['-f', 'docker-compose.yml', '-f', 'docker-compose.windows.yml'] : [];
+// An old API container from before this change would keep failing; remove it.
+try {
+  execSync('docker rm -f dineflow-api-dev', { stdio: 'ignore' });
+} catch {
+  // not there
+}
+console.log('Starting PostgreSQL, Redis and storage in Docker...');
+try {
+  execSync(['docker', 'compose', ...composeFiles, 'up', '-d', '--wait'].join(' '), { cwd: rootDir, stdio: 'inherit' });
+} catch {
+  // Start the API anyway: /health then shows which service is down.
+  console.warn('Not every Docker service is healthy (see above). Is Docker Desktop running? Starting the API anyway.');
 }
 
-const compose = spawn(composeCmd, composeArgs, {
-  cwd: rootDir,
-  stdio: 'inherit',
-  shell: true,
-});
+const api = spawn('pnpm', ['start:dev'], { cwd: rootDir, stdio: 'inherit', shell: true, env: process.env });
 
-// Open the browser
-open(API_URL);
+console.log(`API starting at ${API_URL} (also http://localhost:${DOCKER_API_PORT}); wait for "Application started".`);
 
-// Log to confirm the server and browser opening
-console.log(`API running at ${API_URL}`);
-console.log(`IMPORTANT!: Accept certificate warnings in your browser if prompted.`);
-
-compose.on('exit', (code) => {
-  console.log(`docker compose exited with code ${code}`);
+api.on('exit', (code) => {
+  console.log(`API exited with code ${code}. The database keeps running; stop it with: docker compose stop`);
+  process.exit(code ?? 0);
 });

@@ -41,6 +41,10 @@ const __dirname = path.dirname(__filename);
     envContent = fs.readFileSync(envPath, 'utf8');
   }
 
+  // VITE_DEV_HOST=localhost in .env keeps the dashboard and API on one host
+  // (the auth cookies are SameSite=Lax, so localhost and a LAN IP do not mix).
+  if (process.env.VITE_DEV_HOST) ip = process.env.VITE_DEV_HOST;
+
   const API_PORT = process.env.VITE_API_PORT || '4010';
   const FRONTEND_PORT = process.env.VITE_FRONTEND_PORT || '4000';
 
@@ -74,9 +78,12 @@ const __dirname = path.dirname(__filename);
 
   viteArgs.push('--host');
 
+  // process.env still holds the .env values from before the rewrite, and Vite
+  // prefers process.env over .env files: pass the new values so this run uses them.
   const env = {
     ...process.env,
     VITE_DEV_MODE: 'true',
+    ...(!process.env.CI && { VITE_BACKEND_API_URL, VITE_WEBSITE_URL, VITE_PORTAL_URL }),
   };
 
   const viteCmd = process.platform === 'win32' ? 'npx.cmd' : 'npx';

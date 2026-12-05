@@ -51,5 +51,9 @@ describe('createCorsOptions', () => {
       expect(callback).toHaveBeenCalledWith(expect.any(Error));
     }
   });
-});
 
+  it('lets the dashboard send the restaurant (tenant) header', () => {
+    const options = createCorsOptions(mockConfigService);
+    expect(options.allowedHeaders).toContain('x-dineflow-tenant');
+  });
+});
