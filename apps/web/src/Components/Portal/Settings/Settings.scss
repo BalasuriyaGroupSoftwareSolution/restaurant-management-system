@@ -3,3 +3,49 @@
 .portal-settings-container {
   padding-bottom: 32px;
 }
+
+/* Fit the shared account settings page to the back-office look (same header and panels as other pages). */
+.portal-settings {
+  max-width: 960px;
+
+  .container {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+  .settings-header {
+    display: flex;
+    align-items: flex-end;
+    margin-bottom: 0;
+
+    h2 {
+      font-size: 24px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+    p {
+      margin-top: 4px;
+      color: $color-text-muted;
+    }
+    /* The user menu in the top bar already leads back. */
+    .btn {
+      display: none;
+    }
+  }
+  .card {
+    margin: 0;
+    padding: 20px;
+    border: 1px solid #eceef1;
+    border-radius: 14px;
+    box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+  }
+  .section-title {
+    font-size: 16px;
+    font-weight: 700;
+  }
+  table th {
+    text-transform: none;
+    background: #fafbfc;
+    color: #8a8f98;
+  }
+}

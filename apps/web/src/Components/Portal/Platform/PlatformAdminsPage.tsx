@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { PlatformRole } from '@dineflow/shared-types';
 import { dfApi } from '../../../API/dineflowApi';
 import { day, errorText, usePlatformMe } from './platform';
+import { PageHeader } from '../UI/ui';
 import '../Menu/Menu.scss';
 
 interface Admin {
@@ -47,6 +48,7 @@ export const PlatformAdminsPage = () => {
 
   return (
     <main className="container menu-page">
+      <PageHeader eyebrow="Balasuriya Group" title="Platform admins" description="Balasuriya Group staff who can see and manage every restaurant. Support can look; Super can also change plans, payments and admins." />
       {error && (
         <div className="menu-error" role="alert">
           {error}

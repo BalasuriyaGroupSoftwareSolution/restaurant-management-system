@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { PlatformRole, type BackupSettingsSummary, type DatabaseBackupSummary } from '@dineflow/shared-types';
 import { dfApi } from '../../../API/dineflowApi';
 import { dayTime, errorText, usePlatformMe } from './platform';
+import { PageHeader } from '../UI/ui';
 import '../Menu/Menu.scss';
 
 interface BackupsResponse {
@@ -68,13 +69,14 @@ export const PlatformBackupsPage = () => {
 
   return (
     <main className="container menu-page">
+      <PageHeader eyebrow="Balasuriya Group" title="Backups" description="Automated backups of the cloud database and documents." />
       {error && (
         <div className="menu-error" role="alert">
           {error}
         </div>
       )}
       {notice && (
-        <div className="alert alert-success" role="status">
+        <div className="ui-alert ui-alert-success" role="status">
           {notice}
         </div>
       )}

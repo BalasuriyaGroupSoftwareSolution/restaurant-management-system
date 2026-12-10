@@ -4,10 +4,9 @@ import { TENANT_HEADER } from '@dineflow/shared-types';
 import { dfApi } from '../../../API/dineflowApi';
 import { APIMethods } from '../../../API/ApiMethods';
 import { API_URL } from '../../../constants';
-import type { Branch, Membership } from '../Menu/menu.types';
+import { useWorkspace } from '../Workspace/workspace-context';
+import { PageHeader } from '../UI/ui';
 import '../Menu/Menu.scss';
-
-const TENANT_KEY = 'dineflow.tenantId';
 
 interface DocRow {
   id: string;
@@ -77,10 +76,6 @@ const today = () => new Date().toLocaleDateString('en-CA');
  * corrected with a credit note.
  */
 export const TaxDocumentsPage = () => {
-  const [memberships, setMemberships] = useState<Membership[]>([]);
-  const [tenantId, setTenantId] = useState<string | null>(() => localStorage.getItem(TENANT_KEY));
-  const [branches, setBranches] = useState<Branch[]>([]);
-  const [branchId, setBranchId] = useState('');
   const [from, setFrom] = useState(monthStart);
   const [to, setTo] = useState(today);
   const [docs, setDocs] = useState<DocRow[]>([]);
@@ -90,26 +85,7 @@ export const TaxDocumentsPage = () => {
   const [notice, setNotice] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
   const fail = (e: unknown) => setError(String(e instanceof Error ? e.message : e));
-
-  useEffect(() => {
-    dfApi<Membership[]>('get', '/tenants/mine')
-      .then((mine) => {
-        setMemberships(mine);
-        setTenantId((current) => (current && mine.some((m) => m.tenant.id === current) ? current : (mine[0]?.tenant.id ?? null)));
-      })
-      .catch(fail);
-  }, []);
-
-  useEffect(() => {
-    if (!tenantId) return;
-    localStorage.setItem(TENANT_KEY, tenantId);
-    dfApi<Branch[]>('get', '/branches', tenantId)
-      .then((b) => {
-        setBranches(b);
-        setBranchId((current) => (current && b.some((x) => x.id === current) ? current : (b[0]?.id ?? '')));
-      })
-      .catch(fail);
-  }, [tenantId]);
+  const { tenantId, branchId, currency } = useWorkspace();
 
   useEffect(() => {
     if (!tenantId || !branchId) return;
@@ -132,7 +108,6 @@ export const TaxDocumentsPage = () => {
     };
   }, [tenantId, branchId, from, to, tick]);
 
-  const currency = memberships.find((m) => m.tenant.id === tenantId)?.tenant.currencyCode ?? '';
   const money = (minor: number) => `${currency} ${formatMinor(minor, 2)}`;
   const refresh = () => setTick((t) => t + 1);
 
@@ -192,27 +167,11 @@ export const TaxDocumentsPage = () => {
   return (
     <div>
       <main className="container menu-page">
+        <PageHeader
+          title="Tax invoices"
+          description="VAT tax invoices, commercial invoices and credit notes issued by DineFlow Cloud for this branch, and filing with the tax authority."
+        />
         <div className="card menu-toolbar">
-          <label>
-            Restaurant
-            <select value={tenantId ?? ''} onChange={(e) => setTenantId(e.target.value)}>
-              {memberships.map((m) => (
-                <option key={m.tenant.id} value={m.tenant.id}>
-                  {m.tenant.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Branch
-            <select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
-              {branches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.code}: {b.name}
-                </option>
-              ))}
-            </select>
-          </label>
           <label>
             From
             <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />

@@ -1,9 +1,11 @@
 import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
+import { ExternalLink, PauseCircle, PlayCircle, Plus, RefreshCw, Search } from 'lucide-react';
 import { PlatformRole, SubscriptionStatus } from '@dineflow/shared-types';
 import { dfApi } from '../../../API/dineflowApi';
 import { day, dayTime, errorText, STATUS_LABEL, usePlatformMe } from './platform';
 import { StatusBadge } from './StatusBadge';
+import { Drawer, EmptyState, ErrorBanner, Field, FieldRow, Notice, PageHeader, Panel, RowMenu, Tabs, Toolbar } from '../UI/ui';
 import '../Menu/Menu.scss';
 
 interface Row {
@@ -49,6 +51,8 @@ export const PlatformTenantsPage = () => {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
+  const [adding, setAdding] = useState(false);
+  const navigate = useNavigate();
   const [form, setForm] = useState({ name: '', ownerEmail: '', planCode: 'BUSINESS', trialDays: '14' });
 
   useEffect(() => {
@@ -88,6 +92,7 @@ export const PlatformTenantsPage = () => {
       setForm({ ...form, name: '', ownerEmail: '' });
       setTick((t) => t + 1);
       setError(null);
+      setAdding(false);
     } catch (e) {
       setError(errorText(e));
     }
@@ -122,147 +127,143 @@ export const PlatformTenantsPage = () => {
     }
   };
 
+  const isStopped = (r: Row) => r.status === SubscriptionStatus.SUSPENDED || r.status === SubscriptionStatus.CANCELLED;
+
   return (
-    <main className="container menu-page">
-      <div className="card menu-toolbar">
-        <label>
-          Search
-          <input value={search} placeholder="Name or slug" onChange={(e) => setSearch(e.target.value)} />
-        </label>
-        <label>
-          Status
-          <select value={status} onChange={(e) => setStatus(e.target.value)}>
-            <option value="">All</option>
-            {Object.values(SubscriptionStatus).map((s) => (
-              <option key={s} value={s}>
-                {STATUS_LABEL[s]}
-              </option>
-            ))}
-          </select>
-        </label>
-        {me && (
-          <label>
-            Sign-up mode
-            <span>{me.settings.signupMode === 'trial' ? `Open: ${me.settings.trialDays}-day trial` : 'Invite only'}</span>
-          </label>
-        )}
-        {isSuper && (
-          <button type="button" className="btn btn-outline" title="Runs by itself every night at 00:30" onClick={() => void runDailyCheck()}>
-            Run daily check now
-          </button>
-        )}
-      </div>
-
-      {error && (
-        <div className="menu-error" role="alert">
-          {error}
-        </div>
-      )}
+    <div className="ui-page">
+      <PageHeader
+        eyebrow="Balasuriya Group"
+        title="Restaurants"
+        description={me ? `Every restaurant on DineFlow. Sign-up: ${me.settings.signupMode === 'trial' ? `open, ${me.settings.trialDays}-day trial` : 'invite only'}.` : 'Every restaurant on DineFlow.'}
+        actions={
+          isSuper && (
+            <>
+              <button type="button" className="btn btn-outline" title="Runs by itself every night at 00:30" onClick={() => void runDailyCheck()}>
+                <RefreshCw size={16} />
+                Run daily check now
+              </button>
+              <button type="button" className="btn btn-primary" onClick={() => setAdding(true)}>
+                <Plus size={18} />
+                New restaurant
+              </button>
+            </>
+          )
+        }
+      />
+      <ErrorBanner error={error} onClose={() => setError(null)} />
       {notice && (
-        <div className="alert alert-success" role="status">
+        <Notice tone="success" onClose={() => setNotice(null)}>
           {notice}
-        </div>
+        </Notice>
       )}
 
-      <div className="card">
-        <h3>Restaurants ({rows.length})</h3>
-        <div className="table-responsive">
-          <table className="menu-table">
-            <thead>
-              <tr>
-                <th>Restaurant</th>
-                <th>Owner</th>
-                <th>Plan</th>
-                <th>Status</th>
-                <th>Next date</th>
-                <th>Branches</th>
-                <th>Tills</th>
-                <th>Last upload</th>
-                {isSuper && <th>Actions</th>}
+      <Panel flush>
+        <Toolbar>
+          <Tabs
+            items={[{ id: '', label: 'All' }, ...Object.values(SubscriptionStatus).map((st) => ({ id: st as string, label: STATUS_LABEL[st] }))]}
+            value={status}
+            onChange={setStatus}
+          />
+          <div className="ui-toolbar-right ui-search">
+            <Search size={16} />
+            <input aria-label="Search restaurants" value={search} placeholder="Name or slug" onChange={(e) => setSearch(e.target.value)} />
+          </div>
+        </Toolbar>
+        <table className="ui-table">
+          <thead>
+            <tr>
+              <th>Restaurant</th>
+              <th>Owner</th>
+              <th>Plan</th>
+              <th>Status</th>
+              <th>Next date</th>
+              <th className="num">Branches</th>
+              <th className="num">Tills</th>
+              <th>Last upload</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r) => (
+              <tr key={r.id}>
+                <td>
+                  <Link to={`/platform/tenants/${r.id}`} className="strong ui-row-link">
+                    {r.name}
+                  </Link>
+                  <span className="ui-sub">{r.slug}</span>
+                </td>
+                <td className="muted">{r.ownerEmail}</td>
+                <td>{r.planName ?? ''}</td>
+                <td>
+                  <StatusBadge status={r.status} />
+                </td>
+                <td>{nextDate(r)}</td>
+                <td className="num">{r.branches}</td>
+                <td className="num">{r.tills}</td>
+                <td className="muted">{dayTime(r.lastUploadAt)}</td>
+                <td className="actions">
+                  <RowMenu
+                    label={`Actions for ${r.name}`}
+                    items={[
+                      { label: 'Open', icon: ExternalLink, onClick: () => navigate(`/platform/tenants/${r.id}`) },
+                      { label: 'Reactivate', icon: PlayCircle, onClick: () => void toggleTenantStatus(r), hidden: !isSuper || !r.status || !isStopped(r) },
+                      { label: 'Suspend', icon: PauseCircle, danger: true, onClick: () => void toggleTenantStatus(r), hidden: !isSuper || !r.status || isStopped(r) },
+                    ]}
+                  />
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {rows.map((r) => (
-                <tr key={r.id}>
-                  <td>
-                    <Link to={`/platform/tenants/${r.id}`}>{r.name}</Link>
-                    <div className="muted">{r.slug}</div>
-                  </td>
-                  <td>{r.ownerEmail}</td>
-                  <td>{r.planName ?? ''}</td>
-                  <td>
-                    <StatusBadge status={r.status} />
-                  </td>
-                  <td>{nextDate(r)}</td>
-                  <td>{r.branches}</td>
-                  <td>{r.tills}</td>
-                  <td>{dayTime(r.lastUploadAt)}</td>
-                  {isSuper && (
-                    <td>
-                      {r.status ? (
-                        <button
-                          type="button"
-                          className={r.status === SubscriptionStatus.SUSPENDED || r.status === SubscriptionStatus.CANCELLED ? 'btn btn-success' : 'btn btn-danger'}
-                          onClick={() => void toggleTenantStatus(r)}
-                        >
-                          {r.status === SubscriptionStatus.SUSPENDED || r.status === SubscriptionStatus.CANCELLED ? 'Reactivate' : 'Suspend'}
-                        </button>
-                      ) : (
-                        <span className="muted">No subscription</span>
-                      )}
-                    </td>
-                  )}
-                </tr>
-              ))}
-              {rows.length === 0 && (
-                <tr>
-                  <td colSpan={isSuper ? 9 : 8}>No restaurants match.</td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+            ))}
+            {rows.length === 0 && (
+              <tr>
+                <td colSpan={9} className="ui-table-empty">
+                  <EmptyState title="No restaurants match" text="Try another status or search." />
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </Panel>
 
-      {isSuper && (
-        <div className="card">
-          <h3>New restaurant</h3>
-          <p>
-            The owner must first sign up on this website with their email. Then fill this in; they become the OWNER and start on a
-            trial of the plan you choose. Use 0 trial days if they have already paid, then record the payment.
-          </p>
-          <div className="menu-toolbar">
-            <label>
-              Restaurant name
-              <input value={form.name} maxLength={120} placeholder="Ceylon Spice Kitchen" onChange={(e) => setForm({ ...form, name: e.target.value })} />
-            </label>
-            <label>
-              Owner email
-              <input type="email" value={form.ownerEmail} placeholder="owner@example.lk" onChange={(e) => setForm({ ...form, ownerEmail: e.target.value })} />
-            </label>
-            <label>
-              Plan
-              <select value={form.planCode} onChange={(e) => setForm({ ...form, planCode: e.target.value })}>
-                {plans
-                  .filter((p) => p.active)
-                  .map((p) => (
-                    <option key={p.code} value={p.code}>
-                      {p.name}
-                    </option>
-                  ))}
-              </select>
-            </label>
-            <label>
-              Trial days
-              <input type="number" min={0} max={365} value={form.trialDays} onChange={(e) => setForm({ ...form, trialDays: e.target.value })} />
-            </label>
+      <Drawer
+        open={adding}
+        title="New restaurant"
+        description="The owner must first sign up on this website with their email. They become the OWNER and start on a trial of the plan you choose."
+        onClose={() => setAdding(false)}
+        footer={
+          <>
+            <button type="button" className="btn btn-outline" onClick={() => setAdding(false)}>
+              Cancel
+            </button>
             <button type="button" className="btn btn-primary" disabled={form.name.trim().length < 2 || !form.ownerEmail.includes('@')} onClick={() => void create()}>
               Create restaurant
             </button>
-          </div>
-        </div>
-      )}
-    </main>
+          </>
+        }
+      >
+        <Field label="Restaurant name">
+          <input value={form.name} maxLength={120} placeholder="Ceylon Spice Kitchen" onChange={(e) => setForm({ ...form, name: e.target.value })} />
+        </Field>
+        <Field label="Owner email" hint="The email they signed up with.">
+          <input type="email" value={form.ownerEmail} placeholder="owner@example.lk" onChange={(e) => setForm({ ...form, ownerEmail: e.target.value })} />
+        </Field>
+        <FieldRow>
+          <Field label="Plan">
+            <select value={form.planCode} onChange={(e) => setForm({ ...form, planCode: e.target.value })}>
+              {plans
+                .filter((p) => p.active)
+                .map((p) => (
+                  <option key={p.code} value={p.code}>
+                    {p.name}
+                  </option>
+                ))}
+            </select>
+          </Field>
+          <Field label="Trial days" hint="0 if they have already paid; then record the payment.">
+            <input type="number" min={0} max={365} value={form.trialDays} onChange={(e) => setForm({ ...form, trialDays: e.target.value })} />
+          </Field>
+        </FieldRow>
+      </Drawer>
+    </div>
   );
 };
 

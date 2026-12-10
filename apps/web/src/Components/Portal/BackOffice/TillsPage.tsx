@@ -1,8 +1,11 @@
 import { useEffect, useState } from 'react';
 import { API_URL } from '../../../constants';
 import { dfApi } from '../../../API/dineflowApi';
+import { Ban, KeyRound, Monitor, Plus, ShieldAlert } from 'lucide-react';
 import { useTenantBranch } from './useTenantBranch';
-import '../Menu/Menu.scss';
+import { Badge, Drawer, EmptyState, ErrorBanner, Field, PageHeader, Panel, RowMenu, type Tone } from '../UI/ui';
+import { ago, dayTime } from '../UI/format';
+import './BackOffice.scss';
 
 interface Till {
   id: string;
@@ -15,6 +18,13 @@ interface Till {
   lastSeenAt: string | null;
   pairingCodeExpiresAt: string | null;
 }
+
+const STATUS_TONE: Record<Till['status'], Tone> = {
+  UNPAIRED: 'warning',
+  ACTIVE: 'success',
+  DISABLED: 'neutral',
+  LOST: 'danger',
+};
 
 const STATUS_TEXT: Record<Till['status'], string> = {
   UNPAIRED: 'Waiting to be paired',
@@ -31,7 +41,8 @@ const STATUS_TEXT: Record<Till['status'], string> = {
 export const TillsPage = () => {
   const [error, setError] = useState<string | null>(null);
   const fail = (e: unknown) => setError(String(e instanceof Error ? e.message : e));
-  const { memberships, tenantId, setTenantId, branches, branchId, setBranchId } = useTenantBranch(fail);
+  const { tenantId, branchId } = useTenantBranch();
+  const [adding, setAdding] = useState(false);
   const [tills, setTills] = useState<Till[]>([]);
   const [tick, setTick] = useState(0);
   const [name, setName] = useState('');
@@ -53,13 +64,16 @@ export const TillsPage = () => {
     };
   }, [tenantId, branchId, tick]);
 
-  const run = async (work: () => Promise<unknown>) => {
+  /** Runs a change, then reloads the list. Says whether it worked, so a form can stay open on an error. */
+  const run = async (work: () => Promise<unknown>): Promise<boolean> => {
     try {
       await work();
       setError(null);
       setTick((t) => t + 1);
+      return true;
     } catch (e) {
       fail(e);
+      return false;
     }
   };
 
@@ -85,126 +99,149 @@ export const TillsPage = () => {
       await dfApi('post', `/terminals/${t.id}/${kind}`, tenantId, { reason });
     });
 
-  const when = (at: string | null) => (at ? new Date(at).toLocaleString() : '');
+  const when = (at: string | null) => dayTime(at);
+
+  const outOfService = (t: Till) => t.status === 'DISABLED' || t.status === 'LOST';
+  const closeAdd = () => {
+    setAdding(false);
+    setName('');
+    setCode('');
+  };
 
   return (
-    <div>
-      <main className="container menu-page">
-        <div className="card menu-toolbar">
-          <label>
-            Restaurant
-            <select value={tenantId ?? ''} onChange={(e) => setTenantId(e.target.value)}>
-              {memberships.map((m) => (
-                <option key={m.tenant.id} value={m.tenant.id}>
-                  {m.tenant.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Branch
-            <select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
-              {branches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.code}: {b.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
+    <div className="ui-page">
+      <PageHeader
+        title="Tills"
+        description="The POS computers at this branch. Add a till, then type its one-time pairing code on the till."
+        actions={
+          <button type="button" className="btn btn-primary" disabled={!branchId} onClick={() => setAdding(true)}>
+            <Plus size={18} />
+            Add till
+          </button>
+        }
+      />
+      <ErrorBanner error={error} onClose={() => setError(null)} />
 
-        {error && (
-          <div className="menu-error" role="alert">
-            {error}
-          </div>
-        )}
-
-        {pairing && (
-          <div className="card" role="status" data-testid="pairing-code">
-            <h3>Pair {pairing.till}</h3>
-            <p>On the till, open DineFlow POS and on "Set up this till" enter:</p>
-            <p>
-              Cloud address: <strong>{API_URL}</strong>
-            </p>
-            <p>
-              Pairing code: <strong style={{ fontSize: '2rem', letterSpacing: '0.2em' }}>{pairing.code}</strong>
-            </p>
-            <p>The code works once, until {when(pairing.expiresAt)}. It is not shown again; make a new one if it runs out.</p>
-            <button type="button" className="btn btn-outline" onClick={() => setPairing(null)}>
+      {pairing && (
+        <Panel
+          testId="pairing-code"
+          title={`Pair ${pairing.till}`}
+          description='On the till, open DineFlow POS and fill in "Set up this till".'
+          actions={
+            <button type="button" className="btn btn-outline btn-sm" onClick={() => setPairing(null)}>
               Done
             </button>
+          }
+        >
+          <div role="status" className="tills-pairing">
+            <div>
+              <span className="ui-sub">Cloud address</span>
+              <strong>{API_URL}</strong>
+            </div>
+            <div>
+              <span className="ui-sub">Pairing code</span>
+              <strong className="tills-code">{pairing.code}</strong>
+            </div>
+            <p className="ui-sub">The code works once, until {when(pairing.expiresAt)}. It is not shown again; make a new one if it runs out.</p>
           </div>
-        )}
+        </Panel>
+      )}
 
-        <div className="card">
-          <h3>Tills at this branch</h3>
-          <table className="menu-table">
-            <thead>
-              <tr>
-                <th>Code</th>
-                <th>Name</th>
-                <th>Status</th>
-                <th>Computer</th>
-                <th>Version</th>
-                <th>Last seen</th>
-                <th />
+      <Panel flush>
+        <table className="ui-table">
+          <thead>
+            <tr>
+              <th>Till</th>
+              <th>Status</th>
+              <th>Computer</th>
+              <th>App version</th>
+              <th>Last seen</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {tills.map((t) => (
+              <tr key={t.id}>
+                <td>
+                  <span className="strong">{t.name}</span>
+                  <span className="ui-sub">Code {t.code}</span>
+                </td>
+                <td>
+                  <Badge tone={STATUS_TONE[t.status]}>{STATUS_TEXT[t.status]}</Badge>
+                </td>
+                <td>{t.deviceLabel ?? <span className="muted">Not paired yet</span>}</td>
+                <td>{t.appVersion ? `v${t.appVersion}` : ''}</td>
+                <td>
+                  {t.lastSeenAt ? ago(t.lastSeenAt) : ''}
+                  {t.lastSeenAt && <span className="ui-sub">{when(t.lastSeenAt)}</span>}
+                </td>
+                <td className="actions">
+                  {t.status === 'UNPAIRED' && (
+                    <button type="button" className="btn btn-outline btn-sm" onClick={() => void showCode(t)}>
+                      Show pairing code
+                    </button>
+                  )}{' '}
+                  <RowMenu
+                    label={`Actions for ${t.name}`}
+                    items={[
+                      { label: 'Pair again (new code)', icon: KeyRound, onClick: () => void showCode(t), hidden: outOfService(t) || t.status === 'UNPAIRED' },
+                      { label: 'Disable', icon: Ban, onClick: () => void takeOut(t, 'disable'), hidden: outOfService(t) },
+                      { label: 'Report lost or stolen', icon: ShieldAlert, danger: true, onClick: () => void takeOut(t, 'report-lost'), hidden: outOfService(t) },
+                    ]}
+                  />
+                </td>
               </tr>
-            </thead>
-            <tbody>
-              {tills.map((t) => {
-                const outOfService = t.status === 'DISABLED' || t.status === 'LOST';
-                return (
-                  <tr key={t.id}>
-                    <td>{t.code}</td>
-                    <td>{t.name}</td>
-                    <td>{STATUS_TEXT[t.status]}</td>
-                    <td>{t.deviceLabel ?? ''}</td>
-                    <td>{t.appVersion ? `v${t.appVersion}` : ''}</td>
-                    <td>{when(t.lastSeenAt)}</td>
-                    <td>
-                      {!outOfService && (
-                        <>
-                          <button type="button" className="btn btn-outline" onClick={() => void showCode(t)}>
-                            {t.status === 'UNPAIRED' ? 'Pairing code' : 'Pair again'}
-                          </button>{' '}
-                          <button type="button" className="btn btn-outline" onClick={() => void takeOut(t, 'disable')}>
-                            Disable
-                          </button>{' '}
-                          <button type="button" className="btn btn-outline" onClick={() => void takeOut(t, 'report-lost')}>
-                            Report lost
-                          </button>
-                        </>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-              {tills.length === 0 && (
-                <tr>
-                  <td colSpan={7}>No tills yet.</td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
+            ))}
+            {tills.length === 0 && (
+              <tr>
+                <td colSpan={6} className="ui-table-empty">
+                  <EmptyState
+                    icon={Monitor}
+                    title="No tills at this branch yet"
+                    text="Add a till for each POS computer. You get a code to type on the till."
+                    action={
+                      <button type="button" className="btn btn-primary" disabled={!branchId} onClick={() => setAdding(true)}>
+                        Add till
+                      </button>
+                    }
+                  />
+                </td>
+              </tr>
+            )}
+          </tbody>
+        </table>
+      </Panel>
 
-        <div className="card">
-          <h3>Add a till</h3>
-          <div className="menu-toolbar">
-            <label>
-              Name
-              <input value={name} maxLength={80} placeholder="Front counter" onChange={(e) => setName(e.target.value)} />
-            </label>
-            <label>
-              Code (used in receipt numbers)
-              <input value={code} maxLength={4} placeholder="T1" onChange={(e) => setCode(e.target.value.toUpperCase())} />
-            </label>
-            <button type="button" className="btn btn-primary" disabled={!name.trim() || !code.trim() || !branchId} onClick={() => void addTill()}>
+      <Drawer
+        open={adding}
+        title="Add a till"
+        description="After saving you get the pairing code to type on the till."
+        onClose={closeAdd}
+        footer={
+          <>
+            <button type="button" className="btn btn-outline" onClick={closeAdd}>
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={!name.trim() || !code.trim() || !branchId}
+              onClick={() =>
+                void addTill().then((ok) => ok && closeAdd())
+              }
+            >
               Add till and show pairing code
             </button>
-          </div>
-        </div>
-      </main>
+          </>
+        }
+      >
+        <Field label="Name" hint="Where the till stands, e.g. Front counter.">
+          <input value={name} maxLength={80} placeholder="Front counter" onChange={(e) => setName(e.target.value)} />
+        </Field>
+        <Field label="Code" hint="Short, used in receipt numbers, e.g. T1 gives T1-000001.">
+          <input value={code} maxLength={4} placeholder="T1" onChange={(e) => setCode(e.target.value.toUpperCase())} />
+        </Field>
+      </Drawer>
     </div>
   );
 };

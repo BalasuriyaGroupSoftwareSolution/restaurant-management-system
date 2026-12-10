@@ -11,6 +11,8 @@ import { dfApi } from '../../../API/dineflowApi';
 import { SubscriptionInvoiceModal } from '../Billing/SubscriptionInvoiceModal';
 import { day, dayTime, errorText, limit, money, toMinor, usePlatformMe } from './platform';
 import { StatusBadge } from './StatusBadge';
+import { ArrowLeft } from 'lucide-react';
+import { PageHeader } from '../UI/ui';
 import '../Menu/Menu.scss';
 
 interface Plan {
@@ -125,24 +127,23 @@ export const PlatformTenantPage = () => {
 
   return (
     <main className="container menu-page">
-      <p>
-        <Link to="/platform">All restaurants</Link>
-      </p>
+      <Link to="/platform" className="ui-link">
+        <ArrowLeft size={15} /> All restaurants
+      </Link>
+      <PageHeader eyebrow="Balasuriya Group · Restaurant" title={d.tenant.name} description={d.tenant.slug} actions={<StatusBadge status={sub?.status ?? null} />} />
       {error && (
         <div className="menu-error" role="alert">
           {error}
         </div>
       )}
       {notice && (
-        <div className="alert alert-success" role="status">
+        <div className="ui-alert ui-alert-success" role="status">
           {notice}
         </div>
       )}
 
       <div className="card">
-        <h3>
-          {d.tenant.name} <StatusBadge status={sub?.status ?? null} />
-        </h3>
+        <h3>Overview</h3>
         <table className="menu-table">
           <tbody>
             <tr>
