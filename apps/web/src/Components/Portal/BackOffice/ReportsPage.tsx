@@ -1,28 +1,19 @@
 import { useEffect, useState } from 'react';
 import { formatMinor } from '@dineflow/tax-core';
+import { Banknote, Receipt, ReceiptText, TrendingUp } from 'lucide-react';
 import { dfApi } from '../../../API/dineflowApi';
 import { useTenantBranch } from './useTenantBranch';
-import '../Menu/Menu.scss';
+import { Bars, ErrorBanner, Field, PageHeader, Panel, ShareBar, StatCard, StatGrid, Tabs, Toolbar } from '../UI/ui';
+import { CHANNEL_TEXT, dayKey, type SalesReport } from './reports.types';
+import './BackOffice.scss';
 
-interface SalesReport {
-  orders: { paid: number; refunded: number; voided: number; open: number };
-  salesMinor: number;
-  taxMinor: number;
-  netMinor: number;
-  discountMinor: number;
-  refundsMinor: number;
-  averageOrderMinor: number;
-  taxMismatches: number;
-  byDay: { date: string; orders: number; salesMinor: number; taxMinor: number }[];
-  byChannel: { channel: string; orders: number; salesMinor: number }[];
-  byHour: { hour: number; orders: number; salesMinor: number }[];
-  byPayment: Record<'CASH' | 'CARD_TERMINAL' | 'CARD_INTEGRATED', number>;
-  topItems: { name: string; quantity: number; salesMinor: number }[];
-  kitchen: { station: string; tickets: number; averageMinutesToReady: number }[];
-}
+type Scope = 'branch' | 'all';
+type Range = 'today' | 'week' | 'month' | 'custom';
 
-const today = () => new Date().toLocaleDateString('en-CA');
-const ALL = '';
+const monthStart = () => {
+  const d = new Date();
+  return new Date(d.getFullYear(), d.getMonth(), 1).toLocaleDateString('en-CA');
+};
 
 /**
  * Stage 11: sales reports from the orders tills uploaded. Management figures
@@ -31,16 +22,32 @@ const ALL = '';
 export const ReportsPage = () => {
   const [error, setError] = useState<string | null>(null);
   const fail = (e: unknown) => setError(String(e instanceof Error ? e.message : e));
-  const { memberships, tenantId, setTenantId, branches, currency } = useTenantBranch(fail);
-  const [branchId, setBranchId] = useState(ALL);
-  const [from, setFrom] = useState(today);
-  const [to, setTo] = useState(today);
+  const { tenantId, branches, branchId, currency } = useTenantBranch();
+  const [scope, setScope] = useState<Scope>('branch');
+  const [range, setRange] = useState<Range>('today');
+  const [from, setFrom] = useState(() => dayKey());
+  const [to, setTo] = useState(() => dayKey());
   const [report, setReport] = useState<SalesReport | null>(null);
 
+  const pickRange = (r: Range) => {
+    setRange(r);
+    if (r === 'today') {
+      setFrom(dayKey());
+      setTo(dayKey());
+    } else if (r === 'week') {
+      setFrom(dayKey(6));
+      setTo(dayKey());
+    } else if (r === 'month') {
+      setFrom(monthStart());
+      setTo(dayKey());
+    }
+  };
+
+  const reportBranch = scope === 'all' ? '' : branchId;
   useEffect(() => {
     if (!tenantId) return;
     let live = true;
-    dfApi<SalesReport>('get', `/reports/sales?from=${from}&to=${to}${branchId ? `&branchId=${branchId}` : ''}`, tenantId)
+    dfApi<SalesReport>('get', `/reports/sales?from=${from}&to=${to}${reportBranch ? `&branchId=${reportBranch}` : ''}`, tenantId)
       .then((r) => {
         if (!live) return;
         setReport(r);
@@ -50,179 +57,182 @@ export const ReportsPage = () => {
     return () => {
       live = false;
     };
-  }, [tenantId, branchId, from, to]);
+  }, [tenantId, reportBranch, from, to]);
 
   const money = (minor: number) => `${currency} ${formatMinor(minor, 2)}`;
-  const maxHour = Math.max(1, ...(report?.byHour.map((h) => h.salesMinor) ?? []));
+  const branchName = branches.find((b) => b.id === branchId)?.name ?? '';
+  const paymentTotal = report ? report.byPayment.CASH + report.byPayment.CARD_TERMINAL + report.byPayment.CARD_INTEGRATED : 0;
+  const maxItem = Math.max(1, ...(report?.topItems.map((i) => i.salesMinor) ?? []));
 
   return (
-    <div>
-      <main className="container menu-page">
-        <div className="card menu-toolbar">
-          <label>
-            Restaurant
-            <select value={tenantId ?? ''} onChange={(e) => setTenantId(e.target.value)}>
-              {memberships.map((m) => (
-                <option key={m.tenant.id} value={m.tenant.id}>
-                  {m.tenant.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Branch
-            <select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
-              <option value={ALL}>All branches</option>
-              {branches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.code}: {b.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            From
-            <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
-          </label>
-          <label>
-            To
-            <input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
-          </label>
-        </div>
+    <div className="ui-page">
+      <PageHeader title="Sales reports" description="Management figures from till receipts by trading day. Not a VAT return: VAT documents are on Tax invoices." />
+      <ErrorBanner error={error} onClose={() => setError(null)} />
 
-        {error && (
-          <div className="menu-error" role="alert">
-            {error}
+      <Panel flush>
+        <Toolbar>
+          <Tabs<Range>
+            items={[
+              { id: 'today', label: 'Today' },
+              { id: 'week', label: 'Last 7 days' },
+              { id: 'month', label: 'This month' },
+              { id: 'custom', label: 'Custom' },
+            ]}
+            value={range}
+            onChange={pickRange}
+          />
+          {range === 'custom' && (
+            <>
+              <Field label="From">
+                <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} />
+              </Field>
+              <Field label="To">
+                <input type="date" value={to} onChange={(e) => setTo(e.target.value)} />
+              </Field>
+            </>
+          )}
+          <div className="ui-toolbar-right">
+            <Tabs<Scope>
+              items={[
+                { id: 'branch', label: branchName || 'This branch' },
+                { id: 'all', label: 'All branches' },
+              ]}
+              value={scope}
+              onChange={setScope}
+            />
           </div>
-        )}
+        </Toolbar>
+      </Panel>
 
-        {report && (
-          <>
-            <div className="card">
-              <h3>Sales</h3>
-              <p>
-                <strong>{money(report.salesMinor)}</strong> from <strong>{report.orders.paid}</strong> paid orders (average {money(report.averageOrderMinor)}).
-                Tax included {money(report.taxMinor)}; discounts given {money(report.discountMinor)}.
-              </p>
-              <p>
-                Refunded: {report.orders.refunded} orders, {money(report.refundsMinor)}. Voided: {report.orders.voided}. Still open: {report.orders.open}.
-              </p>
-              {report.taxMismatches > 0 && (
-                <p className="menu-error" role="alert">
-                  {report.taxMismatches} orders have till totals that differ from the cloud&apos;s calculation. Check them on the Orders page.
-                </p>
-              )}
-              <p style={{ fontSize: '13px', color: '#64748b' }}>Management figures from till receipts by trading day. Not a VAT return.</p>
+      {report && (
+        <>
+          {report.taxMismatches > 0 && (
+            <div className="ui-alert ui-alert-error" role="alert">
+              <span>{report.taxMismatches} orders have till totals that differ from the cloud&apos;s calculation. Check them on the Orders page.</span>
             </div>
+          )}
+          <StatGrid>
+            <StatCard label="Sales" value={money(report.salesMinor)} hint={`Tax included ${money(report.taxMinor)}`} icon={TrendingUp} />
+            <StatCard label="Paid orders" value={report.orders.paid} hint={`${report.orders.open} still open · ${report.orders.voided} voided`} icon={Receipt} tone="info" />
+            <StatCard label="Average order" value={money(report.averageOrderMinor)} hint={`Discounts ${money(report.discountMinor)}`} icon={ReceiptText} tone="success" />
+            <StatCard label="Refunds" value={money(report.refundsMinor)} hint={`${report.orders.refunded} orders`} icon={Banknote} tone="warning" />
+          </StatGrid>
 
-            <div className="card">
-              <h3>Money taken</h3>
-              <table className="menu-table">
+          <div className="ui-grid-2">
+            <Panel title="Sales by day">
+              <Bars items={report.byDay.map((d) => ({ key: d.date, label: d.date.slice(5), value: d.salesMinor, title: `${d.date}: ${money(d.salesMinor)}, ${d.orders} orders` }))} />
+            </Panel>
+            <Panel title="Busy hours">
+              <Bars items={report.byHour.map((h) => ({ key: String(h.hour), label: `${String(h.hour).padStart(2, '0')}:00`, value: h.salesMinor, title: `${h.orders} orders, ${money(h.salesMinor)}` }))} />
+            </Panel>
+
+            <Panel title="Money taken" flush>
+              <table className="ui-table">
                 <tbody>
-                  <tr>
-                    <td>Cash</td>
-                    <td>{money(report.byPayment.CASH)}</td>
-                  </tr>
-                  <tr>
-                    <td>Card (bank machine)</td>
-                    <td>{money(report.byPayment.CARD_TERMINAL)}</td>
-                  </tr>
-                  <tr>
-                    <td>Card (connected provider)</td>
-                    <td>{money(report.byPayment.CARD_INTEGRATED)}</td>
-                  </tr>
+                  {(
+                    [
+                      ['Cash', report.byPayment.CASH],
+                      ['Card (bank machine)', report.byPayment.CARD_TERMINAL],
+                      ['Card (connected provider)', report.byPayment.CARD_INTEGRATED],
+                    ] as const
+                  ).map(([label, value]) => (
+                    <tr key={label}>
+                      <td>{label}</td>
+                      <td style={{ width: '40%' }}>
+                        <ShareBar value={value} max={paymentTotal} />
+                      </td>
+                      <td className="num strong">{money(value)}</td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
-            </div>
+            </Panel>
 
-            <div className="card">
-              <h3>By day</h3>
-              <table className="menu-table">
+            <Panel title="Order types" flush>
+              <table className="ui-table">
+                <tbody>
+                  {report.byChannel.map((c) => (
+                    <tr key={c.channel}>
+                      <td>{CHANNEL_TEXT[c.channel] ?? c.channel}</td>
+                      <td className="num muted">{c.orders} orders</td>
+                      <td className="num strong">{money(c.salesMinor)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </Panel>
+
+            <Panel title="Best sellers" flush>
+              <table className="ui-table">
+                <thead>
+                  <tr>
+                    <th>Item</th>
+                    <th className="num">Sold</th>
+                    <th />
+                    <th className="num">Sales</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {report.topItems.map((i) => (
+                    <tr key={i.name}>
+                      <td className="strong">{i.name}</td>
+                      <td className="num">{i.quantity}</td>
+                      <td style={{ width: '30%' }}>
+                        <ShareBar value={i.salesMinor} max={maxItem} />
+                      </td>
+                      <td className="num">{money(i.salesMinor)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </Panel>
+
+            <Panel title="Kitchen" flush>
+              <table className="ui-table">
+                <thead>
+                  <tr>
+                    <th>Station</th>
+                    <th className="num">Tickets</th>
+                    <th className="num">Average time to ready</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {report.kitchen.map((k) => (
+                    <tr key={k.station}>
+                      <td className="strong">{k.station}</td>
+                      <td className="num">{k.tickets}</td>
+                      <td className="num">{k.averageMinutesToReady} min</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </Panel>
+
+            <Panel title="Sales by day (table)" flush>
+              <table className="ui-table">
                 <thead>
                   <tr>
                     <th>Day</th>
-                    <th>Orders</th>
-                    <th>Sales</th>
-                    <th>Of which tax</th>
+                    <th className="num">Orders</th>
+                    <th className="num">Sales</th>
+                    <th className="num">Of which tax</th>
                   </tr>
                 </thead>
                 <tbody>
                   {report.byDay.map((d) => (
                     <tr key={d.date}>
                       <td>{d.date}</td>
-                      <td>{d.orders}</td>
-                      <td>{money(d.salesMinor)}</td>
-                      <td>{money(d.taxMinor)}</td>
+                      <td className="num">{d.orders}</td>
+                      <td className="num">{money(d.salesMinor)}</td>
+                      <td className="num muted">{money(d.taxMinor)}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
-            </div>
-
-            <div className="card">
-              <h3>Busy hours</h3>
-              <table className="menu-table">
-                <tbody>
-                  {report.byHour.map((h) => (
-                    <tr key={h.hour}>
-                      <td>{String(h.hour).padStart(2, '0')}:00</td>
-                      <td style={{ width: '60%' }}>
-                        <div style={{ background: '#0f766e', height: '12px', width: `${(h.salesMinor / maxHour) * 100}%` }} />
-                      </td>
-                      <td>{h.orders} orders</td>
-                      <td>{money(h.salesMinor)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="card">
-              <h3>Best sellers</h3>
-              <table className="menu-table">
-                <thead>
-                  <tr>
-                    <th>Item</th>
-                    <th>Sold</th>
-                    <th>Sales</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {report.topItems.map((i) => (
-                    <tr key={i.name}>
-                      <td>{i.name}</td>
-                      <td>{i.quantity}</td>
-                      <td>{money(i.salesMinor)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-
-            <div className="card">
-              <h3>Order type and kitchen</h3>
-              <table className="menu-table">
-                <tbody>
-                  {report.byChannel.map((c) => (
-                    <tr key={c.channel}>
-                      <td>{c.channel.replace('_', ' ').toLowerCase()}</td>
-                      <td>{c.orders} orders</td>
-                      <td>{money(c.salesMinor)}</td>
-                    </tr>
-                  ))}
-                  {report.kitchen.map((k) => (
-                    <tr key={k.station}>
-                      <td>Kitchen {k.station}</td>
-                      <td>{k.tickets} tickets</td>
-                      <td>{k.averageMinutesToReady} min to ready on average</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </>
-        )}
-      </main>
+            </Panel>
+          </div>
+        </>
+      )}
     </div>
   );
 };

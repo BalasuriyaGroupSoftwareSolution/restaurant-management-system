@@ -6,3 +6,125 @@
   align-items: center;
   min-height: calc(100vh - 120px);
 }
+
+/* Sign-in, sign-up and password pages (AuthShell). */
+.auth-shell {
+  display: grid;
+  grid-template-columns: minmax(360px, 5fr) 7fr;
+  min-height: 100vh;
+  background: $color-bg;
+
+  @media (max-width: 900px) {
+    grid-template-columns: 1fr;
+
+    .auth-brand {
+      display: none;
+    }
+  }
+}
+.auth-brand {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 40px;
+  background: radial-gradient(circle at 20% 0%, #2c3038, $color-ink 60%);
+  color: #c9ccd1;
+
+  .auth-logo {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    color: #fff;
+    font-size: 18px;
+    font-weight: 700;
+
+    em {
+      font-style: normal;
+      color: $color-gold;
+    }
+  }
+  .auth-logo-mark {
+    display: grid;
+    place-items: center;
+    width: 38px;
+    height: 38px;
+    border-radius: 11px;
+    background: $color-gold;
+    color: $color-ink;
+  }
+  h2 {
+    max-width: 420px;
+    color: #fff;
+    font-size: 30px;
+    line-height: 1.2;
+    letter-spacing: -0.02em;
+  }
+  ul {
+    list-style: none;
+    display: grid;
+    gap: 12px;
+    margin-top: 24px;
+  }
+  li {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+
+    svg {
+      color: $color-gold;
+    }
+  }
+  .auth-brand-foot {
+    font-size: 12.5px;
+    color: #6b7078;
+  }
+}
+.auth-main {
+  display: grid;
+  place-items: center;
+  padding: 40px 20px;
+}
+.auth-panel {
+  width: 100%;
+  max-width: 420px;
+  padding: 32px;
+  background: #fff;
+  border: 1px solid #eceef1;
+  border-radius: 18px;
+  box-shadow: 0 12px 40px rgba(16, 24, 40, 0.08);
+
+  .auth-title {
+    font-size: 24px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+  }
+  .auth-subtitle {
+    margin: 4px 0 20px;
+    color: $color-text-muted;
+  }
+  .form-group {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 14px;
+
+    label {
+      font-size: 13px;
+      font-weight: 600;
+      color: #344054;
+    }
+    input {
+      width: 100%;
+    }
+  }
+  .auth-links {
+    margin-top: 16px;
+    font-size: 13.5px;
+    text-align: center;
+
+    a {
+      color: #8a5a17;
+      font-weight: 600;
+    }
+  }
+}

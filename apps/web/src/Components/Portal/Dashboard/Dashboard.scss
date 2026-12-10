@@ -1,93 +1,39 @@
 @use '../../../Styles/variables' as *;
 
-.dashboard-hero {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 20px;
-  padding: 24px;
-  border-radius: $radius-lg;
-  background: $color-ink;
-  color: #fff;
-
-  .dashboard-title {
-    font-size: 22px;
-  }
-
-  .dashboard-subtitle {
-    color: #9ca3af;
-    font-size: 14px;
-  }
-}
-
-.dashboard-tiles {
+.dashboard-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 16px;
-  margin-bottom: 24px;
+  grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr);
+  gap: 20px;
+  align-items: start;
+
+  @media (max-width: 1100px) {
+    grid-template-columns: 1fr;
+  }
 }
 
-.dashboard-tile {
+.dashboard-actions {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding: 20px;
-  border: 1px solid $color-border;
-  border-radius: $radius-lg;
-  background: $color-card;
-  color: inherit;
-  text-decoration: none;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04);
-  transition:
-    transform 0.15s,
-    box-shadow 0.15s;
+  gap: 6px;
 
-  &:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 8px 20px rgba(0, 0, 0, 0.08);
-  }
-}
+  a {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 12px;
+    border: 1px solid #eceef1;
+    border-radius: 10px;
+    color: $color-text;
+    font-weight: 600;
+    font-size: 14px;
+    text-decoration: none;
 
-.dashboard-tile-icon {
-  display: grid;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  margin-bottom: 8px;
-  border-radius: $radius-md;
-
-  &.tone-blue {
-    background: #dbeafe;
-    color: #1d4ed8;
+    svg {
+      color: $color-gold;
+    }
+    &:hover {
+      background: #fafbfc;
+      border-color: #d0d5dd;
+    }
   }
-  &.tone-gold {
-    background: #fdf3e3;
-    color: $color-gold;
-  }
-  &.tone-green {
-    background: #d1fae5;
-    color: #047857;
-  }
-  &.tone-orange {
-    background: #ffedd5;
-    color: #c2410c;
-  }
-  &.tone-purple {
-    background: #ede9fe;
-    color: #6d28d9;
-  }
-  &.tone-gray {
-    background: #f3f4f6;
-    color: #374151;
-  }
-}
-
-.dashboard-tile-title {
-  font-weight: 700;
-}
-
-.dashboard-tile-text {
-  font-size: 13px;
-  color: $color-text-muted;
 }
