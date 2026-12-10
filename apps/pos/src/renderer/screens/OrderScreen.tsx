@@ -83,7 +83,7 @@ export function OrderScreen({ menuVersion, online, cardProvider }: { menuVersion
   return (
     <section className="flex min-h-[36rem] flex-1 gap-4">
       {/* Categories */}
-      <nav className="df-card flex w-44 shrink-0 flex-col gap-2 overflow-y-auto p-3">
+      <nav className="df-card flex w-28 shrink-0 flex-col gap-2 overflow-y-auto p-2 xl:w-44 xl:p-3">
         <div className="px-2 pb-1 text-[11px] font-bold text-gray-400 uppercase">Categories</div>
         {menu.categories.map((c) => (
           <button
@@ -122,8 +122,8 @@ export function OrderScreen({ menuVersion, online, cardProvider }: { menuVersion
           </div>
         </div>
 
-        <div className="df-card flex items-center gap-2 p-2">
-          <div className="flex shrink-0 gap-1 rounded-xl bg-gray-100 p-1">
+        <div className="df-card flex flex-col gap-2 p-2 xl:flex-row xl:items-center">
+          <div className="flex shrink-0 gap-1 self-start rounded-xl bg-gray-100 p-1">
             <button type="button" className={cn('h-9 rounded-lg px-3 text-sm font-semibold', !showPaid ? 'bg-white text-ink shadow' : 'text-gray-500')} onClick={() => setShowPaid(false)}>
               Open ({open.length})
             </button>
@@ -179,7 +179,7 @@ export function OrderScreen({ menuVersion, online, cardProvider }: { menuVersion
       </div>
 
       {/* Current order */}
-      <aside className="df-card flex w-[390px] shrink-0 flex-col overflow-hidden">
+      <aside className="df-card flex w-[320px] shrink-0 flex-col overflow-hidden xl:w-[390px]">
         {!order ? (
           <div className="grid flex-1 place-items-center p-6 text-center text-gray-400">
             <div>
