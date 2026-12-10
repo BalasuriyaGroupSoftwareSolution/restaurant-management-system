@@ -20,7 +20,8 @@ export function extractOptions(args: string[]): SeedOptions {
 
     if (arg === '--adminEmail' && val) options.adminEmail = val;
     else if (arg === '--adminPassword' && val) options.adminPassword = val;
-    else if (arg === '--userCount' && val) options.userCount = parseInt(val, 10);
+    else if (arg === '--userCount' && val)
+      options.userCount = parseInt(val, 10);
     else if (arg === '--includeSampleUsers' && val)
       options.includeSampleUsers = val === 'true';
     else if (arg === '--environment' && val)
@@ -32,6 +33,9 @@ export function extractOptions(args: string[]): SeedOptions {
     (options.environment as string) === 'production'
   ) {
     throw new Error('Database seeding cannot run in production environment.');
+  }
+  if (options.environment !== 'dev' && options.environment !== 'staging') {
+    throw new Error('Invalid seeding environment. Use dev or staging.');
   }
 
   if (!options.adminEmail) {
@@ -47,16 +51,19 @@ export function extractOptions(args: string[]): SeedOptions {
 
 export function buildEmail(env: EnvironmentType, emailId: string): string {
   if (env === 'dev') {
-    return `dineflow.${emailId}@balasuriya-software.com`;
+    return `dineflow.${emailId}@gmail.com`;
   }
   if (env === 'staging') {
-    return `dineflow.staging.${emailId}@balasuriya-software.com`;
+    return `dineflow.staging.${emailId}@gmail.com`;
   }
 
   throw new Error('Invalid environment');
 }
 
-export function buildPassword(env: EnvironmentType, passwordId: string): string {
+export function buildPassword(
+  env: EnvironmentType,
+  passwordId: string,
+): string {
   if (env === 'dev') {
     return `${passwordId}@Template.123`;
   }
