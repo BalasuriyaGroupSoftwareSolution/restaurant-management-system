@@ -3,7 +3,7 @@ import { formatMinor, parseToMinor } from '@dineflow/tax-core';
 import type { PosShift } from '@dineflow/shared-types';
 import type { Approval } from '../../shared/orders';
 
-const btn = 'rounded-lg px-4 py-3 font-bold';
+const btn = 'df-btn';
 
 /** Open and close the till shift, cash in/out, and the X/Z report. */
 export function ShiftPanel({ currency, onClose, onChanged }: { currency: string; onClose: () => void; onChanged: () => void }) {
@@ -45,18 +45,18 @@ export function ShiftPanel({ currency, onClose, onChanged }: { currency: string;
 
   const t = (closed ?? shift)?.totals;
   return (
-    <div className="fixed inset-0 flex items-center justify-center bg-black/40" role="dialog" aria-label="Shift">
-      <div className="flex max-h-[95vh] w-[34rem] flex-col gap-3 overflow-y-auto rounded-xl bg-white p-6">
+    <div className="df-dialog-backdrop" role="dialog" aria-label="Shift">
+      <div className="df-dialog w-[34rem]">
         <h2 className="text-xl font-bold">{closed ? 'Shift closed' : shift ? 'Shift open' : 'No shift open'}</h2>
         {shift === null && !closed && (
           <>
-            <label className="flex flex-col text-sm">
+            <label className="df-label">
               Opening float (cash in the drawer now)
-              <input aria-label="Opening float" inputMode="decimal" className="rounded border p-2 text-lg" value={amount} onChange={(e) => setAmount(e.target.value)} />
+              <input aria-label="Opening float" inputMode="decimal" className="df-input text-lg" value={amount} onChange={(e) => setAmount(e.target.value)} />
             </label>
             <button
               type="button"
-              className={`${btn} bg-emerald-700 text-white`}
+              className={`${btn} df-btn-primary`}
               onClick={() => {
                 const n = minor();
                 if (n !== null) void window.dineflow.shifts.open(n).then((r) => done(r));
@@ -94,20 +94,20 @@ export function ShiftPanel({ currency, onClose, onChanged }: { currency: string;
         )}
         {shift && !closed && (
           <>
-            <label className="flex flex-col text-sm">
+            <label className="df-label">
               Amount
-              <input aria-label="Amount" inputMode="decimal" className="rounded border p-2 text-lg" value={amount} onChange={(e) => setAmount(e.target.value)} />
+              <input aria-label="Amount" inputMode="decimal" className="df-input text-lg" value={amount} onChange={(e) => setAmount(e.target.value)} />
             </label>
-            <label className="flex flex-col text-sm">
+            <label className="df-label">
               Reason or note
-              <input aria-label="Shift note" className="rounded border p-2" value={note} onChange={(e) => setNote(e.target.value)} />
+              <input aria-label="Shift note" className="df-input" value={note} onChange={(e) => setNote(e.target.value)} />
             </label>
             <div className="flex flex-wrap gap-2">
               {(['PAY_IN', 'PAY_OUT', 'NO_SALE'] as const).map((type) => (
                 <button
                   key={type}
                   type="button"
-                  className={`${btn} bg-slate-100`}
+                  className={`${btn} df-btn-light`}
                   onClick={() => {
                     const n = type === 'NO_SALE' ? 0 : minor();
                     if (n !== null) void window.dineflow.shifts.cash(type, n, note || (type === 'NO_SALE' ? 'No sale' : ''), approval ?? undefined).then((r) => done(r));
@@ -116,13 +116,13 @@ export function ShiftPanel({ currency, onClose, onChanged }: { currency: string;
                   {type === 'PAY_IN' ? 'Cash in' : type === 'PAY_OUT' ? 'Cash out' : 'Open drawer'}
                 </button>
               ))}
-              <button type="button" className={`${btn} bg-slate-100`} onClick={() => void window.dineflow.shifts.print(shift.id).then((r) => setMessage(r.ok ? 'Report printed' : r.message))}>
+              <button type="button" className={`${btn} df-btn-light`} onClick={() => void window.dineflow.shifts.print(shift.id).then((r) => setMessage(r.ok ? 'Report printed' : r.message))}>
                 Print X report
               </button>
             </div>
             <button
               type="button"
-              className={`${btn} bg-slate-900 text-white`}
+              className={`${btn} df-btn-dark`}
               onClick={() => {
                 const n = minor();
                 if (n !== null) {
@@ -144,11 +144,11 @@ export function ShiftPanel({ currency, onClose, onChanged }: { currency: string;
           </>
         )}
         {message && (
-          <p role="alert" className="rounded bg-amber-50 p-2 text-amber-900">
+          <p role="alert" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
             {message}
           </p>
         )}
-        <button type="button" className={`${btn} bg-slate-100`} onClick={onClose}>
+        <button type="button" className={`${btn} df-btn-light`} onClick={onClose}>
           Close
         </button>
       </div>
@@ -174,7 +174,7 @@ function ApprovalFields({ onChange }: { onChange: (a: Approval | null) => void }
   };
   return (
     <div className="flex gap-2 pt-2">
-      <select aria-label="Approver" className="rounded border p-2" value={staffId} onChange={(e) => update(e.target.value, pin)}>
+      <select aria-label="Approver" className="df-input" value={staffId} onChange={(e) => update(e.target.value, pin)}>
         <option value="">Who approves?</option>
         {staff.map((s) => (
           <option key={s.id} value={s.id}>
@@ -182,7 +182,7 @@ function ApprovalFields({ onChange }: { onChange: (a: Approval | null) => void }
           </option>
         ))}
       </select>
-      <input aria-label="Approver PIN" type="password" inputMode="numeric" className="w-28 rounded border p-2" value={pin} onChange={(e) => update(staffId, e.target.value)} />
+      <input aria-label="Approver PIN" type="password" inputMode="numeric" className="df-input w-28" value={pin} onChange={(e) => update(staffId, e.target.value)} />
     </div>
   );
 }

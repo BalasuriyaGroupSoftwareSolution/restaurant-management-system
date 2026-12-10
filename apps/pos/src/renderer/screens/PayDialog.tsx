@@ -3,7 +3,7 @@ import { parseToMinor } from '@dineflow/tax-core';
 import type { PayResult } from '../../shared/ipc-contract';
 import type { PayInput, PosOrder } from '../../shared/orders';
 
-const btn = 'rounded-lg px-4 py-3 font-bold';
+const btn = 'df-btn';
 
 function due(order: PosOrder): number {
   return order.totalMinor - order.payments.filter((p) => p.status === 'APPROVED').reduce((s, p) => s + p.amountMinor, 0);
@@ -65,8 +65,8 @@ export function PayDialog({
   };
 
   return (
-    <div className="fixed inset-0 flex items-center justify-center bg-black/40" role="dialog" aria-label="Payment">
-      <div className="flex w-[32rem] flex-col gap-3 rounded-xl bg-white p-6">
+    <div className="df-dialog-backdrop" role="dialog" aria-label="Payment">
+      <div className="df-dialog w-[32rem]">
         <h2 className="text-xl font-bold">
           {current.receiptNo}: to pay <span data-testid="due">{money(left)}</span>
         </h2>
@@ -79,7 +79,7 @@ export function PayDialog({
               ...(cardProvider ? [['CARD_INTEGRATED', 'Card']] : []),
             ] as [typeof tab, string][]
           ).map(([k, label]) => (
-            <button key={k} type="button" className={`${btn} ${tab === k ? 'bg-slate-900 text-white' : 'bg-slate-100'}`} onClick={() => setTab(k)}>
+            <button key={k} type="button" className={`${btn} ${tab === k ? 'df-btn-dark' : 'df-btn-light'}`} onClick={() => setTab(k)}>
               {label}
             </button>
           ))}
@@ -89,19 +89,19 @@ export function PayDialog({
           <>
             <div className="flex flex-wrap gap-2">
               {quickCash(left).map((n) => (
-                <button key={n} type="button" disabled={busy} className={`${btn} bg-emerald-700 text-white`} onClick={() => void submit({ method: 'CASH', tenderedMinor: n })}>
+                <button key={n} type="button" disabled={busy} className={`${btn} df-btn-primary`} onClick={() => void submit({ method: 'CASH', tenderedMinor: n })}>
                   {money(n)}
                 </button>
               ))}
             </div>
-            <label className="flex flex-col text-sm">
+            <label className="df-label">
               Cash received
-              <input aria-label="Cash received" inputMode="decimal" className="rounded border p-2 text-lg" value={amount} onChange={(e) => setAmount(e.target.value)} />
+              <input aria-label="Cash received" inputMode="decimal" className="df-input text-lg" value={amount} onChange={(e) => setAmount(e.target.value)} />
             </label>
             <button
               type="button"
               disabled={busy}
-              className={`${btn} bg-emerald-700 text-white`}
+              className={`${btn} df-btn-primary`}
               onClick={() => {
                 const n = parse(amount, left);
                 if (n !== null) void submit({ method: 'CASH', tenderedMinor: n });
@@ -114,23 +114,23 @@ export function PayDialog({
 
         {tab === 'CARD_TERMINAL' && (
           <>
-            <p className="text-sm text-slate-600">Charge the card on the bank&apos;s machine first, then type the approval code from its slip.</p>
-            <label className="flex flex-col text-sm">
+            <p className="text-sm text-gray-600">Charge the card on the bank&apos;s machine first, then type the approval code from its slip.</p>
+            <label className="df-label">
               Amount (leave empty for {money(left)})
-              <input aria-label="Card amount" inputMode="decimal" className="rounded border p-2" value={amount} onChange={(e) => setAmount(e.target.value)} />
+              <input aria-label="Card amount" inputMode="decimal" className="df-input" value={amount} onChange={(e) => setAmount(e.target.value)} />
             </label>
-            <label className="flex flex-col text-sm">
+            <label className="df-label">
               Approval code
-              <input aria-label="Approval code" className="rounded border p-2 uppercase" value={code} onChange={(e) => setCode(e.target.value)} />
+              <input aria-label="Approval code" className="df-input uppercase" value={code} onChange={(e) => setCode(e.target.value)} />
             </label>
-            <label className="flex flex-col text-sm">
+            <label className="df-label">
               Last 4 digits of the card (optional)
-              <input aria-label="Card last 4" inputMode="numeric" maxLength={4} className="rounded border p-2" value={last4} onChange={(e) => setLast4(e.target.value)} />
+              <input aria-label="Card last 4" inputMode="numeric" maxLength={4} className="df-input" value={last4} onChange={(e) => setLast4(e.target.value)} />
             </label>
             <button
               type="button"
               disabled={busy}
-              className={`${btn} bg-emerald-700 text-white`}
+              className={`${btn} df-btn-primary`}
               onClick={() => {
                 const n = parse(amount, left);
                 if (n !== null) void submit({ method: 'CARD_TERMINAL', amountMinor: n, reference: code, cardLast4: last4 || null });
@@ -143,19 +143,19 @@ export function PayDialog({
 
         {tab === 'CARD_INTEGRATED' && (
           <>
-            {!online && <p className="rounded bg-amber-50 p-2 text-amber-900">Card payments through DineFlow need the internet. Use the card machine or cash.</p>}
-            <button type="button" disabled={busy || !online} className={`${btn} bg-emerald-700 text-white disabled:opacity-40`} onClick={() => void submit({ method: 'CARD_INTEGRATED', amountMinor: left })}>
+            {!online && <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">Card payments through DineFlow need the internet. Use the card machine or cash.</p>}
+            <button type="button" disabled={busy || !online} className={`${btn} df-btn-primary disabled:opacity-40`} onClick={() => void submit({ method: 'CARD_INTEGRATED', amountMinor: left })}>
               Charge {money(left)}
             </button>
           </>
         )}
 
         {message && (
-          <p role="alert" className="rounded bg-amber-50 p-2 text-amber-900">
+          <p role="alert" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
             {message}
           </p>
         )}
-        <button type="button" className={`${btn} bg-slate-100`} onClick={onClose}>
+        <button type="button" className={`${btn} df-btn-light`} onClick={onClose}>
           Close
         </button>
       </div>
@@ -187,7 +187,7 @@ function InvoiceRequestPanel({ order, onChange }: { order: PosOrder; onChange: (
 
   if (r) {
     return (
-      <div className="flex items-center justify-between rounded bg-sky-50 p-2 text-sm text-sky-900" data-testid="invoice-request">
+      <div className="flex items-center justify-between rounded-xl bg-sky-50 p-3 text-sm text-sky-900" data-testid="invoice-request">
         <span>
           {r.kind === 'TAX_INVOICE' ? `Tax invoice for ${r.buyerName} (TIN ${r.buyerTin})` : `Invoice for ${r.buyerName}`}
         </span>
@@ -205,40 +205,40 @@ function InvoiceRequestPanel({ order, onChange }: { order: PosOrder; onChange: (
     );
   }
   return (
-    <div className="flex flex-col gap-2 rounded border border-sky-200 p-3 text-sm" role="group" aria-label="Invoice request">
+    <div className="flex flex-col gap-2 rounded-xl border border-sky-200 p-3 text-sm" role="group" aria-label="Invoice request">
       <div className="flex gap-2">
-        <button type="button" className={`${btn} ${kind === 'TAX_INVOICE' ? 'bg-slate-900 text-white' : 'bg-slate-100'}`} onClick={() => setKind('TAX_INVOICE')}>
+        <button type="button" className={`${btn} ${kind === 'TAX_INVOICE' ? 'df-btn-dark' : 'df-btn-light'}`} onClick={() => setKind('TAX_INVOICE')}>
           VAT tax invoice
         </button>
-        <button type="button" className={`${btn} ${kind === 'COMMERCIAL_INVOICE' ? 'bg-slate-900 text-white' : 'bg-slate-100'}`} onClick={() => setKind('COMMERCIAL_INVOICE')}>
+        <button type="button" className={`${btn} ${kind === 'COMMERCIAL_INVOICE' ? 'df-btn-dark' : 'df-btn-light'}`} onClick={() => setKind('COMMERCIAL_INVOICE')}>
           Not VAT-registered
         </button>
       </div>
       {kind === 'TAX_INVOICE' && (
-        <label className="flex flex-col">
+        <label className="df-label">
           Customer&apos;s TIN (9 digits)
-          <input aria-label="Customer TIN" inputMode="numeric" className="rounded border p-2" value={tin} onChange={(e) => setTin(e.target.value)} />
+          <input aria-label="Customer TIN" inputMode="numeric" className="df-input" value={tin} onChange={(e) => setTin(e.target.value)} />
         </label>
       )}
-      <label className="flex flex-col">
+      <label className="df-label">
         Name on the invoice
-        <input aria-label="Invoice name" className="rounded border p-2" value={name} onChange={(e) => setName(e.target.value)} />
+        <input aria-label="Invoice name" className="df-input" value={name} onChange={(e) => setName(e.target.value)} />
       </label>
-      <label className="flex flex-col">
+      <label className="df-label">
         Address
-        <input aria-label="Invoice address" className="rounded border p-2" value={address} onChange={(e) => setAddress(e.target.value)} />
+        <input aria-label="Invoice address" className="df-input" value={address} onChange={(e) => setAddress(e.target.value)} />
       </label>
-      <p className="text-slate-600">DineFlow Cloud issues the invoice. If this till is offline, the receipt says it will follow.</p>
+      <p className="text-gray-600">DineFlow Cloud issues the invoice. If this till is offline, the receipt says it will follow.</p>
       {error && (
-        <p role="alert" className="rounded bg-amber-50 p-2 text-amber-900">
+        <p role="alert" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">
           {error}
         </p>
       )}
       <div className="flex gap-2">
-        <button type="button" className={`${btn} bg-sky-700 text-white`} onClick={() => void save({ kind, buyerTin: kind === 'TAX_INVOICE' ? tin : null, buyerName: name, buyerAddress: address })}>
+        <button type="button" className={`${btn} bg-sky-700 text-white hover:bg-sky-800`} onClick={() => void save({ kind, buyerTin: kind === 'TAX_INVOICE' ? tin : null, buyerName: name, buyerAddress: address })}>
           Save invoice details
         </button>
-        <button type="button" className={`${btn} bg-slate-100`} onClick={() => setOpen(false)}>
+        <button type="button" className={`${btn} df-btn-light`} onClick={() => setOpen(false)}>
           Cancel
         </button>
       </div>

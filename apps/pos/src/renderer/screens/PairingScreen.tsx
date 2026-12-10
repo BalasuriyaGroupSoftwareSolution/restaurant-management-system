@@ -1,5 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { usePos } from '../store';
+import { CenterCard, Logo, Notice } from '../ui';
 
 /** First start: connect this till to a terminal created in the dashboard. */
 export function PairingScreen() {
@@ -20,21 +21,25 @@ export function PairingScreen() {
   };
 
   return (
-    <main className="mx-auto mt-24 max-w-md rounded-xl bg-white p-8 shadow">
+    <div className="min-h-screen bg-canvas p-4">
+    <CenterCard>
+      <div className="mb-6">
+        <Logo dark={false} sub="Restaurant Suite" />
+      </div>
       <h1 className="mb-2 text-2xl font-bold">Set up this till</h1>
-      <p className="mb-6 text-slate-600">
+      <p className="mb-6 text-gray-600">
         In the DineFlow dashboard, open Terminals, create this till and press <b>Get pairing code</b>. The code works
         for 15 minutes.
       </p>
       <form onSubmit={(e) => void submit(e)} className="flex flex-col gap-4">
-        <label className="flex flex-col gap-1 font-semibold">
+        <label className="df-label">
           Cloud address
-          <input className="rounded border p-3 font-normal" value={apiUrl} onChange={(e) => setApiUrl(e.target.value)} required />
+          <input className="df-input" value={apiUrl} onChange={(e) => setApiUrl(e.target.value)} required />
         </label>
-        <label className="flex flex-col gap-1 font-semibold">
+        <label className="df-label">
           Pairing code
           <input
-            className="rounded border p-3 text-center font-mono text-2xl tracking-widest uppercase"
+            className="df-input h-14 text-center font-mono text-2xl tracking-widest uppercase"
             value={code}
             onChange={(e) => setCode(e.target.value)}
             maxLength={9}
@@ -42,11 +47,12 @@ export function PairingScreen() {
             required
           />
         </label>
-        {error && <p className="text-red-600">{error}</p>}
-        <button type="submit" disabled={busy} className="rounded-lg bg-emerald-600 p-4 text-lg font-bold text-white disabled:opacity-50">
+        {error && <Notice tone="red">{error}</Notice>}
+        <button type="submit" disabled={busy} className="df-btn df-btn-primary h-14 text-base">
           {busy ? 'Connecting…' : 'Pair this till'}
         </button>
       </form>
-    </main>
+    </CenterCard>
+    </div>
   );
 }

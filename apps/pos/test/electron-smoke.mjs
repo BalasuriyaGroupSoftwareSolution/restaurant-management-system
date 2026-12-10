@@ -240,7 +240,7 @@ try {
   await kitchenWindow.getByRole('button', { name: 'Ready' }).click();
   await kitchenWindow.getByRole('button', { name: 'Served' }).waitFor();
   await kitchenWindow.close();
-  await page.getByRole('button', { name: 'Back to orders' }).click();
+  await page.getByRole('button', { name: 'Orders', exact: true }).click();
 
   // A manager sets the receipt printer (through the bridge, as the settings screen does).
   const printerSet = await page.evaluate(async (port) => {

@@ -20,19 +20,19 @@ export function MenuBrowser({ version }: { version: string | null }) {
     };
   }, [version]);
 
-  if (!menu) return <p className="text-slate-600">The menu has not been downloaded yet.</p>;
+  if (!menu) return <p className="text-gray-500">The menu has not been downloaded yet.</p>;
   const current = categoryId ?? menu.categories[0]?.id ?? null;
   const money = (minor: number) => `${menu.currencyCode} ${formatMinor(minor, 2)}`;
 
   return (
     <section className="flex min-h-0 flex-1 gap-4">
-      <nav className="flex w-48 flex-col gap-2">
+      <nav className="df-card flex w-44 shrink-0 flex-col gap-2 p-3">
         {menu.categories.map((c) => (
           <button
             key={c.id}
             type="button"
             onClick={() => setCategoryId(c.id)}
-            className={`rounded-lg p-4 text-left font-bold ${c.id === current ? 'bg-slate-900 text-white' : 'bg-white shadow'}`}
+            className={`rounded-2xl p-3 text-left text-sm font-semibold ${c.id === current ? 'bg-ink text-white shadow-lg' : 'bg-gray-50 text-gray-600 hover:bg-gray-100'}`}
           >
             {c.name}
           </button>
@@ -42,13 +42,13 @@ export function MenuBrowser({ version }: { version: string | null }) {
         {menu.products
           .filter((p) => p.categoryId === current)
           .map((p) => (
-            <div key={p.id} className="rounded-xl bg-white p-4 shadow" data-testid="menu-item">
+            <div key={p.id} className="df-card p-4" data-testid="menu-item">
               <div className="font-bold">{p.name}</div>
               {p.variants.length === 0 ? (
-                <div className="text-emerald-700">{money(p.priceMinor)}</div>
+                <div className="font-semibold text-gold">{money(p.priceMinor)}</div>
               ) : (
                 p.variants.map((v) => (
-                  <div key={v.id} className="text-sm text-emerald-700">
+                  <div key={v.id} className="text-sm font-semibold text-gold">
                     {v.name}: {money(v.priceMinor)}
                   </div>
                 ))

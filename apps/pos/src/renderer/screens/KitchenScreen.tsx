@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { KitchenTicketStatus } from '@dineflow/shared-types';
+import { ChefHat, MonitorUp, Printer } from 'lucide-react';
 import type { KitchenTicketView } from '../../shared/kitchen';
+import { Notice, cn } from '../ui';
 
 const NEXT: Record<KitchenTicketStatus, KitchenTicketStatus | null> = { NEW: 'PREPARING', PREPARING: 'READY', READY: 'DONE', DONE: null };
 const PREV: Record<KitchenTicketStatus, KitchenTicketStatus | null> = { NEW: null, PREPARING: 'NEW', READY: 'PREPARING', DONE: 'READY' };
@@ -10,7 +12,7 @@ const CHANNEL = { DINE_IN: 'Dine in', TAKEAWAY: 'Takeaway', DELIVERY: 'Delivery'
 /** Minutes since the ticket was made; amber after 10, red after 20. */
 function age(createdAt: string, now: number) {
   const minutes = Math.floor((now - Date.parse(createdAt)) / 60_000);
-  return { minutes, tone: minutes >= 20 ? 'bg-red-600 text-white' : minutes >= 10 ? 'bg-amber-400' : 'bg-slate-200' };
+  return { minutes, tone: minutes >= 20 ? 'bg-red-600 text-white' : minutes >= 10 ? 'bg-amber-400 text-ink' : 'bg-gray-100 text-gray-700' };
 }
 
 /**
@@ -50,11 +52,18 @@ export function KitchenScreen({ standalone }: { standalone: boolean }) {
   };
   const stations = [...new Set([...tickets, ...done].map((t) => t.station))].sort();
 
+  const columns: { status: KitchenTicketStatus; label: string; dot: string }[] = [
+    { status: 'NEW', label: 'New', dot: 'bg-red-500' },
+    { status: 'PREPARING', label: 'Preparing', dot: 'bg-orange-500' },
+    { status: 'READY', label: 'Ready', dot: 'bg-sky-500' },
+  ];
+
   return (
-    <div className={`flex flex-col gap-3 bg-slate-800 p-4 text-white ${standalone ? 'h-screen' : 'min-h-0 flex-1 rounded-xl'}`}>
+    <div className={cn('flex flex-col gap-3', standalone ? 'h-screen bg-canvas p-4' : 'min-h-0 flex-1')}>
       <div className="flex items-center gap-3">
+        <ChefHat size={26} />
         <h1 className="text-2xl font-bold">Kitchen</h1>
-        <select aria-label="Station" className="rounded p-2 text-slate-900" value={station} onChange={(e) => setStation(e.target.value)}>
+        <select aria-label="Station" className="df-input h-10 w-48" value={station} onChange={(e) => setStation(e.target.value)}>
           <option value="">All stations</option>
           {stations.map((s) => (
             <option key={s} value={s}>
@@ -62,74 +71,108 @@ export function KitchenScreen({ standalone }: { standalone: boolean }) {
             </option>
           ))}
         </select>
-        <span className="ml-auto" data-testid="ticket-count">
+        <span className="df-pill ml-auto bg-white text-gray-700 shadow-sm" data-testid="ticket-count">
           {tickets.length} tickets waiting
         </span>
         {!standalone && (
-          <button type="button" className="rounded bg-slate-600 px-3 py-2" onClick={() => void window.dineflow.kitchen.openWindow()}>
+          <button type="button" className="df-btn df-btn-light h-10" onClick={() => void window.dineflow.kitchen.openWindow()}>
+            <MonitorUp size={16} />
             Open on another screen
           </button>
         )}
       </div>
       {message && (
-        <p role="alert" className="rounded bg-amber-100 p-2 text-amber-900">
+        <Notice tone="amber" alert>
           {message}
-        </p>
+        </Notice>
       )}
-      <div className="grid flex-1 auto-rows-min grid-cols-4 gap-3 overflow-y-auto">
-        {tickets.map((t) => {
-          const a = age(t.createdAt, now);
+      <div className="grid min-h-0 flex-1 grid-cols-3 gap-4">
+        {columns.map((col) => {
+          const list = tickets.filter((t) => t.status === col.status);
           return (
-            <article key={t.id} data-testid="kitchen-ticket" className={`flex flex-col rounded-xl text-slate-900 ${t.kind === 'CANCEL' ? 'bg-red-100' : 'bg-white'}`}>
-              <header className={`flex items-baseline justify-between rounded-t-xl p-2 ${a.tone}`}>
-                <span className="text-2xl font-bold">#{t.number}</span>
-                <span className="font-bold">{t.tableLabel ? `Table ${t.tableLabel}` : `${CHANNEL[t.channel]} ${t.customerName ?? ''}`}</span>
-                <span>{a.minutes} min</span>
-              </header>
-              <div className="flex-1 p-3">
-                {t.kind === 'CANCEL' && <p className="font-bold text-red-700">CANCEL: stop making</p>}
-                <p className="text-xs text-slate-500">
-                  {t.station} · {t.receiptNo} {t.printed ? '' : '· not printed'}
-                </p>
-                <ul>
-                  {t.lines.map((l) => (
-                    <li key={l.id} className={l.voided ? 'line-through opacity-50' : ''}>
-                      <span className="text-lg font-bold">
-                        {l.quantity} × {l.name}
-                      </span>
-                      {(l.variantName || l.modifiers.length > 0) && <div className="text-sm">{[l.variantName, ...l.modifiers.map((m) => `+ ${m}`)].filter(Boolean).join(', ')}</div>}
-                      {l.note && <div className="text-sm font-bold text-red-700">{l.note}</div>}
-                    </li>
-                  ))}
-                </ul>
+            <section key={col.status} className="flex min-h-0 flex-col rounded-2xl bg-gray-200/60 p-3">
+              <div className="flex items-center gap-2 px-1 pb-3 font-bold">
+                <span className={cn('h-3 w-3 rounded-full', col.dot)} />
+                {col.label}
+                <span className="ml-auto rounded-full bg-white px-2.5 text-sm">{list.length}</span>
               </div>
-              <footer className="flex gap-2 p-2">
-                {PREV[t.status] && (
-                  <button type="button" className="rounded bg-slate-200 px-3 py-3" onClick={() => void move(t, PREV[t.status])}>
-                    Back
-                  </button>
+              <div className="space-y-3 overflow-y-auto">
+                {list.map((t) => {
+                  const a = age(t.createdAt, now);
+                  return (
+                    <article
+                      key={t.id}
+                      data-testid="kitchen-ticket"
+                      className={cn('flex flex-col rounded-2xl border-2 bg-white shadow-sm', t.kind === 'CANCEL' ? 'border-red-500 bg-red-50' : a.minutes >= 20 ? 'border-red-400' : 'border-transparent')}
+                    >
+                      <header className="flex items-center justify-between gap-2 p-4 pb-1">
+                        <span className="text-xl font-black">#{t.number}</span>
+                        <span className="rounded-lg bg-ink px-2.5 py-1 text-xs font-bold text-white">
+                          {t.tableLabel ? `Table ${t.tableLabel}` : `${CHANNEL[t.channel]} ${t.customerName ?? ''}`}
+                        </span>
+                      </header>
+                      <div className="flex justify-between px-4 text-xs text-gray-500">
+                        <span>
+                          {t.station} · {t.receiptNo} {t.printed ? '' : '· not printed'}
+                        </span>
+                        <span className={cn('rounded-full px-2 font-bold', a.tone)}>{a.minutes} min</span>
+                      </div>
+                      <div className="flex-1 px-4 pt-3">
+                        {t.kind === 'CANCEL' && <p className="font-bold text-red-700">CANCEL: stop making</p>}
+                        <ul className="space-y-1.5">
+                          {t.lines.map((l) => (
+                            <li key={l.id} className={l.voided ? 'line-through opacity-50' : ''}>
+                              <span className="text-base font-bold">
+                                {l.quantity} × {l.name}
+                              </span>
+                              {(l.variantName || l.modifiers.length > 0) && <div className="text-sm text-gray-600">{[l.variantName, ...l.modifiers.map((m) => `+ ${m}`)].filter(Boolean).join(', ')}</div>}
+                              {l.note && <div className="mt-0.5 rounded bg-orange-50 px-2 py-1 text-xs font-semibold text-orange-700">⚠ {l.note}</div>}
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                      <footer className="flex gap-2 p-3">
+                        {PREV[t.status] && (
+                          <button type="button" className="df-btn df-btn-light" onClick={() => void move(t, PREV[t.status])}>
+                            Back
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className={cn('df-btn flex-1 text-base text-white', t.status === 'NEW' ? 'bg-orange-500 hover:bg-orange-600' : t.status === 'PREPARING' ? 'bg-sky-600 hover:bg-sky-700' : 'bg-emerald-600 hover:bg-emerald-700')}
+                          onClick={() => void move(t, NEXT[t.status])}
+                        >
+                          {t.kind === 'CANCEL' && t.status === 'NEW' ? 'Seen' : ACTION[t.status]}
+                        </button>
+                        <button
+                          type="button"
+                          aria-label={`Reprint ticket ${t.number}`}
+                          className="df-btn df-btn-light"
+                          onClick={() => void window.dineflow.kitchen.reprint(t.id).then((r) => setMessage(r.ok ? null : r.message))}
+                        >
+                          <Printer size={18} />
+                        </button>
+                      </footer>
+                    </article>
+                  );
+                })}
+                {list.length === 0 && (
+                  <div className="py-8 text-center text-sm text-gray-400">
+                    <ChefHat className="mx-auto mb-1" />
+                    Nothing here
+                  </div>
                 )}
-                <button
-                  type="button"
-                  className={`flex-1 rounded px-3 py-3 text-lg font-bold text-white ${t.status === 'NEW' ? 'bg-sky-700' : t.status === 'PREPARING' ? 'bg-emerald-700' : 'bg-slate-900'}`}
-                  onClick={() => void move(t, NEXT[t.status])}
-                >
-                  {t.kind === 'CANCEL' && t.status === 'NEW' ? 'Seen' : ACTION[t.status]}
-                </button>
-                <button type="button" aria-label={`Reprint ticket ${t.number}`} className="rounded bg-slate-200 px-3 py-3" onClick={() => void window.dineflow.kitchen.reprint(t.id).then((r) => setMessage(r.ok ? null : r.message))}>
-                  ⎙
-                </button>
-              </footer>
-            </article>
+              </div>
+            </section>
           );
         })}
       </div>
       {done.length > 0 && (
-        <details>
-          <summary className="cursor-pointer">Recently served (tap to bring back)</summary>
+        <details className="df-card p-3">
+          <summary className="cursor-pointer font-semibold">Recently served (tap to bring back)</summary>
           <div className="flex flex-wrap gap-2 pt-2">
             {done.map((t) => (
-              <button key={t.id} type="button" className="rounded bg-slate-600 px-3 py-2" onClick={() => void move(t, 'READY')}>
+              <button key={t.id} type="button" className="df-btn df-btn-light h-10" onClick={() => void move(t, 'READY')}>
                 #{t.number} {t.tableLabel ? `Table ${t.tableLabel}` : t.receiptNo}
               </button>
             ))}

@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ComponentType } from 'react';
+import { ChefHat, Clock, Database, LogOut, RefreshCw, Settings, ShoppingCart } from 'lucide-react';
 import type { BackupInfo, PosState, SellBlock } from '../../shared/ipc-contract';
 import { usePos } from '../store';
-import { StatusBar } from './StatusBar';
+import { Logo, Notice, cn, initials, useNow } from '../ui';
+import { StatusPills } from './StatusBar';
 import { MenuBrowser } from './MenuBrowser';
 import { OrderScreen } from './OrderScreen';
 import { ShiftPanel } from './ShiftPanel';
@@ -18,15 +20,153 @@ const BLOCK_TEXT: Record<SellBlock, string> = {
   TAX_RULES_OUT_OF_DATE: 'DineFlow Cloud uses newer tax rules than this POS. Install the latest DineFlow POS update.',
 };
 
-/** The till's home: the order screen when selling is allowed, otherwise why it is paused. */
+type Page = 'orders' | 'kitchen' | 'settings';
+
+/**
+ * The till's home: sidebar on the left, status header on top, and the chosen
+ * page (orders, kitchen or till settings) in the middle.
+ */
 export function HomeScreen({ state }: { state: PosState }) {
   const refresh = usePos((s) => s.refresh);
   const session = state.session!;
-  const [backups, setBackups] = useState<BackupInfo[]>([]);
+  const [page, setPage] = useState<Page>('orders');
   const [message, setMessage] = useState<string | null>(null);
   const [shiftOpen, setShiftOpen] = useState(false);
-  const [kitchen, setKitchen] = useState(false);
-  const canRestore = session.permissions.includes('settings.manage');
+  const now = new Date(useNow(1000));
+
+  const act = async (work: () => Promise<{ ok: boolean; message?: string }>, done: string) => {
+    const result = await work();
+    setMessage(result.ok ? done : (result.message ?? 'Failed'));
+    await refresh();
+  };
+
+  return (
+    <div className="flex h-screen bg-canvas">
+      {/* Sidebar */}
+      <aside className="flex w-60 shrink-0 flex-col bg-ink text-gray-300">
+        <div className="flex h-16 items-center border-b border-white/10 px-5">
+          <Logo sub={`Till ${state.terminal?.terminalCode ?? ''} · v${state.appVersion}`} />
+        </div>
+        <nav className="flex-1 space-y-1 overflow-y-auto p-3">
+          <NavButton page={page} setPage={setPage} to="orders" label="Orders" icon={ShoppingCart} />
+          <NavButton page={page} setPage={setPage} to="kitchen" label="Kitchen" icon={ChefHat} />
+          <NavButton page={page} setPage={setPage} label="Shift" icon={Clock} onClick={() => setShiftOpen(true)} />
+          <NavButton page={page} setPage={setPage} to="settings" label="Till settings" icon={Settings} />
+        </nav>
+        <div className="flex items-center gap-3 border-t border-white/10 p-4">
+          <div className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-gold/90 font-bold text-ink">{initials(session.displayName)}</div>
+          <div className="min-w-0">
+            <div className="truncate text-sm font-semibold text-white">{session.displayName}</div>
+            <div className="text-xs text-gray-500">{session.role}</div>
+          </div>
+          <button
+            type="button"
+            title="Sign out"
+            aria-label="Sign out"
+            className="ml-auto rounded-lg p-2 hover:bg-white/10"
+            onClick={() =>
+              void act(async () => {
+                await window.dineflow.signOut();
+                return { ok: true };
+              }, 'Signed out')
+            }
+          >
+            <LogOut size={18} />
+          </button>
+        </div>
+      </aside>
+
+      {/* Header + page */}
+      <div className="flex min-w-0 flex-1 flex-col">
+        <header className="flex h-16 shrink-0 items-center gap-4 border-b bg-white px-6">
+          <div>
+            <h1 className="font-bold">Hello, {session.displayName}</h1>
+            <div className="text-xs text-gray-500">
+              {now.toLocaleDateString('en-GB', { weekday: 'long', day: '2-digit', month: 'short', year: 'numeric' })} · {now.toLocaleTimeString('en-GB')}
+            </div>
+          </div>
+          <div className="ml-auto flex items-center gap-2">
+            <StatusPills state={state} />
+            <button type="button" className="df-pill bg-gray-100 text-gray-700 hover:bg-gray-200" onClick={() => void act(() => window.dineflow.checkIn(), 'Connected to DineFlow Cloud')}>
+              <RefreshCw size={14} />
+              Connect now
+            </button>
+            <button type="button" className="df-pill bg-gray-100 text-gray-700 hover:bg-gray-200" onClick={() => void act(() => window.dineflow.backupNow(), 'Backup made')}>
+              <Database size={14} />
+              Back up now
+            </button>
+          </div>
+        </header>
+
+        <main className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
+          {state.canSell ? (
+            <span className="df-pill self-start bg-emerald-50 text-emerald-700">
+              <span className="h-2 w-2 rounded-full bg-emerald-500" />
+              Ready to sell
+            </span>
+          ) : (
+            <div className="rounded-2xl bg-amber-50 p-5 text-amber-900">
+              <p className="mb-1 font-bold">Selling is paused</p>
+              {state.blocks.map((b) => (
+                <p key={b}>{BLOCK_TEXT[b]}</p>
+              ))}
+            </div>
+          )}
+          {message && <Notice tone="blue">{message}</Notice>}
+
+          {page === 'kitchen' && <KitchenScreen standalone={false} />}
+          {page === 'orders' &&
+            (state.canSell ? <OrderScreen menuVersion={state.menuPulledAt} online={state.online} cardProvider={state.cardProvider} /> : <MenuBrowser version={state.menuPulledAt} />)}
+          {page === 'settings' && <TillSettings canManage={session.permissions.includes('settings.manage')} message={message} act={act} />}
+        </main>
+      </div>
+
+      {shiftOpen && <ShiftPanel currency={state.currencyCode ?? ''} onClose={() => setShiftOpen(false)} onChanged={() => void refresh()} />}
+    </div>
+  );
+}
+
+/** One sidebar entry. `to` switches page; `onClick` is for entries that open a dialog instead. */
+function NavButton({
+  page,
+  setPage,
+  to,
+  label,
+  icon: Icon,
+  onClick,
+}: {
+  page: Page;
+  setPage: (p: Page) => void;
+  to?: Page;
+  label: string;
+  icon: ComponentType<{ size?: number }>;
+  onClick?: () => void;
+}) {
+  const active = to !== undefined && page === to;
+  return (
+    <button
+      type="button"
+      onClick={onClick ?? (() => to && setPage(to))}
+      className={cn('relative flex h-12 w-full items-center gap-3 rounded-xl px-4 text-sm font-medium transition', active ? 'bg-white/10 text-white' : 'hover:bg-white/5')}
+    >
+      {active && <span className="absolute top-2 bottom-2 left-0 w-1 rounded-r bg-gold" />}
+      <Icon size={19} />
+      {label}
+    </button>
+  );
+}
+
+/** Printer set-up (managers) and this till's backups. */
+function TillSettings({
+  canManage,
+  message,
+  act,
+}: {
+  canManage: boolean;
+  message: string | null;
+  act: (work: () => Promise<{ ok: boolean; message?: string }>, done: string) => Promise<void>;
+}) {
+  const [backups, setBackups] = useState<BackupInfo[]>([]);
 
   useEffect(() => {
     let live = true;
@@ -38,82 +178,35 @@ export function HomeScreen({ state }: { state: PosState }) {
     };
   }, [message]);
 
-  const act = async (work: () => Promise<{ ok: boolean; message?: string }>, done: string) => {
-    const result = await work();
-    setMessage(result.ok ? done : (result.message ?? 'Failed'));
-    await refresh();
-  };
-
   return (
-    <div className="flex h-screen flex-col">
-      <StatusBar state={state} />
-      <main className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">
-        <div className="flex items-center gap-4">
-          <h1 className="text-2xl font-bold">Hello, {session.displayName}</h1>
-          <span className="rounded bg-slate-200 px-2 py-1 text-sm">{session.role}</span>
-          <button type="button" className="ml-auto rounded-lg bg-slate-800 px-5 py-3 font-bold text-white" onClick={() => void act(async () => { await window.dineflow.signOut(); return { ok: true }; }, 'Signed out')}>
-            Sign out
-          </button>
-        </div>
-
-        {state.canSell ? (
-          <div className="rounded-xl bg-emerald-50 p-2 text-emerald-900">Ready to sell.</div>
-        ) : (
-          <div className="rounded-xl bg-amber-50 p-6 text-amber-900">
-            <p className="mb-2 font-bold">Selling is paused</p>
-            {state.blocks.map((b) => (
-              <p key={b}>{BLOCK_TEXT[b]}</p>
-            ))}
-          </div>
-        )}
-
-        <div className="flex gap-3">
-          <button type="button" className="rounded-lg bg-white px-5 py-3 font-bold shadow" onClick={() => void act(() => window.dineflow.checkIn(), 'Connected to DineFlow Cloud')}>
-            Connect now
-          </button>
-          <button type="button" className="rounded-lg bg-white px-5 py-3 font-bold shadow" onClick={() => void act(() => window.dineflow.backupNow(), 'Backup made')}>
-            Back up now
-          </button>
-          <button type="button" className="rounded-lg bg-white px-5 py-3 font-bold shadow" onClick={() => setShiftOpen(true)}>
-            Shift
-          </button>
-          <button type="button" className="rounded-lg bg-white px-5 py-3 font-bold shadow" onClick={() => setKitchen((k) => !k)}>
-            {kitchen ? 'Back to orders' : 'Kitchen'}
-          </button>
-        </div>
-        {message && <p>{message}</p>}
-
-        {kitchen ? <KitchenScreen standalone={false} /> : state.canSell ? <OrderScreen menuVersion={state.menuPulledAt} online={state.online} cardProvider={state.cardProvider} /> : <MenuBrowser version={state.menuPulledAt} />}
-
-        {shiftOpen && <ShiftPanel currency={state.currencyCode ?? ''} onClose={() => setShiftOpen(false)} onChanged={() => void refresh()} />}
-        {canRestore && <PrinterSettings />}
-
-        <details className="rounded-xl bg-white p-6 shadow">
-          <summary className="cursor-pointer text-lg font-bold">Backups on this till</summary>
-          {backups.length === 0 && <p className="text-slate-600">None yet.</p>}
-          <ul className="divide-y">
-            {backups.map((b) => (
-              <li key={b.file} className="flex items-center gap-4 py-2">
-                <span>{new Date(b.createdAt).toLocaleString()}</span>
-                <span className="text-sm text-slate-500">{Math.round(b.bytes / 1024)} KB</span>
-                {canRestore && (
-                  <button
-                    type="button"
-                    className="ml-auto rounded bg-red-50 px-3 py-1 text-red-700"
-                    onClick={() => {
-                      if (window.confirm('Restore this backup? The till must reconnect before it can sell again.')) {
-                        void act(() => window.dineflow.restoreBackup(b.file), 'Backup restored');
-                      }
-                    }}
-                  >
-                    Restore
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
-        </details>
-      </main>
+    <div className="flex max-w-4xl flex-col gap-4">
+      <h2 className="text-2xl font-bold">Till settings</h2>
+      {canManage && <PrinterSettings />}
+      <section className="df-card p-6">
+        <h3 className="mb-3 text-lg font-bold">Backups on this till</h3>
+        {backups.length === 0 && <p className="text-gray-500">None yet.</p>}
+        <ul className="divide-y">
+          {backups.map((b) => (
+            <li key={b.file} className="flex items-center gap-4 py-2">
+              <span>{new Date(b.createdAt).toLocaleString()}</span>
+              <span className="text-sm text-gray-500">{Math.round(b.bytes / 1024)} KB</span>
+              {canManage && (
+                <button
+                  type="button"
+                  className="df-btn df-btn-danger ml-auto h-9"
+                  onClick={() => {
+                    if (window.confirm('Restore this backup? The till must reconnect before it can sell again.')) {
+                      void act(() => window.dineflow.restoreBackup(b.file), 'Backup restored');
+                    }
+                  }}
+                >
+                  Restore
+                </button>
+              )}
+            </li>
+          ))}
+        </ul>
+      </section>
     </div>
   );
 }
