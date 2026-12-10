@@ -57,3 +57,36 @@ pnpm --filter @dineflow/pos test:smoke
 - `Cannot find module 'lucide-react'`: run `pnpm install` again from the repo root.
 - Borders look black: you have an old `styles.css`; pull the branch again.
 - Smoke test stops at "Back to orders": you have the old test file; pull the branch again.
+
+## Stage UI-2: Cloud back office
+
+### What changed and why
+
+| File | Change |
+| ---- | ------ |
+| `apps/web/src/Styles/_variables.scss` | Same brand colours as the till (`$color-ink`, `$color-gold`) plus radius sizes. `$color-primary` is now the dark ink colour, so every `btn-primary` follows. |
+| `apps/web/src/Styles/common.scss` | Rounder cards and buttons, new `btn-success` and `btn-gold`, `badge-warning` and `badge-danger`, design-style tables, and one style for all text boxes and drop-downs. Shared with the public website, so its forms match too. |
+| `Components/Portal/Layout/PortalLayout.tsx` + `.scss` (new) | The frame for every signed-in page: dark sidebar (Dashboard, Orders, Menu, Stock, Sales & reports, Tax invoices, Tills, Restaurant setup, Account settings), sign-out button and a top bar with the page name. To add a page to the menu, add one line to `NAV`. |
+| `Components/Portal/Routes/AllRoutes.tsx` | Signed-in routes are now children of one route that checks sign-in once and draws `PortalLayout`. Same URLs as before. |
+| Portal pages (Menu, Orders, Tax documents, Reports, Stock, Setup, Tills, Settings) | Removed their own `<Header>` (the sidebar replaces it). Nothing else changed. |
+| `Components/Portal/Dashboard` | Welcome banner and a tile for each area. The two developer notes ("2-domain architecture", "securely authenticated") were removed; the media manager stays. |
+| `Components/Portal/Menu/Menu.scss` | Tables and labels in the new style. |
+| `apps/web/package.json`, `pnpm-lock.yaml` | Adds `lucide-react` (icons). |
+
+The shared `Common/Header` component is not deleted: the public website still uses it.
+
+### Try it (PowerShell)
+
+```powershell
+cd C:\dev\BalasuriyaGroup\dineflow
+git switch feat/ui-2-cloud-restyle
+pnpm install
+pnpm --filter @dineflow/web typecheck
+pnpm --filter @dineflow/web lint
+pnpm dev:api
+pnpm dev:web
+```
+
+Expected result: sign in to the portal and you land on the dashboard with the dark sidebar. Every
+sidebar item opens the same page as before, now inside the frame. Lint shows the same 3 old warnings
+in `AuthContext.tsx` and no errors.

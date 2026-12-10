@@ -1,8 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Header } from '../../Common/Header/Header';
 import { API_URL } from '../../../constants';
 import { dfApi } from '../../../API/dineflowApi';
-import { PORTAL_ROUTES } from '../Routes/definitions/portal-routes.def';
 import { useTenantBranch } from './useTenantBranch';
 import '../Menu/Menu.scss';
 
@@ -90,7 +88,6 @@ export const TillsPage = () => {
 
   return (
     <div>
-      <Header brandTitle="DineFlow" dashboardPath={`/${PORTAL_ROUTES.DASHBOARD}`} settingsPath={`/${PORTAL_ROUTES.SETTINGS}`} />
       <main className="container menu-page">
         <div className="card menu-toolbar">
           <label>

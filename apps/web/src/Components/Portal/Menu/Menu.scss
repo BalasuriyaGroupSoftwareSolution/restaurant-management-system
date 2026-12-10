@@ -12,8 +12,10 @@
       display: flex;
       flex-direction: column;
       gap: 4px;
-      font-size: 13px;
+      font-size: 12px;
       font-weight: 600;
+      color: $color-text-muted;
+      text-transform: uppercase;
     }
   }
 
@@ -29,13 +31,6 @@
     }
   }
 
-  input,
-  select {
-    padding: 8px 10px;
-    border: 1px solid $color-border;
-    border-radius: 6px;
-    font-size: 14px;
-  }
 
   .menu-table {
     width: 100%;
@@ -45,13 +40,27 @@
     th,
     td {
       text-align: left;
-      padding: 8px 6px;
+      padding: 10px 12px;
       border-bottom: 1px solid $color-border;
+    }
+
+    th {
+      background: #f9fafb;
+      color: $color-text-muted;
+      font-size: 12px;
+      font-weight: 600;
+      text-transform: uppercase;
+    }
+
+    tbody tr:hover {
+      background: #fafafa;
     }
   }
 
   .btn-small {
+    min-height: 32px;
     padding: 4px 10px;
+    border-radius: $radius-sm;
     font-size: 12px;
   }
 

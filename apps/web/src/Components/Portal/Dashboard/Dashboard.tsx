@@ -1,72 +1,53 @@
 import { Link } from 'react-router-dom';
+import { BarChart3, BookOpen, Boxes, FileText, Monitor, Receipt, Settings, Store, type LucideIcon } from 'lucide-react';
 import { useAuth } from '../../../Context/useAuth';
-import { Header } from '../../Common/Header/Header';
 import { MediaManager } from '../../Common/MediaManager/MediaManager';
 import { PORTAL_ROUTES } from '../Routes/definitions/portal-routes.def';
 import './Dashboard.scss';
+
+/** The tiles on the dashboard: where each one goes and what it is for. */
+const TILES: { to: string; title: string; text: string; icon: LucideIcon; tone: string }[] = [
+  { to: PORTAL_ROUTES.ORDERS, title: 'Orders', text: 'Every sale the tills have uploaded.', icon: Receipt, tone: 'blue' },
+  { to: PORTAL_ROUTES.MENU, title: 'Menu', text: 'Categories, items, sizes and prices.', icon: BookOpen, tone: 'gold' },
+  { to: PORTAL_ROUTES.REPORTS, title: 'Sales & reports', text: 'Daily sales, payments and tax totals.', icon: BarChart3, tone: 'green' },
+  { to: PORTAL_ROUTES.STOCK, title: 'Stock', text: 'Ingredients, stock counts and alerts.', icon: Boxes, tone: 'orange' },
+  { to: PORTAL_ROUTES.TAX_DOCUMENTS, title: 'Tax invoices', text: 'VAT and commercial invoices, credit notes.', icon: FileText, tone: 'purple' },
+  { to: PORTAL_ROUTES.TILLS, title: 'Tills', text: 'Pair, disable and check your POS tills.', icon: Monitor, tone: 'blue' },
+  { to: PORTAL_ROUTES.SETUP, title: 'Restaurant setup', text: 'Branches, tax details and staff.', icon: Store, tone: 'gold' },
+  { to: PORTAL_ROUTES.SETTINGS, title: 'Account settings', text: 'Your profile, password and devices.', icon: Settings, tone: 'gray' },
+];
 
 export const Dashboard = () => {
   const { user } = useAuth();
 
   return (
-    <div>
-      <Header
-        brandTitle="Portal Dashboard"
-        dashboardPath={`/${PORTAL_ROUTES.DASHBOARD}`}
-        settingsPath={`/${PORTAL_ROUTES.SETTINGS}`}
-      />
-
-      <main className="container">
-        <div className="card">
+    <main className="container">
+      <div className="dashboard-hero">
+        <div>
           <h2 className="dashboard-title">Welcome, {user?.firstName || 'User'}!</h2>
-          <p className="dashboard-subtitle">
-            You are securely authenticated in the Portal application domain.
-          </p>
+          <p className="dashboard-subtitle">Run your restaurant from here. Pick what you want to work on.</p>
+        </div>
+        <Link to={`/${PORTAL_ROUTES.REPORTS}`} className="btn btn-gold">
+          <BarChart3 size={18} />
+          Today&apos;s sales
+        </Link>
+      </div>
 
-          <p style={{ margin: '16px 0', color: '#475569', fontSize: '14px', lineHeight: '1.6' }}>
-            Account metadata, profile photo management, credential security, and active device sessions are accessible from your account settings.
-          </p>
-
-          <Link to={`/${PORTAL_ROUTES.SETUP}`} className="btn btn-primary">
-            Restaurant setup
-          </Link>{' '}
-          <Link to={`/${PORTAL_ROUTES.MENU}`} className="btn btn-primary">
-            Manage the menu
-          </Link>{' '}
-          <Link to={`/${PORTAL_ROUTES.ORDERS}`} className="btn btn-primary">
-            Orders from tills
-          </Link>{' '}
-          <Link to={`/${PORTAL_ROUTES.TAX_DOCUMENTS}`} className="btn btn-primary">
-            Tax invoices
-          </Link>{' '}
-          <Link to={`/${PORTAL_ROUTES.REPORTS}`} className="btn btn-primary">
-            Reports
-          </Link>{' '}
-          <Link to={`/${PORTAL_ROUTES.STOCK}`} className="btn btn-primary">
-            Stock
-          </Link>{' '}
-          <Link to={`/${PORTAL_ROUTES.TILLS}`} className="btn btn-primary">
-            Tills
-          </Link>{' '}
-          <Link to={`/${PORTAL_ROUTES.SETTINGS}`} className="btn btn-outline">
-            Open Account Settings
+      <div className="dashboard-tiles">
+        {TILES.map(({ to, title, text, icon: Icon, tone }) => (
+          <Link key={to} to={`/${to}`} className="dashboard-tile">
+            <span className={`dashboard-tile-icon tone-${tone}`}>
+              <Icon size={22} />
+            </span>
+            <span className="dashboard-tile-title">{title}</span>
+            <span className="dashboard-tile-text">{text}</span>
           </Link>
-        </div>
+        ))}
+      </div>
 
-        {/* Authenticated Media & Document Management */}
-        <MediaManager />
-
-        <div className="card" style={{ marginTop: '24px' }}>
-          <h3 className="section-title">2-Domain Architecture & Cookie Separation</h3>
-          <p className="section-desc">
-            The API uses dedicated cookie namespaces (<code>portal_accessToken</code> & <code>portal_refreshToken</code> for Portal,
-            and <code>web_accessToken</code> & <code>web_refreshToken</code> for Website).
-            Requests sent via <code>ApiMethods</code> include <code>credentials: 'include'</code>, preserving isolation
-            and preventing cookie collisions between domains.
-          </p>
-        </div>
-      </main>
-    </div>
+      {/* Authenticated media & document management */}
+      <MediaManager />
+    </main>
   );
 };
 

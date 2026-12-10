@@ -9,6 +9,7 @@ import { ReportsPage } from '../BackOffice/ReportsPage';
 import { StockPage } from '../BackOffice/StockPage';
 import { TillsPage } from '../BackOffice/TillsPage';
 import { SetupPage } from '../BackOffice/SetupPage';
+import { PortalLayout } from '../Layout/PortalLayout';
 import { AuthRoutes } from './AuthRoutes';
 import { PORTAL_ROUTES } from './definitions/portal-routes.def';
 
@@ -16,78 +17,24 @@ export function AllRoutes() {
   return (
     <Routes>
       {AuthRoutes()}
+      {/* Signed-in pages share the DineFlow frame (sidebar + top bar). */}
       <Route
-        path={PORTAL_ROUTES.DASHBOARD}
         element={
           <ProtectedRoute>
-            <Dashboard />
+            <PortalLayout />
           </ProtectedRoute>
         }
-      />
-      <Route
-        path={PORTAL_ROUTES.SETTINGS}
-        element={
-          <ProtectedRoute>
-            <Settings />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path={PORTAL_ROUTES.MENU}
-        element={
-          <ProtectedRoute>
-            <MenuPage />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path={PORTAL_ROUTES.ORDERS}
-        element={
-          <ProtectedRoute>
-            <OrdersPage />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path={PORTAL_ROUTES.TAX_DOCUMENTS}
-        element={
-          <ProtectedRoute>
-            <TaxDocumentsPage />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path={PORTAL_ROUTES.REPORTS}
-        element={
-          <ProtectedRoute>
-            <ReportsPage />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path={PORTAL_ROUTES.STOCK}
-        element={
-          <ProtectedRoute>
-            <StockPage />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path={PORTAL_ROUTES.SETUP}
-        element={
-          <ProtectedRoute>
-            <SetupPage />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path={PORTAL_ROUTES.TILLS}
-        element={
-          <ProtectedRoute>
-            <TillsPage />
-          </ProtectedRoute>
-        }
-      />
+      >
+        <Route path={PORTAL_ROUTES.DASHBOARD} element={<Dashboard />} />
+        <Route path={PORTAL_ROUTES.SETTINGS} element={<Settings />} />
+        <Route path={PORTAL_ROUTES.MENU} element={<MenuPage />} />
+        <Route path={PORTAL_ROUTES.ORDERS} element={<OrdersPage />} />
+        <Route path={PORTAL_ROUTES.TAX_DOCUMENTS} element={<TaxDocumentsPage />} />
+        <Route path={PORTAL_ROUTES.REPORTS} element={<ReportsPage />} />
+        <Route path={PORTAL_ROUTES.STOCK} element={<StockPage />} />
+        <Route path={PORTAL_ROUTES.SETUP} element={<SetupPage />} />
+        <Route path={PORTAL_ROUTES.TILLS} element={<TillsPage />} />
+      </Route>
       <Route path={PORTAL_ROUTES.INDEX} element={<Navigate to={`/${PORTAL_ROUTES.DASHBOARD}`} replace />} />
       <Route path="*" element={<Navigate to={`/${PORTAL_ROUTES.DASHBOARD}`} replace />} />
     </Routes>

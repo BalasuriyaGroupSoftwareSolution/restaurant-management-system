@@ -1,8 +1,6 @@
 import { useEffect, useState } from 'react';
 import { formatMinor, parseToMinor } from '@dineflow/tax-core';
-import { Header } from '../../Common/Header/Header';
 import { dfApi } from '../../../API/dineflowApi';
-import { PORTAL_ROUTES } from '../Routes/definitions/portal-routes.def';
 import type { Product } from '../Menu/menu.types';
 import { useTenantBranch } from './useTenantBranch';
 import '../Menu/Menu.scss';
@@ -155,7 +153,6 @@ export const StockPage = () => {
 
   return (
     <div>
-      <Header brandTitle="DineFlow" dashboardPath={`/${PORTAL_ROUTES.DASHBOARD}`} settingsPath={`/${PORTAL_ROUTES.SETTINGS}`} />
       <main className="container menu-page">
         <div className="card menu-toolbar">
           <label>

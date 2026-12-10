@@ -1,0 +1,173 @@
+@use '../../../Styles/variables' as *;
+
+.portal-shell {
+  display: flex;
+  min-height: 100vh;
+}
+
+.portal-sidebar {
+  position: sticky;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  width: 248px;
+  height: 100vh;
+  background: $color-ink;
+  color: #d1d5db;
+}
+
+.portal-logo {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 64px;
+  padding: 0 20px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.portal-logo-mark {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 12px;
+  background: $color-gold;
+  color: $color-ink;
+}
+
+.portal-logo-name {
+  color: #fff;
+  font-weight: 700;
+  line-height: 1.1;
+
+  span {
+    color: $color-gold;
+  }
+}
+
+.portal-logo-sub {
+  font-size: 11px;
+  color: #6b7280;
+}
+
+.portal-nav {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 12px;
+  overflow-y: auto;
+}
+
+.portal-nav-link {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  height: 44px;
+  padding: 0 16px;
+  border-radius: $radius-md;
+  color: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  text-decoration: none;
+  transition: background-color 0.15s;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.05);
+  }
+
+  &.active {
+    background: rgba(255, 255, 255, 0.1);
+    color: #fff;
+
+    &::before {
+      content: '';
+      position: absolute;
+      left: 0;
+      top: 8px;
+      bottom: 8px;
+      width: 4px;
+      border-radius: 0 4px 4px 0;
+      background: $color-gold;
+    }
+  }
+}
+
+.portal-user {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+
+.portal-user-text {
+  min-width: 0;
+}
+
+.portal-user-name {
+  color: #fff;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.portal-user-mail {
+  overflow: hidden;
+  font-size: 12px;
+  color: #6b7280;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.portal-logout {
+  margin-left: auto;
+  padding: 8px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+
+  &:hover {
+    background: rgba(255, 255, 255, 0.1);
+  }
+}
+
+.portal-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.portal-topbar {
+  display: flex;
+  align-items: center;
+  height: 64px;
+  padding: 0 24px;
+  background: $color-card;
+  border-bottom: 1px solid $color-border;
+}
+
+.portal-topbar-title {
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.portal-topbar-date {
+  font-size: 12px;
+  color: $color-text-muted;
+}
+
+/* Pages keep their own <main className="container ...">; inside the frame they use the full width. */
+.portal-content {
+  flex: 1;
+
+  .container {
+    max-width: 1200px;
+    margin: 0;
+    padding: 24px;
+  }
+}
