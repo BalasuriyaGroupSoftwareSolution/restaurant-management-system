@@ -47,6 +47,15 @@ function line(id: string, name: string, unitPriceMinor: number, taxCategory = 'S
   };
 }
 
+/**
+ * The test sales happen two hours before the test runs, so the 28-day issue rules always
+ * see a fresh sale. (A fixed date made these tests fail from 9 Dec 2026 onwards.)
+ */
+const SALE_AT = new Date(Date.now() - 2 * 60 * 60 * 1000);
+const at = (minutes: number) => new Date(SALE_AT.getTime() + minutes * 60 * 1000).toISOString();
+const SALE_DAY = localDate(SALE_AT, 'Asia/Colombo');
+const [saleY, saleM, saleD] = SALE_DAY.split('-');
+
 /** A sale as a till sends it, with totals from the real Sri Lanka pack. */
 function sale(n: number, opts: { status?: PosOrder['status']; version?: number; request?: InvoiceRequest | null; lines?: PosOrderLine[] } = {}): PosOrder {
   const id = orderId(n);
@@ -70,14 +79,14 @@ function sale(n: number, opts: { status?: PosOrder['status']; version?: number; 
     discountMinor: 0,
     taxBreakdown: [],
     packVersion: SRI_LANKA_PACK.version,
-    businessDate: '2026-12-04',
+    businessDate: SALE_DAY,
     openedBy: 'staff0000001',
-    openedAt: '2026-12-04T05:00:00.000Z',
-    updatedAt: '2026-12-04T05:00:00.000Z',
+    openedAt: at(0),
+    updatedAt: at(0),
     version: opts.version ?? 1,
     voidReason: status === 'REFUNDED' ? 'Wrong order' : null,
     payments: [],
-    paidAt: status === 'PAID' || status === 'REFUNDED' ? '2026-12-04T05:10:00.000Z' : null,
+    paidAt: status === 'PAID' || status === 'REFUNDED' ? at(10) : null,
     shiftId: null,
     kitchenTickets: [],
     invoiceRequest: opts.request ?? null,
@@ -93,7 +102,7 @@ const taxInvoice = (tin = '987654321'): InvoiceRequest => ({
   buyerName: 'Lanka Traders (Pvt) Ltd',
   buyerAddress: '10 Galle Road, Colombo 03',
   requestedBy: 'staff0000001',
-  requestedAt: '2026-12-04T05:09:00.000Z',
+  requestedAt: at(9),
 });
 
 const event = (o: PosOrder): SyncPushEvent => ({ idempotencyKey: key(), type: 'order.updated', aggregateId: o.id, payload: o, createdAt: o.updatedAt });
@@ -152,7 +161,7 @@ runE2e('Stage 10: tax documents issued in the cloud (e2e)', () => {
       title: 'TAX INVOICE',
       documentNumber: `${ym()}_TC1_00001`,
       issueDate: `${today[1]}/${today[2]}/${today[0]}`,
-      supplyDate: '12/04/2026',
+      supplyDate: `${saleM}/${saleD}/${saleY}`,
       supplier: { tin: '123456789', name: 'Tax Cafe (Pvt) Ltd', address: '1 Main Street, Colombo' },
       buyer: { tin: '987654321', name: 'Lanka Traders (Pvt) Ltd' },
       receiptNo: 'T1-000001',
