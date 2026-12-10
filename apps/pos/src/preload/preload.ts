@@ -14,6 +14,10 @@ const bridge: DineflowBridge = {
   restoreBackup: (file) => ipcRenderer.invoke(IpcChannel.RESTORE_BACKUP, file),
   getMenu: () => ipcRenderer.invoke(IpcChannel.GET_MENU),
   pullMenu: () => ipcRenderer.invoke(IpcChannel.PULL_MENU),
+  updates: Object.freeze({
+    check: () => ipcRenderer.invoke(IpcChannel.UPDATE_CHECK),
+    install: () => ipcRenderer.invoke(IpcChannel.UPDATE_INSTALL),
+  }),
   orders: Object.freeze({
     listOpen: () => ipcRenderer.invoke(IpcChannel.ORDER_LIST_OPEN),
     get: (orderId) => ipcRenderer.invoke(IpcChannel.ORDER_GET, orderId),

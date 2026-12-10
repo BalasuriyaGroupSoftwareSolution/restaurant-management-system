@@ -13,6 +13,7 @@
     "build": "nest build",
     "dev": "node infra/scripts/dev-start.js",
     "seed": "nest build && node dist/seed/main.js",
+    "platform:admin": "nest build && node dist/platform/cli/grant-platform-admin.js",
     "deploy": "nest deploy",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
     "start": "nest start",

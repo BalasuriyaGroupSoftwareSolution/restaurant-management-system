@@ -64,6 +64,7 @@ function startPos(): PosService {
     backupDir: join(data, 'backups'),
     keys,
     appVersion: app.getVersion(),
+    quitApp: () => app.quit(),
     systemPrint,
   });
 }

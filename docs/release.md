@@ -45,7 +45,7 @@ git tag pos-v0.1.0
 git push origin pos-v0.1.0
 ```
 
-The workflow then also makes a **draft** GitHub release with the installer. Check it and press Publish.
+The workflow then also makes a **draft** GitHub release with the installer, `.sha256`, `.blockmap` and `latest.yml`. Check it, press Publish, then copy the `.exe` download URL and SHA-512 printed by the workflow into **Platform > POS updates** in DineFlow Cloud. Paired tills check for updates on every check-in, download and verify the checksum in the background, and let a manager click **Install & restart** between orders.
 The tag must equal `pos-v` + the version, or the workflow stops.
 
 **On a developer's PC (Windows):**
@@ -62,10 +62,10 @@ Balasuriya Group Software Solutions, then add the repository secrets `WIN_CSC_LI
 and `WIN_CSC_KEY_PASSWORD` (Settings > Secrets and variables > Actions). On a PC set `CSC_LINK` and
 `CSC_KEY_PASSWORD` before `dist:win`. Never commit the certificate.
 
-**Installing on a till:** run the installer as an administrator (it installs for all users in
+**Installing on a till:** run the installer as an administrator the first time (it installs for all users in
 Program Files). Open DineFlow POS, pair it with the code from the dashboard, sign in with a PIN.
-Uninstalling keeps the till's data (orders not yet sent are never deleted). Updating: run the newer
-installer over the old one; the data and pairing stay.
+Uninstalling keeps the till's data (orders not yet sent are never deleted). After the first install, tills
+auto-update from **Platform > POS updates** (or by running a newer installer over the old one); the data and pairing stay.
 
 ## 3. Put DineFlow Cloud (API) on a server
 
@@ -75,7 +75,7 @@ The API runs as one Docker image, built from the repository root:
 docker build -f apps/api/Dockerfile -t dineflow-api .
 ```
 
-It needs PostgreSQL 17 (with backups), Redis, S3-compatible storage and an SMTP account. Copy
+It needs PostgreSQL 17, Redis, S3-compatible storage and an SMTP account. Copy
 `apps/api/example.prod.env` into the server's secret store and fill in every value. Then:
 
 ```powershell
@@ -83,6 +83,12 @@ docker run -d --name dineflow-api --restart unless-stopped -p 3000:3000 --env-fi
 ```
 
 - Database migrations run by themselves when the API starts (one server at a time, with a lock).
+- **Automated backups:** in production (`BACKUP_ENABLED=true`, `BACKUP_RETENTION_DAYS=30`), the API
+  automatically runs a daily backup at **01:00 Sri Lanka time** (`database-backup-job`). It dumps
+  PostgreSQL with `pg_dump` (gzipped + SHA-256) and archives all tax documents, invoice requests and
+  RAMIS records into S3-compatible storage (`backups/db/` and `backups/documents/`), prunes archives
+  older than `BACKUP_RETENTION_DAYS`, and emails SUPER admins if a scheduled run fails. Open
+  **Platform > Backups** to view history, download an archive, or run a backup on demand.
 - The API **refuses to start** in production if a secret is missing, short or a development value, the
   database password is a default, an address is not https, or `RAMIS_ADAPTER=fake`. It lists every problem.
 - Put it behind HTTPS (Nginx, a load balancer or Cloudflare) and set `TRUST_PROXY`. Tills only connect over https.
@@ -102,8 +108,9 @@ Add the dashboard's address to the API's `ALLOWED_ORIGINS`.
 
 ## 5. After going live
 
-- Check `GET /health` and the dashboard's **Tax invoices** page every day: documents waiting for manual
-  filing, and blocked invoice requests (the legal limit to issue is 28 days).
-- Back up PostgreSQL every day and test a restore every month. Tills keep their own encrypted backups (Stage 4).
+- Check `GET /health`, **Platform > Backups**, and the dashboard's **Tax invoices** page every day:
+  confirm the nightly backup succeeded, check documents waiting for manual filing, and check blocked
+  invoice requests (the legal limit to issue is 28 days).
+- Test a restore from **Platform > Backups** into a staging PostgreSQL database every month (`gunzip -c dineflow-db-*.sql.gz | psql "$TEST_DB_URL"`). Tills keep their own encrypted backups (Stage 4).
 - Keep IRD's RAMIS page under watch. When IRD publishes the Web API specification and the POS rules
   (section 64B), the RAMIS adapter and the till rules are updated in a new stage, with the tax adviser.

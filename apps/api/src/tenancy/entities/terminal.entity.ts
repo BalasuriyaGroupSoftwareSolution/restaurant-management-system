@@ -56,6 +56,10 @@ export class TerminalEntity extends TenantOwnedEntity {
   @Column({ type: 'timestamptz', nullable: true })
   lastSeenAt!: Date | null;
 
+  /** Version of the POS desktop app reported on check-in (e.g. "0.1.0"). */
+  @Column({ type: 'varchar', length: 32, nullable: true })
+  appVersion!: string | null;
+
   /** When it was disabled or reported lost. */
   @Column({ type: 'timestamptz', nullable: true })
   deactivatedAt!: Date | null;

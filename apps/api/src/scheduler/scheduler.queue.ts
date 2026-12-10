@@ -18,3 +18,15 @@ export const CLEANUP_EXPIRED_DATA_JOB = 'cleanup-expired-data-job';
  * Runs every hour.
  */
 export const SCHEDULER_HEARTBEAT_JOB = 'scheduler-heartbeat-job';
+
+/**
+ * Stage 13: daily subscription status check (trial/paid period ended -> past due
+ * -> suspended) and payment reminders. Runs at 00:30 Sri Lanka time, after service.
+ */
+export const SUBSCRIPTION_DAILY_CHECK_JOB = 'subscription-daily-check-job';
+
+/**
+ * Automated daily cloud PostgreSQL and tax-document backup to S3/Garage.
+ * Runs at 01:00 Sri Lanka time, after service and subscription checks.
+ */
+export const DATABASE_BACKUP_JOB = 'database-backup-job';

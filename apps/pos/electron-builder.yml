@@ -24,6 +24,10 @@ asarUnpack:
   - '**/*.node'
 # One file name without spaces, so it can be attached to a GitHub release and linked.
 artifactName: DineFlow-POS-Setup-${version}.${ext}
+generateUpdatesFilesForAllChannels: true
+publish:
+  provider: generic
+  url: https://api.dineflow.local/pos-updates
 win:
   target:
     - target: nsis

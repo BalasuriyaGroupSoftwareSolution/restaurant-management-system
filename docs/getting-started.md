@@ -47,4 +47,6 @@ Sign in with `dineflow.admin@balasuriya-software.com` / `admin@Template.123`.
 5. Choose a staff member, type the PIN, and sell.
 6. Back in the dashboard: **Orders from tills**, **Reports**, **Stock**, **Tax invoices**.
 
+Balasuriya Group's Platform area (plans, trials, suspending, payments): [`platform-admin.md`](platform-admin.md).
+
 Publishing to GitHub, the installer and a real server: [`release.md`](release.md).

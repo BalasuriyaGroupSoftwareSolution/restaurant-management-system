@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Header } from '../../Common/Header/Header';
 import { dfApi } from '../../../API/dineflowApi';
 import { PORTAL_ROUTES } from '../Routes/definitions/portal-routes.def';
 import type { Branch, Membership } from '../Menu/menu.types';
@@ -148,7 +147,6 @@ export const SetupPage = () => {
 
   return (
     <div>
-      <Header brandTitle="DineFlow" dashboardPath={`/${PORTAL_ROUTES.DASHBOARD}`} settingsPath={`/${PORTAL_ROUTES.SETTINGS}`} />
       <main className="container menu-page">
         <div className="card">
           <h2>Restaurant setup</h2>

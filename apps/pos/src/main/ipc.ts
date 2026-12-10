@@ -249,4 +249,11 @@ export function registerIpc(
     }
     return pos().restore(text(file, 80));
   });
+  handle(IpcChannel.UPDATE_CHECK, () => pos().checkForUpdate());
+  handle(IpcChannel.UPDATE_INSTALL, () => {
+    if (!pos().pin.can('settings.manage')) {
+      return { ok: false, message: 'Only a manager with settings permission can install an update' };
+    }
+    return pos().installUpdate();
+  });
 }

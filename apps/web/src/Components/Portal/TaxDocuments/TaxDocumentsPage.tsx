@@ -1,11 +1,9 @@
 import { useEffect, useState } from 'react';
 import { formatMinor } from '@dineflow/tax-core';
 import { TENANT_HEADER } from '@dineflow/shared-types';
-import { Header } from '../../Common/Header/Header';
 import { dfApi } from '../../../API/dineflowApi';
 import { APIMethods } from '../../../API/ApiMethods';
 import { API_URL } from '../../../constants';
-import { PORTAL_ROUTES } from '../Routes/definitions/portal-routes.def';
 import type { Branch, Membership } from '../Menu/menu.types';
 import '../Menu/Menu.scss';
 
@@ -193,7 +191,6 @@ export const TaxDocumentsPage = () => {
 
   return (
     <div>
-      <Header brandTitle="DineFlow" dashboardPath={`/${PORTAL_ROUTES.DASHBOARD}`} settingsPath={`/${PORTAL_ROUTES.SETTINGS}`} />
       <main className="container menu-page">
         <div className="card menu-toolbar">
           <label>

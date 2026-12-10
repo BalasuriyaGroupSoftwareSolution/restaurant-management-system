@@ -13,7 +13,7 @@ import { StaffRole, TENANT_HEADER, TenantStatus } from '@dineflow/shared-types';
 import { StaffMemberEntity } from '../entities/staff-member.entity.js';
 import { TenantEntity } from '../entities/tenant.entity.js';
 import type { TokenPayload } from '../../auth/interfaces/token-payload.interface.js';
-import { TENANT_ROLES_KEY, type RequestWithTenant } from './tenant-context.js';
+import { ALLOW_SUSPENDED_KEY, TENANT_ROLES_KEY, type RequestWithTenant } from './tenant-context.js';
 
 
 /**
@@ -52,8 +52,14 @@ export class TenantContextGuard implements CanActivate {
     if (!tenant || !member) {
       throw new ForbiddenException('You are not a member of this tenant');
     }
-    if (tenant.status !== TenantStatus.ACTIVE) {
-      throw new ForbiddenException('This tenant is suspended');
+    const allowSuspended = this.reflector.getAllAndOverride<boolean | undefined>(ALLOW_SUSPENDED_KEY, [
+      context.getHandler(),
+      context.getClass(),
+    ]);
+    if (tenant.status !== TenantStatus.ACTIVE && !allowSuspended) {
+      throw new ForbiddenException(
+        'This restaurant is suspended. The owner can see why, and how to pay, on the Billing page.',
+      );
     }
 
     const roles =

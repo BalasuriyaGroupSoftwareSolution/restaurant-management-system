@@ -18,6 +18,7 @@ import type { TenantContext } from '../context/tenant-context.js';
 import { assertBranchAccess } from '../context/roles.js';
 import { isUniqueViolation } from '../db-errors.js';
 import type { CreateTerminalDto, PairTerminalDto } from './terminal.dto.js';
+import { PlanLimitsService } from '../../platform/plan-limits.service.js';
 
 /** No 0/O or 1/I, so codes read aloud over the phone are not mistyped. */
 const PAIRING_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -35,6 +36,7 @@ export class TerminalService {
     private readonly repo: Repository<TerminalEntity>,
     @InjectRepository(BranchEntity)
     private readonly branchRepo: Repository<BranchEntity>,
+    private readonly limits: PlanLimitsService,
   ) {}
 
   list(ctx: TenantContext, branchId?: string): Promise<TerminalEntity[]> {
@@ -63,6 +65,7 @@ export class TerminalService {
     if (!branch.active) {
       throw new BadRequestException('Cannot add a terminal to an inactive branch');
     }
+    await this.limits.assertCanAddTerminal(ctx.tenantId);
 
     const terminal = this.repo.create({
       tenantId: ctx.tenantId,
@@ -174,11 +177,11 @@ export class TerminalService {
   }
 
   /**
-   * Checks a `Device <terminalId>.<secret>` credential. Returns the terminal,
-   * or null when the credential is wrong, the terminal is disabled or lost, or
-   * its tenant is suspended.
+   * Checks a `Device <terminalId>.<secret>` credential. Returns the terminal and
+   * whether its tenant is active, or null when the credential is wrong or the
+   * terminal is disabled or lost.
    */
-  async authenticateDevice(terminalId: string, secret: string): Promise<TerminalEntity | null> {
+  async authenticateDevice(terminalId: string, secret: string): Promise<{ terminal: TerminalEntity; tenantActive: boolean } | null> {
     const terminal = await this.repo.findOne({ where: { id: terminalId } });
     if (
       !terminal ||
@@ -191,7 +194,7 @@ export class TerminalService {
     const tenant = await this.dataSource
       .getRepository(TenantEntity)
       .findOne({ where: { id: terminal.tenantId } });
-    if (!tenant || tenant.status !== TenantStatus.ACTIVE) {
+    if (!tenant) {
       return null;
     }
 
@@ -199,6 +202,19 @@ export class TerminalService {
     if (!terminal.lastSeenAt || now - terminal.lastSeenAt.getTime() > LAST_SEEN_WRITE_INTERVAL_MS) {
       terminal.lastSeenAt = new Date(now);
       await this.repo.update({ id: terminal.id }, { lastSeenAt: terminal.lastSeenAt });
+    }
+    // Stage 13: a suspended restaurant's till is still a valid till. It may check
+    // in and read (so it keeps selling offline); only uploads are refused (@DeviceWrite).
+    // Answering 401 here would make the till think it was disabled and stop selling.
+    return { terminal, tenantActive: tenant.status === TenantStatus.ACTIVE };
+  }
+
+  /** Records the POS desktop version reported on check-in when it changes. */
+  async recordAppVersion(terminal: TerminalEntity, rawVersion?: string): Promise<TerminalEntity> {
+    const version = rawVersion?.trim().slice(0, 32) || null;
+    if (version && version !== terminal.appVersion) {
+      terminal.appVersion = version;
+      await this.repo.update({ id: terminal.id }, { appVersion: version });
     }
     return terminal;
   }

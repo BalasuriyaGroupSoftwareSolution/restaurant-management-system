@@ -8,6 +8,7 @@
 | Acceptance tests for each stage (must pass before the next stage starts) | [`docs/acceptance/`](acceptance/) |
 | **Start here**: run DineFlow on a PC and make the first sale | [`docs/getting-started.md`](getting-started.md) |
 | Publishing: GitHub, Windows POS installer, cloud server, dashboard | [`docs/release.md`](release.md) |
+| Platform level (Stage 13): Balasuriya Group admin, plans, trials, suspending, payments | [`docs/platform-admin.md`](platform-admin.md) |
 | Web app | [`apps/web/README.md`](../apps/web/README.md) |
 
 Architecture decisions are recorded here as `docs/decisions/NNNN-title.md` from Stage 2 onwards.

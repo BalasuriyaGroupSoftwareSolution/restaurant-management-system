@@ -1,8 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Header } from '../../Common/Header/Header';
 import { API_URL } from '../../../constants';
 import { dfApi } from '../../../API/dineflowApi';
-import { PORTAL_ROUTES } from '../Routes/definitions/portal-routes.def';
 import { useTenantBranch } from './useTenantBranch';
 import '../Menu/Menu.scss';
 
@@ -12,6 +10,7 @@ interface Till {
   code: string;
   status: 'UNPAIRED' | 'ACTIVE' | 'DISABLED' | 'LOST';
   deviceLabel: string | null;
+  appVersion?: string | null;
   pairedAt: string | null;
   lastSeenAt: string | null;
   pairingCodeExpiresAt: string | null;
@@ -90,7 +89,6 @@ export const TillsPage = () => {
 
   return (
     <div>
-      <Header brandTitle="DineFlow" dashboardPath={`/${PORTAL_ROUTES.DASHBOARD}`} settingsPath={`/${PORTAL_ROUTES.SETTINGS}`} />
       <main className="container menu-page">
         <div className="card menu-toolbar">
           <label>
@@ -147,6 +145,7 @@ export const TillsPage = () => {
                 <th>Name</th>
                 <th>Status</th>
                 <th>Computer</th>
+                <th>Version</th>
                 <th>Last seen</th>
                 <th />
               </tr>
@@ -160,6 +159,7 @@ export const TillsPage = () => {
                     <td>{t.name}</td>
                     <td>{STATUS_TEXT[t.status]}</td>
                     <td>{t.deviceLabel ?? ''}</td>
+                    <td>{t.appVersion ? `v${t.appVersion}` : ''}</td>
                     <td>{when(t.lastSeenAt)}</td>
                     <td>
                       {!outOfService && (
@@ -181,7 +181,7 @@ export const TillsPage = () => {
               })}
               {tills.length === 0 && (
                 <tr>
-                  <td colSpan={6}>No tills yet.</td>
+                  <td colSpan={7}>No tills yet.</td>
                 </tr>
               )}
             </tbody>

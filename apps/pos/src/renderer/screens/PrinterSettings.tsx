@@ -16,12 +16,12 @@ export function PrinterSettings() {
     };
   }, []);
 
-  const field = 'rounded border p-2';
+  const field = 'df-input w-auto';
   return (
-    <details className="rounded-xl bg-white p-6 shadow">
+    <details className="df-card p-6" open>
       <summary className="cursor-pointer text-lg font-bold">Receipt printer</summary>
       <div className="flex flex-wrap items-end gap-3 pt-3">
-        <label className="flex flex-col text-sm">
+        <label className="df-label">
           Printer type
           <select
             aria-label="Printer type"
@@ -45,15 +45,15 @@ export function PrinterSettings() {
         </label>
         {config.type === 'NETWORK' && (
           <>
-            <label className="flex flex-col text-sm">
+            <label className="df-label">
               IP address
               <input aria-label="Printer IP" className={field} value={config.host} onChange={(e) => setConfig({ ...config, host: e.target.value })} />
             </label>
-            <label className="flex flex-col text-sm">
+            <label className="df-label">
               Port
               <input aria-label="Printer port" className={`${field} w-24`} inputMode="numeric" value={config.port} onChange={(e) => setConfig({ ...config, port: Number(e.target.value) || 0 })} />
             </label>
-            <label className="flex flex-col text-sm">
+            <label className="df-label">
               Paper
               <select className={field} value={config.columns} onChange={(e) => setConfig({ ...config, columns: Number(e.target.value) as 32 | 48 })}>
                 <option value={48}>80 mm</option>
@@ -64,7 +64,7 @@ export function PrinterSettings() {
         )}
         {config.type === 'SYSTEM' && (
           <>
-            <label className="flex flex-col text-sm">
+            <label className="df-label">
               Windows printer
               <select className={field} value={config.deviceName} onChange={(e) => setConfig({ ...config, deviceName: e.target.value })}>
                 {system.map((p) => (
@@ -74,7 +74,7 @@ export function PrinterSettings() {
                 ))}
               </select>
             </label>
-            <label className="flex flex-col text-sm">
+            <label className="df-label">
               Paper
               <select className={field} value={config.widthMm} onChange={(e) => setConfig({ ...config, widthMm: Number(e.target.value) as 58 | 80 })}>
                 <option value={80}>80 mm</option>
@@ -83,14 +83,14 @@ export function PrinterSettings() {
             </label>
           </>
         )}
-        <button type="button" className="rounded-lg bg-slate-900 px-4 py-2 font-bold text-white" onClick={() => void window.dineflow.printer.set(config).then((r) => setMessage(r.ok ? 'Saved' : r.message))}>
+        <button type="button" className="df-btn df-btn-dark h-11" onClick={() => void window.dineflow.printer.set(config).then((r) => setMessage(r.ok ? 'Saved' : r.message))}>
           Save
         </button>
-        <button type="button" className="rounded-lg bg-slate-100 px-4 py-2 font-bold" onClick={() => void window.dineflow.printer.test().then((r) => setMessage(r.ok ? 'Test page sent' : r.message))}>
+        <button type="button" className="df-btn df-btn-light h-11" onClick={() => void window.dineflow.printer.test().then((r) => setMessage(r.ok ? 'Test page sent' : r.message))}>
           Print test
         </button>
       </div>
-      {message && <p className="pt-2">{message}</p>}
+      {message && <p className="pt-2 text-sm text-gray-600">{message}</p>}
       <KitchenPrinters />
     </details>
   );
@@ -127,26 +127,26 @@ function KitchenPrinters() {
         ))}
       </ul>
       <div className="flex flex-wrap items-end gap-2 pt-2">
-        <label className="flex flex-col text-sm">
+        <label className="df-label">
           Station
-          <input aria-label="Kitchen station" className="rounded border p-2" value={station} onChange={(e) => setStation(e.target.value)} />
+          <input aria-label="Kitchen station" className="df-input" value={station} onChange={(e) => setStation(e.target.value)} />
         </label>
-        <label className="flex flex-col text-sm">
+        <label className="df-label">
           Printer IP
-          <input aria-label="Kitchen printer IP" className="rounded border p-2" value={host} onChange={(e) => setHost(e.target.value)} />
+          <input aria-label="Kitchen printer IP" className="df-input" value={host} onChange={(e) => setHost(e.target.value)} />
         </label>
-        <label className="flex flex-col text-sm">
+        <label className="df-label">
           Port
-          <input aria-label="Kitchen printer port" className="w-24 rounded border p-2" value={port} onChange={(e) => setPort(e.target.value)} />
+          <input aria-label="Kitchen printer port" className="df-input w-24" value={port} onChange={(e) => setPort(e.target.value)} />
         </label>
-        <button type="button" className="rounded-lg bg-slate-900 px-4 py-2 font-bold text-white" onClick={() => save({ type: 'NETWORK', host, port: Number(port) || 0, columns: 48 })}>
+        <button type="button" className="df-btn df-btn-dark h-11" onClick={() => save({ type: 'NETWORK', host, port: Number(port) || 0, columns: 48 })}>
           Save printer
         </button>
-        <button type="button" className="rounded-lg bg-slate-100 px-4 py-2 font-bold" onClick={() => save({ type: 'NONE' })}>
+        <button type="button" className="df-btn df-btn-light h-11" onClick={() => save({ type: 'NONE' })}>
           Screen only
         </button>
       </div>
-      {message && <p className="pt-2">{message}</p>}
+      {message && <p className="pt-2 text-sm text-gray-600">{message}</p>}
     </div>
   );
 }
