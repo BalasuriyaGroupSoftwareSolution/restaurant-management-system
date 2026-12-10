@@ -26,6 +26,7 @@ import { TenantEntity } from '../tenancy/entities/tenant.entity.js';
 import { TerminalEntity } from '../tenancy/entities/terminal.entity.js';
 import { MenuCategoryEntity } from '../catalog/entities/menu-category.entity.js';
 import { ProductEntity } from '../catalog/entities/product.entity.js';
+import { ProductVariantEntity } from '../catalog/entities/product-variant.entity.js';
 import {
   SalesOrderEntity,
   TaxCheck,
@@ -429,6 +430,67 @@ export class SeedService {
       order.taxCheckDetail = null;
       await orderRepo.save(order);
       sampleOrders.push(order);
+    }
+
+    // Items with types and portions, the way Sri Lankan restaurants price rice and kottu.
+    // Each combination is a variant with its own full price; the till shows Type
+    // and Portion as two rows of big buttons. (No sample orders for these.)
+    const optionItems = [
+      {
+        name: 'Fried Rice',
+        description: 'Fried rice with vegetables',
+        sku: 'DEMO-004',
+        option1Name: 'Type',
+        option2Name: 'Portion',
+        portions: ['Normal', 'Full'],
+        prices: { Chicken: [95000, 145000], Egg: [75000, 115000], Mix: [110000, 165000] } as Record<string, number[]>,
+      },
+      {
+        name: 'Kottu',
+        description: 'Chopped godamba roti with vegetables',
+        sku: 'DEMO-005',
+        option1Name: 'Type',
+        option2Name: 'Portion',
+        portions: ['1 portion', '2 portions', '4 portions'],
+        prices: { Chicken: [120000, 230000, 440000], Egg: [90000, 170000, 330000], Cheese: [140000, 270000, 520000] } as Record<string, number[]>,
+      },
+    ];
+    const variantRepo = manager.getRepository(ProductVariantEntity);
+    for (const [index, data] of optionItems.entries()) {
+      const product = new ProductEntity();
+      product.tenantId = restaurant.id;
+      product.archivedAt = null;
+      product.categoryId = mains.id;
+      product.name = data.name;
+      product.description = data.description;
+      product.sku = data.sku;
+      product.barcode = null;
+      product.taxCategory = 'STANDARD';
+      product.priceMode = 'INCLUSIVE';
+      product.unitCode = 'PLATE';
+      // The till sells a variant's price; this is only the lowest one, for lists.
+      product.priceMinor = Math.min(...Object.values(data.prices).flat());
+      product.sortOrder = productData.length + index;
+      product.kitchenStation = 'MAIN';
+      product.option1Name = data.option1Name;
+      product.option2Name = data.option2Name;
+      await productRepo.save(product);
+      let sortOrder = 0;
+      for (const [type, prices] of Object.entries(data.prices)) {
+        for (const [i, portion] of data.portions.entries()) {
+          const variant = new ProductVariantEntity();
+          variant.tenantId = restaurant.id;
+          variant.archivedAt = null;
+          variant.productId = product.id;
+          variant.name = `${type} · ${portion}`;
+          variant.option1 = type;
+          variant.option2 = portion;
+          variant.priceMinor = prices[i]!;
+          variant.sortOrder = sortOrder++;
+          await variantRepo.save(variant);
+        }
+      }
+      products.push(product);
     }
 
     this.logger.log(`Sample restaurant seeded: ${restaurant.name}`);

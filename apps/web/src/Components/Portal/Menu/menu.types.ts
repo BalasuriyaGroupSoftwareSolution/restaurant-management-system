@@ -20,6 +20,9 @@ export interface Variant {
   id: string;
   name: string;
   priceMinor: number;
+  /** Its value in the product's option rows, e.g. "Chicken" and "Full". null = a plain size. */
+  option1: string | null;
+  option2: string | null;
 }
 
 export interface Product {
@@ -31,6 +34,9 @@ export interface Product {
   unitCode: string;
   priceMinor: number;
   sku: string | null;
+  /** Titles of the option rows on the till, e.g. "Type" and "Portion". null = none. */
+  option1Name: string | null;
+  option2Name: string | null;
   variants: Variant[];
 }
 

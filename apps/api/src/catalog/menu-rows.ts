@@ -39,6 +39,8 @@ export const toProductRow = (p: ProductEntity, links: ProductModifierGroupEntity
   priceMinor: p.priceMinor,
   sortOrder: p.sortOrder,
   kitchenStation: p.kitchenStation,
+  option1Name: p.option1Name,
+  option2Name: p.option2Name,
   archivedAt: iso(p.archivedAt),
   modifierGroupIds: links
     .filter((l) => l.productId === p.id)
@@ -52,6 +54,8 @@ export const toVariantRow = (v: ProductVariantEntity): ProductVariantRow => ({
   name: v.name,
   priceMinor: v.priceMinor,
   sortOrder: v.sortOrder,
+  option1: v.option1,
+  option2: v.option2,
   archivedAt: iso(v.archivedAt),
 });
 

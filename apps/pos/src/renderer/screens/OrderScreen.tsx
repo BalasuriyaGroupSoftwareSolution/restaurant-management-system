@@ -1,30 +1,58 @@
-import { useEffect, useState, type ComponentType } from 'react';
-import { Armchair, Bike, ChefHat, CreditCard, Minus, Plus, Printer, ReceiptText, Search, ShoppingBag, Trash2, UtensilsCrossed } from 'lucide-react';
-import type { BranchMenu, BranchMenuProduct } from '@dineflow/shared-types';
+import { useEffect, useRef, useState, type ComponentType } from 'react';
+import { Armchair, Bike, ChefHat, CreditCard, Minus, Pencil, Plus, Printer, ReceiptText, Search, ShoppingBag, Trash2, UtensilsCrossed } from 'lucide-react';
+import { findVariant, type BranchMenu, type BranchMenuProduct, type BranchMenuVariant } from '@dineflow/shared-types';
 import { formatMinor } from '@dineflow/tax-core';
 import type { InvoiceOutcome, PayResult, StaffTile } from '../../shared/ipc-contract';
 import { PayDialog } from './PayDialog';
 import { Dialog, Notice, cn } from '../ui';
+import { matchProducts, parseQuickEntry } from '../quick-entry';
 import type { Approval, NewOrderInput, OrderChannel, OrderResult, OrderSummary, PosOrder } from '../../shared/orders';
 
 const CHANNEL_TEXT: Record<OrderChannel, string> = { DINE_IN: 'Dine in', TAKEAWAY: 'Takeaway', DELIVERY: 'Delivery' };
 const CHANNEL_ICON: Record<OrderChannel, ComponentType<{ size?: number }>> = { DINE_IN: Armchair, TAKEAWAY: ShoppingBag, DELIVERY: Bike };
 const btn = 'df-btn';
+/** Shown for an order with no customer name or table: most sales are walk-ins. */
+const WALK_IN = 'Walk-in';
+/** The till remembers the last order type it was set to (Takeaway, Dine in or Delivery). */
+const MODE_KEY = 'dineflow.till.mode';
 
 /** An action that may need a manager's PIN. It is retried with the approval once given. */
 type Pending = { title: string; run: (approval?: Approval) => Promise<OrderResult> };
+/** The details dialog, either for the order on screen or for a new delivery order (orderId null). */
+type Details = { input: NewOrderInput; orderId: string | null; then?: (order: PosOrder) => void };
+
+const isEditable = (o: PosOrder | null): o is PosOrder => !!o && (o.status === 'OPEN' || o.status === 'SENT_TO_KITCHEN');
+const detailsOf = (o: PosOrder): NewOrderInput => ({
+  channel: o.channel,
+  tableLabel: o.tableLabel,
+  guests: o.guests,
+  customerName: o.customerName,
+  customerPhone: o.customerPhone,
+  deliveryAddress: o.deliveryAddress,
+  note: o.note,
+});
+/** "Table 4", the customer's name, or "Walk-in". */
+export const orderWho = (o: { tableLabel: string | null; customerName: string | null }) =>
+  [o.tableLabel ? `Table ${o.tableLabel}` : null, o.customerName].filter(Boolean).join(' · ') || WALK_IN;
 
 /**
- * Stage 6 order screen. Every change goes to the main process, which saves it
- * (with its outbox entry) before answering, so what is on screen is always what is on disk.
+ * The till's selling screen. Built for continuous selling: there is no
+ * "start order" step. Tapping an item (or typing it in the quick entry box)
+ * starts a walk-in order of the chosen type if none is on screen. After Pay
+ * or Send to kitchen the screen clears for the next customer, and unpaid
+ * orders wait in the queue strip until someone taps them.
+ *
+ * Every change goes to the main process, which saves it (with its outbox
+ * entry) before answering, so what is on screen is always what is on disk.
  */
 export function OrderScreen({ menuVersion, online, cardProvider }: { menuVersion: string | null; online: boolean; cardProvider: boolean }) {
   const [menu, setMenu] = useState<BranchMenu | null>(null);
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const [open, setOpen] = useState<OrderSummary[]>([]);
   const [order, setOrder] = useState<PosOrder | null>(null);
-  const [newOrder, setNewOrder] = useState<NewOrderInput | null>(null);
-  const [picking, setPicking] = useState<BranchMenuProduct | null>(null);
+  const [mode, setMode] = useState<OrderChannel>(() => (localStorage.getItem(MODE_KEY) as OrderChannel | null) ?? 'TAKEAWAY');
+  const [details, setDetails] = useState<Details | null>(null);
+  const [picking, setPicking] = useState<{ product: BranchMenuProduct; quantity: number } | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
@@ -33,6 +61,8 @@ export function OrderScreen({ menuVersion, online, cardProvider }: { menuVersion
   const [showPaid, setShowPaid] = useState(false);
   const [recent, setRecent] = useState<OrderSummary[]>([]);
   const [search, setSearch] = useState('');
+  const entry = useRef<HTMLInputElement>(null);
+  const dialogOpen = !!(details || picking || pending || paying || paid);
 
   useEffect(() => {
     let live = true;
@@ -51,40 +81,104 @@ export function OrderScreen({ menuVersion, online, cardProvider }: { menuVersion
     };
   }, [tick]);
 
+  // Typing anywhere on the screen (or a barcode scanner) goes into the quick entry box.
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (dialogOpen || e.ctrlKey || e.altKey || e.metaKey || e.key.length !== 1) return;
+      if (target && ['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+      entry.current?.focus();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [dialogOpen]);
+
   if (!menu) return <p className="text-gray-600">The menu has not been downloaded yet.</p>;
   const money = (minor: number) => `${menu.currencyCode} ${formatMinor(minor, 2)}`;
   const current = categoryId ?? menu.categories[0]?.id ?? null;
+  const focusEntry = () => setTimeout(() => entry.current?.focus(), 0);
 
-  const apply = async (title: string, run: (approval?: Approval) => Promise<OrderResult>, approval?: Approval) => {
+  /** Runs an order action; true when it was saved. */
+  const apply = async (title: string, run: (approval?: Approval) => Promise<OrderResult>, approval?: Approval): Promise<boolean> => {
     const result = await run(approval);
     if (result.ok) {
       setOrder(result.order);
       setPending(null);
       setMessage(result.notice ?? null);
       setTick((t) => t + 1);
-    } else if (result.needsApproval && !approval) {
+      return true;
+    }
+    if (result.needsApproval && !approval) {
       setPending({ title, run });
       setMessage(result.message);
     } else {
       setMessage(result.message);
     }
+    return false;
   };
 
-  const addProduct = (p: BranchMenuProduct) => {
-    if (!order) return setMessage('Start an order first.');
-    if (p.variants.length > 0 || p.modifierGroupIds.length > 0) return setPicking(p);
-    void apply('Add item', () => window.dineflow.orders.addLine(order.id, { productId: p.id, quantity: 1 }));
+  const startOrder = async (input: NewOrderInput): Promise<PosOrder | null> => {
+    const result = await window.dineflow.orders.create(input);
+    if (!result.ok) {
+      setMessage(result.message);
+      return null;
+    }
+    setOrder(result.order);
+    setTick((t) => t + 1);
+    return result.order;
   };
 
-  const query = search.trim().toLowerCase();
-  const products = menu.products.filter((p) => (query ? p.name.toLowerCase().includes(query) : p.categoryId === current));
+  /**
+   * Runs `then` with the order on screen, or first starts a walk-in order of
+   * the chosen type. A delivery order needs a phone and an address, so for
+   * that one the details dialog opens first.
+   */
+  const withOrder = async (then: (o: PosOrder) => void) => {
+    if (isEditable(order)) return then(order);
+    if (mode === 'DELIVERY') return setDetails({ input: { channel: 'DELIVERY' }, orderId: null, then });
+    const started = await startOrder({ channel: mode });
+    if (started) then(started);
+  };
+
+  const addLine = (productId: string, quantity: number, variantId: string | null = null, modifierIds: string[] = []) =>
+    void withOrder((o) => {
+      void apply('Add item', () => window.dineflow.orders.addLine(o.id, { productId, variantId, modifierIds, quantity }));
+      focusEntry();
+    });
+
+  /** Plain items go straight in; items with types, portions, sizes or extras open the picker. */
+  const addProduct = (p: BranchMenuProduct, quantity = 1) => {
+    if (p.variants.length > 0 || p.modifierGroupIds.length > 0) return setPicking({ product: p, quantity });
+    addLine(p.id, quantity);
+  };
+
+  /** Switching type changes the order being built too (not orders already in the queue). */
+  const chooseMode = (c: OrderChannel) => {
+    setMode(c);
+    localStorage.setItem(MODE_KEY, c);
+    if (!isEditable(order) || order.channel === c) return;
+    if (c === 'DELIVERY') return setDetails({ input: { ...detailsOf(order), channel: c }, orderId: order.id });
+    void apply('Change order type', () => window.dineflow.orders.updateDetails(order.id, { ...detailsOf(order), channel: c }));
+  };
+
+  /** Parks the order on screen in the queue and clears the screen for the next customer. */
+  const nextOrder = () => {
+    setOrder(null);
+    setMessage(null);
+    setShowPaid(false);
+    focusEntry();
+  };
+
+  const { quantity, text } = parseQuickEntry(search);
+  const matches = text ? matchProducts(menu.products, text) : [];
+  const products = text ? matches : menu.products.filter((p) => p.categoryId === current);
   const list = showPaid ? recent : open;
+  const shownMode = isEditable(order) ? order.channel : mode;
 
   return (
-    <section className="flex min-h-[36rem] flex-1 gap-4">
+    <section className="flex min-h-0 flex-1 gap-3">
       {/* Categories */}
-      <nav className="df-card flex w-28 shrink-0 flex-col gap-2 overflow-y-auto p-2 xl:w-44 xl:p-3">
-        <div className="px-2 pb-1 text-[11px] font-bold text-gray-400 uppercase">Categories</div>
+      <nav className="df-card flex w-24 shrink-0 flex-col gap-2 overflow-y-auto p-2 xl:w-40 xl:p-3">
         {menu.categories.map((c) => (
           <button
             key={c.id}
@@ -94,101 +188,145 @@ export function OrderScreen({ menuVersion, online, cardProvider }: { menuVersion
               setSearch('');
             }}
             className={cn(
-              'flex flex-col items-center gap-1 rounded-2xl px-2 py-3.5 text-center text-xs font-semibold transition',
-              c.id === current && !query ? 'bg-ink text-white shadow-lg' : 'bg-gray-50 text-gray-600 hover:bg-gray-100',
+              'flex flex-col items-center gap-1 rounded-2xl px-2 py-3 text-center text-xs font-semibold transition',
+              c.id === current && !text ? 'bg-ink text-white shadow-lg' : 'bg-gray-50 text-gray-600 hover:bg-gray-100',
             )}
           >
-            <UtensilsCrossed size={22} />
+            <UtensilsCrossed size={20} />
             {c.name}
           </button>
         ))}
       </nav>
 
-      {/* New order, open orders, menu */}
-      <div className="flex min-w-0 flex-1 flex-col gap-3">
+      {/* Order type, quick entry, queue, menu */}
+      <div className="flex min-w-0 flex-1 flex-col gap-2">
+        {/* On a small till (1024x768) the quick entry box drops to its own full-width row. */}
         <div className="flex flex-wrap items-center gap-2">
-          {(['DINE_IN', 'TAKEAWAY', 'DELIVERY'] as const).map((c) => {
-            const Icon = CHANNEL_ICON[c];
-            return (
-              <button key={c} type="button" className="df-btn df-btn-dark" onClick={() => setNewOrder({ channel: c })}>
-                <Icon size={18} />
-                New {CHANNEL_TEXT[c].toLowerCase()}
-              </button>
-            );
-          })}
-          <div className="relative ml-auto min-w-48 flex-1">
+          <div className="flex shrink-0 gap-1 rounded-xl bg-gray-100 p-1" role="group" aria-label="Order type">
+            {(['TAKEAWAY', 'DINE_IN', 'DELIVERY'] as const).map((c) => {
+              const Icon = CHANNEL_ICON[c];
+              return (
+                <button
+                  key={c}
+                  type="button"
+                  aria-pressed={shownMode === c}
+                  className={cn('flex h-10 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold', shownMode === c ? 'bg-ink text-white shadow' : 'text-gray-600')}
+                  onClick={() => chooseMode(c)}
+                >
+                  <span className="hidden xl:inline">
+                    <Icon size={16} />
+                  </span>
+                  {CHANNEL_TEXT[c]}
+                </button>
+              );
+            })}
+          </div>
+          <button type="button" className="df-btn df-btn-dark h-12 shrink-0 px-3" onClick={nextOrder}>
+            <Plus size={16} />
+            New
+          </button>
+          <div className="relative min-w-0 grow basis-64">
             <Search size={18} className="absolute top-3 left-3 text-gray-400" />
-            <input aria-label="Search menu" className="df-input pl-10" placeholder="Search food items…" value={search} onChange={(e) => setSearch(e.target.value)} />
+            <input
+              ref={entry}
+              aria-label="Quick entry"
+              className="df-input pl-10"
+              placeholder="Item or code, Enter adds · 3*fri = 3"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') setSearch('');
+                if (e.key !== 'Enter') return;
+                const best = matches[0];
+                if (!best) return setMessage(text ? `Nothing matches "${text}".` : null);
+                setSearch('');
+                addProduct(best, quantity);
+              }}
+            />
           </div>
         </div>
 
-        <div className="df-card flex flex-col gap-2 p-2 xl:flex-row xl:items-center">
-          <div className="flex shrink-0 gap-1 self-start rounded-xl bg-gray-100 p-1">
-            <button type="button" className={cn('h-9 rounded-lg px-3 text-sm font-semibold', !showPaid ? 'bg-white text-ink shadow' : 'text-gray-500')} onClick={() => setShowPaid(false)}>
+        {/* The queue: open orders to switch between, or today's paid ones. */}
+        <div className="df-card flex items-center gap-2 p-1.5">
+          <div className="flex shrink-0 gap-1 rounded-xl bg-gray-100 p-1">
+            <button type="button" className={cn('h-8 rounded-lg px-2.5 text-sm font-semibold', !showPaid ? 'bg-white text-ink shadow' : 'text-gray-500')} onClick={() => setShowPaid(false)}>
               Open ({open.length})
             </button>
-            <button type="button" className={cn('h-9 rounded-lg px-3 text-sm font-semibold', showPaid ? 'bg-white text-ink shadow' : 'text-gray-500')} onClick={() => setShowPaid(true)}>
+            <button type="button" className={cn('h-8 rounded-lg px-2.5 text-sm font-semibold', showPaid ? 'bg-white text-ink shadow' : 'text-gray-500')} onClick={() => setShowPaid(true)}>
               Paid
             </button>
           </div>
-          <div className="flex min-w-0 flex-1 gap-2 overflow-x-auto">
-            {list.length === 0 && <span className="px-2 text-sm text-gray-400">{showPaid ? 'No paid orders yet.' : 'No open orders. Start one with the buttons above.'}</span>}
+          <div className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto">
+            {list.length === 0 && <span className="px-2 text-sm text-gray-400">{showPaid ? 'No paid orders yet.' : 'No open orders. Tap an item to start one.'}</span>}
             {list.map((o) => (
               <button
                 key={o.id}
                 type="button"
                 data-testid="open-order"
-                className={cn('shrink-0 rounded-xl border px-3 py-1.5 text-left', order?.id === o.id ? 'border-ink bg-ink text-white' : 'border-gray-200 bg-white hover:bg-gray-50')}
+                className={cn('shrink-0 rounded-xl border px-2.5 py-1 text-left', order?.id === o.id ? 'border-ink bg-ink text-white' : 'border-gray-200 bg-white hover:bg-gray-50')}
                 onClick={() => void window.dineflow.orders.get(o.id).then(setOrder)}
               >
                 <div className="text-sm font-bold">{o.receiptNo}</div>
-                <div className="text-xs opacity-75">
-                  {CHANNEL_TEXT[o.channel]} {o.tableLabel ?? o.customerName ?? ''} · {money(o.totalMinor)}
+                <div className="text-xs whitespace-nowrap opacity-75">
+                  {CHANNEL_TEXT[o.channel]} · {orderWho(o)} · {money(o.totalMinor)}
                 </div>
               </button>
             ))}
           </div>
         </div>
 
-        <div className="grid min-h-0 flex-1 auto-rows-max content-start gap-4 overflow-y-auto pb-2" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(168px, 1fr))' }}>
-          {products.map((p) => (
+        <div className="grid min-h-0 flex-1 auto-rows-max content-start gap-2.5 overflow-y-auto pb-2" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(132px, 1fr))' }}>
+          {products.map((p, i) => (
             <button
               key={p.id}
               type="button"
               data-testid="menu-item"
-              className="overflow-hidden rounded-2xl border border-gray-200/70 bg-white text-left shadow-sm transition hover:-translate-y-0.5 hover:shadow-lg active:scale-95"
-              onClick={() => addProduct(p)}
+              className={cn(
+                'flex min-h-24 flex-col justify-between rounded-2xl border bg-white p-3 text-left shadow-sm transition hover:shadow-lg active:scale-95',
+                text && i === 0 ? 'border-gold ring-2 ring-gold' : 'border-gray-200/70',
+              )}
+              onClick={() => addProduct(p, text ? quantity : 1)}
             >
-              <div className="grid h-20 place-items-center bg-gradient-to-br from-amber-50 to-orange-100 text-4xl font-black text-gold/70">{p.name.slice(0, 1).toUpperCase()}</div>
-              <div className="p-3">
-                <div className="text-sm leading-tight font-semibold">{p.name}</div>
+              <div className="text-sm leading-tight font-semibold">{p.name}</div>
+              <div className="mt-1">
                 {p.variants.length === 0 ? (
-                  <div className="mt-1 font-bold text-gold">{money(p.priceMinor)}</div>
+                  <div className="font-bold text-gold">{money(p.priceMinor)}</div>
                 ) : (
-                  p.variants.map((v) => (
-                    <div key={v.id} className="mt-0.5 text-xs font-semibold text-gold">
-                      {v.name}: {money(v.priceMinor)}
-                    </div>
-                  ))
+                  <>
+                    <div className="text-xs text-gray-500">{p.options.length > 0 ? p.options.map((o) => o.name).join(' · ') : `${p.variants.length} sizes`}</div>
+                    <div className="text-sm font-bold text-gold">from {money(Math.min(...p.variants.map((v) => v.priceMinor)))}</div>
+                  </>
                 )}
               </div>
             </button>
           ))}
-          {products.length === 0 && <p className="text-gray-400">{query ? 'Nothing matches that search.' : 'No items in this category.'}</p>}
+          {products.length === 0 && <p className="text-gray-400">{text ? 'Nothing matches that.' : 'No items in this category.'}</p>}
         </div>
       </div>
 
       {/* Current order */}
-      <aside className="df-card flex w-[320px] shrink-0 flex-col overflow-hidden xl:w-[390px]">
+      <aside className="df-card flex w-[300px] shrink-0 flex-col overflow-hidden xl:w-[380px]">
         {!order ? (
           <div className="grid flex-1 place-items-center p-6 text-center text-gray-400">
             <div>
               <ReceiptText size={44} className="mx-auto mb-2" />
-              Pick an open order or start a new one.
+              <div className="font-semibold text-gray-500">Ready for the next order</div>
+              <div className="text-sm">Tap an item to start a {CHANNEL_TEXT[mode].toLowerCase()} order.</div>
             </div>
           </div>
         ) : (
-          <Cart order={order} money={money} apply={apply} onPay={() => setPaying(true)} />
+          <Cart
+            order={order}
+            money={money}
+            apply={apply}
+            onPay={() => setPaying(true)}
+            onDetails={() => setDetails({ input: detailsOf(order), orderId: order.id })}
+            onSent={(sent) => {
+              // The kitchen has it; clear the screen for the next customer. It waits in the queue until paid.
+              nextOrder();
+              setMessage(`${sent.receiptNo} sent to kitchen. Ready for the next order.`);
+            }}
+          />
         )}
         {message && (
           <div className="p-3 pt-0">
@@ -199,25 +337,36 @@ export function OrderScreen({ menuVersion, online, cardProvider }: { menuVersion
         )}
       </aside>
 
-      {newOrder && (
-        <NewOrderDialog
-          input={newOrder}
-          onCancel={() => setNewOrder(null)}
+      {details && (
+        <DetailsDialog
+          input={details.input}
+          isNew={details.orderId === null}
+          onCancel={() => {
+            setDetails(null);
+            focusEntry();
+          }}
           onSave={(input) => {
-            setNewOrder(null);
-            void apply('New order', () => window.dineflow.orders.create(input));
+            const { orderId, then } = details;
+            setDetails(null);
+            focusEntry();
+            if (orderId) void apply('Order details', () => window.dineflow.orders.updateDetails(orderId, input));
+            else void startOrder(input).then((o) => o && then?.(o));
           }}
         />
       )}
-      {picking && order && (
+      {picking && (
         <PickDialog
-          product={picking}
+          product={picking.product}
+          quantity={picking.quantity}
           menu={menu}
           money={money}
-          onCancel={() => setPicking(null)}
-          onAdd={(variantId, modifierIds) => {
+          onCancel={() => {
             setPicking(null);
-            void apply('Add item', () => window.dineflow.orders.addLine(order.id, { productId: picking.id, variantId, modifierIds, quantity: 1 }));
+            focusEntry();
+          }}
+          onAdd={(variantId, modifierIds, qty) => {
+            setPicking(null);
+            addLine(picking.product.id, qty, variantId, modifierIds);
           }}
         />
       )}
@@ -263,7 +412,16 @@ export function OrderScreen({ menuVersion, online, cardProvider }: { menuVersion
             <button type="button" className={`${btn} df-btn-light`} onClick={() => void window.dineflow.payments.printReceipt(paid.order.id).then((r) => !r.ok && setMessage(r.message))}>
               Print receipt again
             </button>
-            <button type="button" className={`${btn} df-btn-primary`} onClick={() => setPaid(null)}>
+            {/* Focused, so Enter (or a tap) goes straight on to the next customer. */}
+            <button
+              type="button"
+              autoFocus
+              className={`${btn} df-btn-primary h-14 text-base`}
+              onClick={() => {
+                setPaid(null);
+                nextOrder();
+              }}
+            >
               Next order
             </button>
           </div>
@@ -285,11 +443,15 @@ function Cart({
   money,
   apply,
   onPay,
+  onDetails,
+  onSent,
 }: {
   order: PosOrder;
   money: (n: number) => string;
-  apply: (title: string, run: (a?: Approval) => Promise<OrderResult>) => Promise<void>;
+  apply: (title: string, run: (a?: Approval) => Promise<OrderResult>) => Promise<boolean>;
   onPay: () => void;
+  onDetails: () => void;
+  onSent: (order: PosOrder) => void;
 }) {
   const [discount, setDiscount] = useState('');
   const [reason, setReason] = useState('');
@@ -304,8 +466,16 @@ function Cart({
           </h2>
           <span className="rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-semibold text-gray-600">{order.status.replaceAll('_', ' ').toLowerCase()}</span>
         </div>
-        <div className="text-sm text-gray-500">
-          {CHANNEL_TEXT[order.channel]} {order.tableLabel ? `· Table ${order.tableLabel}` : ''} {order.customerName ?? ''}
+        <div className="flex items-center justify-between gap-2 text-sm text-gray-500">
+          <span data-testid="cart-who">
+            {CHANNEL_TEXT[order.channel]} · {orderWho(order)}
+          </span>
+          {editable && (
+            <button type="button" className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-ink hover:bg-gray-100" onClick={onDetails}>
+              <Pencil size={13} />
+              Details
+            </button>
+          )}
         </div>
       </div>
       <ul className="flex-1 overflow-y-auto px-4" data-testid="cart-lines">
@@ -409,7 +579,7 @@ function Cart({
             </div>
             <input aria-label="Reason" className="df-input" placeholder="Reason for void" value={reason} onChange={(e) => setReason(e.target.value)} />
             <div className="grid grid-cols-2 gap-2">
-              <button type="button" className={`${btn} bg-orange-500 text-white hover:bg-orange-600`} onClick={() => void apply('Send to kitchen', () => o.sendToKitchen(order.id))}>
+              <button type="button" className={`${btn} bg-orange-500 text-white hover:bg-orange-600`} onClick={() => void apply('Send to kitchen', () => o.sendToKitchen(order.id)).then((ok) => ok && onSent(order))}>
                 <ChefHat size={18} />
                 Send to kitchen
               </button>
@@ -428,36 +598,34 @@ function Cart({
   );
 }
 
-function NewOrderDialog({ input, onSave, onCancel }: { input: NewOrderInput; onSave: (i: NewOrderInput) => void; onCancel: () => void }) {
+/** Optional order details: table, customer, phone, address, note. Delivery needs a phone and an address. */
+function DetailsDialog({ input, isNew, onSave, onCancel }: { input: NewOrderInput; isNew: boolean; onSave: (i: NewOrderInput) => void; onCancel: () => void }) {
   const [v, setV] = useState(input);
-  const field = (key: keyof NewOrderInput, label: string) => (
+  const field = (key: keyof NewOrderInput, label: string, placeholder = '') => (
     <label className="df-label">
       {label}
-      <input className="df-input" value={(v[key] as string | null | undefined) ?? ''} onChange={(e) => setV({ ...v, [key]: e.target.value })} />
+      <input className="df-input" placeholder={placeholder} value={(v[key] as string | null | undefined) ?? ''} onChange={(e) => setV({ ...v, [key]: e.target.value })} />
     </label>
   );
   return (
-    <Dialog title={`New ${CHANNEL_TEXT[v.channel].toLowerCase()} order`}>
+    <Dialog title={isNew ? `New ${CHANNEL_TEXT[v.channel].toLowerCase()} order` : 'Order details'}>
       {v.channel === 'DINE_IN' && (
-        <>
-          {field('tableLabel', 'Table')}
+        <div className="grid grid-cols-2 gap-2">
+          {field('tableLabel', 'Table', 'Optional')}
           <label className="df-label">
             Guests
-            <input className="df-input" inputMode="numeric" value={v.guests ?? ''} onChange={(e) => setV({ ...v, guests: e.target.value ? Number(e.target.value) : null })} />
+            <input className="df-input" inputMode="numeric" placeholder="Optional" value={v.guests ?? ''} onChange={(e) => setV({ ...v, guests: e.target.value ? Number(e.target.value) : null })} />
           </label>
-        </>
+        </div>
       )}
-      {v.channel !== 'DINE_IN' && field('customerName', 'Customer name')}
-      {v.channel === 'DELIVERY' && (
-        <>
-          {field('customerPhone', 'Phone')}
-          {field('deliveryAddress', 'Delivery address')}
-        </>
-      )}
-      {field('note', 'Note')}
+      {field('customerName', 'Customer name', WALK_IN)}
+      {(v.channel === 'DELIVERY' || v.customerPhone) && field('customerPhone', 'Phone')}
+      {v.channel === 'DELIVERY' && field('deliveryAddress', 'Delivery address')}
+      {field('note', 'Note', 'Optional')}
+      <p className="text-xs text-gray-500">For a VAT tax invoice, the buyer's details are asked for at Pay.</p>
       <div className="flex gap-2">
         <button type="button" className={`${btn} flex-1 df-btn-primary`} onClick={() => onSave(v)}>
-          Start order
+          {isNew ? 'Start order' : 'Save details'}
         </button>
         <button type="button" className={`${btn} df-btn-light`} onClick={onCancel}>
           Cancel
@@ -467,53 +635,129 @@ function NewOrderDialog({ input, onSave, onCancel }: { input: NewOrderInput; onS
   );
 }
 
+/**
+ * Picks what to sell for an item with choices, with big touch buttons:
+ * - option rows (e.g. Type: Chicken / Egg / Mix, then Portion: Normal / Full / 4 portions),
+ *   where each combination is a variant with its own full price;
+ * - or plain sizes (variants with no option rows);
+ * - plus any extras (modifier groups).
+ * When a single tap settles everything (one option row or plain sizes, no extras), it adds at once.
+ */
 function PickDialog({
   product,
+  quantity,
   menu,
   money,
   onAdd,
   onCancel,
 }: {
   product: BranchMenuProduct;
+  quantity: number;
   menu: BranchMenu;
   money: (n: number) => string;
-  onAdd: (variantId: string | null, modifierIds: string[]) => void;
+  onAdd: (variantId: string | null, modifierIds: string[], quantity: number) => void;
   onCancel: () => void;
 }) {
-  const [variantId, setVariantId] = useState<string | null>(product.variants[0]?.id ?? null);
-  const [chosen, setChosen] = useState<string[]>([]);
+  const rows = product.options;
   const groups = menu.modifierGroups.filter((g) => product.modifierGroupIds.includes(g.id));
-  const toggle = (id: string) => setChosen((c) => (c.includes(id) ? c.filter((x) => x !== id) : [...c, id]));
+  const [picked, setPicked] = useState<(string | null)[]>(() => rows.map((r) => (r.values.length === 1 ? r.values[0]! : null)));
+  const [sizeId, setSizeId] = useState<string | null>(product.variants.length === 1 ? product.variants[0]!.id : null);
+  const [chosen, setChosen] = useState<string[]>([]);
+  const [qty, setQty] = useState(quantity);
+
+  const variant: BranchMenuVariant | null = rows.length > 0 ? findVariant(product, picked) : (product.variants.find((v) => v.id === sizeId) ?? null);
+  const extras = groups.flatMap((g) => g.modifiers).filter((m) => chosen.includes(m.id));
+  const unit = (variant?.priceMinor ?? product.priceMinor) + extras.reduce((s, m) => s + m.priceMinor, 0);
+  const groupProblem = groups.find((g) => {
+    const n = g.modifiers.filter((m) => chosen.includes(m.id)).length;
+    return n < g.minSelect || n > g.maxSelect;
+  });
+  const ready = (product.variants.length === 0 || !!variant) && !groupProblem;
+  const oneTap = groups.length === 0 && rows.length <= 1;
+
+  /** The variant this value would give, with the other rows as picked (null if not sold). */
+  const wouldBe = (row: number, value: string) => findVariant(product, picked.map((x, i) => (i === row ? value : x)));
+  const pickValue = (row: number, value: string) => {
+    const next = picked.map((x, i) => (i === row ? value : x));
+    setPicked(next);
+    const v = findVariant(product, next);
+    if (oneTap && v) onAdd(v.id, [], qty);
+  };
+  const pickSize = (id: string) => {
+    setSizeId(id);
+    if (oneTap) onAdd(id, [], qty);
+  };
+  const toggle = (groupId: string, id: string, max: number) =>
+    setChosen((c) => {
+      if (c.includes(id)) return c.filter((x) => x !== id);
+      // A pick-one group swaps the choice instead of refusing the tap.
+      const group = groups.find((g) => g.id === groupId)!;
+      const without = max === 1 ? c.filter((x) => !group.modifiers.some((m) => m.id === x)) : c;
+      return [...without, id];
+    });
+  const big = (on: boolean, disabled = false) =>
+    cn('flex min-h-16 min-w-28 flex-1 flex-col items-center justify-center rounded-2xl border-2 px-3 py-2 text-base font-bold transition active:scale-95', on ? 'border-ink bg-ink text-white' : 'border-gray-200 bg-white', disabled && 'opacity-30');
+
   return (
-    <Dialog title={product.name}>
-      {product.variants.length > 0 && (
+    <Dialog title={product.name} width="w-[44rem] max-w-[96vw]">
+      {rows.map((r, i) => (
+        <fieldset key={r.name}>
+          <legend className="mb-1 text-sm font-bold text-gray-500 uppercase">{r.name}</legend>
+          <div className="flex flex-wrap gap-2">
+            {r.values.map((value) => {
+              // Show the price once it is settled by this tap: on the last row, or on a row whose others are picked.
+              const v = wouldBe(i, value);
+              const othersPicked = picked.every((x, j) => j === i || x !== null);
+              return (
+                <button key={value} type="button" className={big(picked[i] === value, othersPicked && !v)} disabled={othersPicked && !v} onClick={() => pickValue(i, value)}>
+                  {value}
+                  {othersPicked && v && <span className={cn('text-sm font-semibold', picked[i] === value ? 'text-gold' : 'text-gray-500')}>{money(v.priceMinor)}</span>}
+                </button>
+              );
+            })}
+          </div>
+        </fieldset>
+      ))}
+      {rows.length === 0 && product.variants.length > 0 && (
         <div className="flex flex-wrap gap-2">
           {product.variants.map((v) => (
-            <button key={v.id} type="button" className={`${btn} ${v.id === variantId ? 'df-btn-dark' : 'df-btn-light'}`} onClick={() => setVariantId(v.id)}>
-              {v.name} {money(v.priceMinor)}
+            <button key={v.id} type="button" className={big(v.id === sizeId)} onClick={() => pickSize(v.id)}>
+              {v.name}
+              <span className={cn('text-sm font-semibold', v.id === sizeId ? 'text-gold' : 'text-gray-500')}>{money(v.priceMinor)}</span>
             </button>
           ))}
         </div>
       )}
       {groups.map((g) => (
         <fieldset key={g.id}>
-          <legend className="font-bold">
-            {g.name} <span className="text-sm font-normal text-gray-500">(choose {g.minSelect}–{g.maxSelect})</span>
+          <legend className="mb-1 text-sm font-bold text-gray-500 uppercase">
+            {g.name} <span className="font-normal normal-case">({g.minSelect === g.maxSelect ? `choose ${g.maxSelect}` : `choose ${g.minSelect} to ${g.maxSelect}`})</span>
           </legend>
           <div className="flex flex-wrap gap-2">
             {g.modifiers.map((m) => (
-              <button key={m.id} type="button" className={`df-btn h-10 ${chosen.includes(m.id) ? 'df-btn-primary' : 'df-btn-light'}`} onClick={() => toggle(m.id)}>
+              <button key={m.id} type="button" className={`df-btn h-12 ${chosen.includes(m.id) ? 'df-btn-primary' : 'df-btn-light'}`} onClick={() => toggle(g.id, m.id, g.maxSelect)}>
                 {m.name} {m.priceMinor ? `+${money(m.priceMinor)}` : ''}
               </button>
             ))}
           </div>
         </fieldset>
       ))}
-      <div className="flex gap-2">
-        <button type="button" className={`${btn} flex-1 df-btn-primary`} onClick={() => onAdd(variantId, chosen)}>
-          Add
+      <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1 rounded-2xl bg-gray-100 p-1">
+          <button type="button" aria-label="Less" className="grid h-12 w-12 place-items-center rounded-xl bg-white disabled:opacity-40" disabled={qty <= 1} onClick={() => setQty(qty - 1)}>
+            <Minus size={18} />
+          </button>
+          <span className="w-8 text-center text-lg font-bold" data-testid="pick-quantity">
+            {qty}
+          </span>
+          <button type="button" aria-label="More" className="grid h-12 w-12 place-items-center rounded-xl bg-white" onClick={() => setQty(qty + 1)}>
+            <Plus size={18} />
+          </button>
+        </div>
+        <button type="button" className={`${btn} df-btn-primary h-14 flex-1 text-base disabled:opacity-40`} disabled={!ready} onClick={() => onAdd(variant?.id ?? null, chosen, qty)}>
+          {ready ? `Add ${variant ? variant.name : ''} ${money(unit * qty)}` : groupProblem ? `Choose ${groupProblem.name}` : `Choose ${rows.find((_, i) => !picked[i])?.name ?? 'a size'}`}
         </button>
-        <button type="button" className={`${btn} df-btn-light`} onClick={onCancel}>
+        <button type="button" className={`${btn} df-btn-light h-14`} onClick={onCancel}>
           Cancel
         </button>
       </div>

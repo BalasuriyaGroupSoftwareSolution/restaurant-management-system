@@ -131,7 +131,11 @@ describe('SeedService', () => {
       'Chicken Kottu',
       'Rice and Curry',
       'Ceylon Tea',
+      'Fried Rice',
+      'Kottu',
     ]);
+    const friedRice = result.sampleMenuItems[3]!;
+    expect(friedRice).toMatchObject({ option1Name: 'Type', option2Name: 'Portion' });
     expect(result.sampleOrders).toHaveLength(3);
     expect(result.sampleOrders[0]?.snapshot.lines[0]?.productId).toBe(
       result.sampleMenuItems[0]?.id,
@@ -170,7 +174,7 @@ describe('SeedService', () => {
     expect(result.regularUser.email).toBe('dineflow.staging.user@gmail.com');
     expect(result.sampleRestaurant.name).toBe('DineFlow Staging Cafe');
     expect(result.sampleRestaurant.slug).toBe('dineflow-staging-cafe');
-    expect(result.sampleMenuItems).toHaveLength(3);
+    expect(result.sampleMenuItems).toHaveLength(5);
     expect(result.sampleOrders).toHaveLength(3);
     expect(result.sampleUsers).toEqual([]);
   });

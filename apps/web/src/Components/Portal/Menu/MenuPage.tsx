@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
 import { formatMinor, parseToMinor } from '@dineflow/tax-core';
-import { Archive, BookOpen, FolderPlus, Plus, RotateCcw, Search, Tag } from 'lucide-react';
+import { Archive, BookOpen, FolderPlus, Layers, Plus, RotateCcw, Search, Tag } from 'lucide-react';
 import { dfApi } from '../../../API/dineflowApi';
 import type { BranchOverride, Category, Product, TaxPack } from './menu.types';
 import { useWorkspace } from '../Workspace/workspace-context';
 import { Badge, Drawer, EmptyState, ErrorBanner, Field, FieldRow, PageHeader, Panel, RowMenu, StatCard, StatGrid, Tabs, Toolbar } from '../UI/ui';
+import { buildVariants, cellKey, readOptions, splitValues } from './menu-options';
 import './Menu.scss';
 
 const ALL = 'all';
@@ -25,6 +26,7 @@ export const MenuPage = () => {
   const [search, setSearch] = useState('');
   const [drawer, setDrawer] = useState<null | 'item' | 'categories'>(null);
   const [priceFor, setPriceFor] = useState<Product | null>(null);
+  const [optionsFor, setOptionsFor] = useState<Product | null>(null);
 
   const showError = useCallback((e: unknown) => setError(e instanceof Error ? e.message : String(e)), []);
 
@@ -191,7 +193,7 @@ export const MenuPage = () => {
                       <span className="menu-thumb">{p.name.slice(0, 1).toUpperCase()}</span>
                       <div>
                         <span className="strong">{p.name}</span>
-                        <span className="ui-sub">{p.variants.length > 0 ? `${p.variants.length} sizes: ${p.variants.map((v) => v.name).join(', ')}` : (p.sku ?? '')}</span>
+                        <span className="ui-sub">{variantSummary(p)}</span>
                       </div>
                     </div>
                   </td>
@@ -217,6 +219,7 @@ export const MenuPage = () => {
                     <RowMenu
                       label={`Actions for ${p.name}`}
                       items={[
+                        { label: 'Types & portions', icon: Layers, onClick: () => setOptionsFor(p) },
                         { label: `Price at ${branchName}`, icon: Tag, onClick: () => setPriceFor(p) },
                         { label: 'Use the default price', icon: RotateCcw, onClick: () => void setBranch(p, null, available), hidden: o?.priceMinor == null },
                         { label: 'Archive item', icon: Archive, danger: true, onClick: () => archive(p) },
@@ -286,11 +289,168 @@ export const MenuPage = () => {
         defaultText={priceFor ? priceText(priceFor) : ''}
         decimals={decimals}
         onClose={() => setPriceFor(null)}
+        variantPrices={priceFor ? priceFor.variants.map((v) => ({ variant: v, current: overrides.find((o) => o.productId === priceFor.id && o.variantKey === v.id) ?? null })) : []}
+        money={money}
         onSave={(priceMinor) => (priceFor ? setBranch(priceFor, priceMinor, own(priceFor)?.available ?? true) : Promise.resolve(false))}
+        onSaveVariant={(variantId, priceMinor, available) =>
+          run(async () => {
+            if (!priceFor) return;
+            await dfApi('put', `/branches/${branchId}/products/${priceFor.id}`, tenantId, { variantId, priceMinor, available });
+            await reload();
+          })
+        }
+      />
+      <OptionsDrawer
+        key={optionsFor ? `options-${optionsFor.id}` : 'options-none'}
+        product={optionsFor}
+        decimals={decimals}
+        onClose={() => setOptionsFor(null)}
+        onSave={(body) =>
+          run(async () => {
+            if (!optionsFor) return;
+            await dfApi('patch', `/menu/products/${optionsFor.id}`, tenantId, body);
+            await reload();
+          })
+        }
       />
     </div>
   );
 };
+
+/** "Type · Portion: 9 choices", "3 sizes: Small, Medium, Large", or the SKU. */
+function variantSummary(p: Product) {
+  if (p.variants.length === 0) return p.sku ?? '';
+  if (p.option1Name) return `${[p.option1Name, p.option2Name].filter(Boolean).join(' · ')}: ${p.variants.length} choices`;
+  return `${p.variants.length} sizes: ${p.variants.map((v) => v.name).join(', ')}`;
+}
+
+/**
+ * Types and portions for one item, as a price grid: rows are the first option's
+ * values (Chicken, Egg, Mix), columns the second's (Normal, Full, 4 portions).
+ * Each cell is that combination's full price; an empty cell is not sold.
+ * Each branch can still set its own price per combination (Price at branch).
+ */
+function OptionsDrawer({
+  product,
+  decimals,
+  onClose,
+  onSave,
+}: {
+  product: Product | null;
+  decimals: number;
+  onClose: () => void;
+  onSave: (body: object) => Promise<boolean>;
+}) {
+  const start = product ? readOptions(product) : null;
+  const [name1, setName1] = useState(start?.name1 ?? 'Type');
+  const [name2, setName2] = useState(start?.name2 ?? '');
+  const [text1, setText1] = useState(start?.values1.join(', ') ?? '');
+  const [text2, setText2] = useState(start?.values2.join(', ') ?? '');
+  const [cells, setCells] = useState<Map<string, string>>(
+    () => new Map([...(start?.prices ?? new Map<string, number>())].map(([k, v]) => [k, formatMinor(v, decimals).replace(/,/g, '')])),
+  );
+  const [formError, setFormError] = useState<string | null>(null);
+  if (!product) return <Drawer open={false} title="Types & portions" onClose={onClose}>{null}</Drawer>;
+
+  const values1 = splitValues(text1);
+  const values2 = name2.trim() ? splitValues(text2) : [];
+  const cols = values2.length > 0 ? values2 : [''];
+
+  const save = async () => {
+    setFormError(null);
+    if (values1.length > 0 && !name1.trim()) return setFormError('Give the first row a name, e.g. Type.');
+    const prices = new Map<string, number>();
+    for (const a of values1) {
+      for (const b of cols) {
+        const raw = cells.get(cellKey(a, b))?.trim();
+        if (!raw) continue;
+        try {
+          prices.set(cellKey(a, b), parseToMinor(raw, decimals));
+        } catch (err) {
+          return setFormError(`${b ? `${a} · ${b}` : a}: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+    }
+    const variants = buildVariants(product, values1, values2, prices);
+    if (values1.length > 0 && variants.length === 0) return setFormError('Enter a price for at least one combination.');
+    const body =
+      values1.length === 0
+        ? { option1Name: null, option2Name: null, variants: [] }
+        : { option1Name: name1.trim(), option2Name: values2.length > 0 ? name2.trim() : null, variants };
+    if (await onSave(body)) onClose();
+  };
+
+  return (
+    <Drawer
+      open
+      wide
+      title={`Types & portions: ${product.name}`}
+      description="Each cell is the full price of that combination. Leave a cell empty if you do not sell it. The till shows each row as big buttons."
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="btn btn-outline" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="button" className="btn btn-primary" onClick={() => void save()}>
+            Save prices
+          </button>
+        </>
+      }
+    >
+      {formError && <div className="ui-alert ui-alert-error">{formError}</div>}
+      <FieldRow>
+        <Field label="First row name" hint="e.g. Type">
+          <input value={name1} onChange={(e) => setName1(e.target.value)} maxLength={30} />
+        </Field>
+        <Field label="Its choices" hint="Separate with commas">
+          <input value={text1} onChange={(e) => setText1(e.target.value)} placeholder="Chicken, Egg, Mix" />
+        </Field>
+      </FieldRow>
+      <FieldRow>
+        <Field label="Second row name (optional)" hint="e.g. Portion">
+          <input value={name2} onChange={(e) => setName2(e.target.value)} maxLength={30} placeholder="Portion" />
+        </Field>
+        <Field label="Its choices" hint="Separate with commas">
+          <input value={text2} onChange={(e) => setText2(e.target.value)} placeholder="Normal, Full, 4 portions" disabled={!name2.trim()} />
+        </Field>
+      </FieldRow>
+      {values1.length > 0 && (
+        <table className="ui-table menu-option-grid" aria-label="Prices">
+          <thead>
+            <tr>
+              <th>{name1}</th>
+              {cols.map((b) => (
+                <th key={b} className="num">
+                  {b || 'Price'}
+                </th>
+              ))}
+            </tr>
+          </thead>
+          <tbody>
+            {values1.map((a) => (
+              <tr key={a}>
+                <td className="strong">{a}</td>
+                {cols.map((b) => (
+                  <td key={b}>
+                    <input
+                      aria-label={`Price ${b ? `${a} ${b}` : a}`}
+                      inputMode="decimal"
+                      placeholder="Not sold"
+                      value={cells.get(cellKey(a, b)) ?? ''}
+                      onChange={(e) => setCells(new Map(cells).set(cellKey(a, b), e.target.value))}
+                    />
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      {values1.length === 0 && product.variants.length > 0 && <div className="ui-alert">Saving with no choices removes them: the item sells at its one price.</div>}
+    </Drawer>
+  );
+}
 
 function CategoriesDrawer({
   open,
@@ -456,31 +616,47 @@ function BranchPriceDrawer({
   current,
   defaultText,
   decimals,
+  variantPrices,
+  money,
   onClose,
   onSave,
+  onSaveVariant,
 }: {
   product: Product | null;
   branchName: string;
   current: number | null;
   defaultText: string;
   decimals: number;
+  /** For an item with types, portions or sizes: each one's branch setting, if any. */
+  variantPrices: { variant: Product['variants'][number]; current: BranchOverride | null }[];
+  money: (minor: number) => string;
   onClose: () => void;
   onSave: (priceMinor: number | null) => Promise<boolean>;
+  onSaveVariant: (variantId: string, priceMinor: number | null, available: boolean) => Promise<boolean>;
 }) {
-  const [price, setPrice] = useState(current == null ? '' : formatMinor(current, decimals).replace(/,/g, ''));
+  const text = (minor: number | null | undefined) => (minor == null ? '' : formatMinor(minor, decimals).replace(/,/g, ''));
+  const [price, setPrice] = useState(text(current));
+  const [variantText, setVariantText] = useState(() => new Map(variantPrices.map(({ variant, current: c }) => [variant.id, text(c?.priceMinor)])));
   const [formError, setFormError] = useState<string | null>(null);
 
+  const parse = (raw: string): number | null => (raw.trim() === '' ? null : parseToMinor(raw, decimals));
   const save = async () => {
-    let minor: number | null = null;
-    if (price.trim() !== '') {
-      try {
-        minor = parseToMinor(price, decimals);
-      } catch (err) {
-        setFormError(err instanceof Error ? err.message : String(err));
+    setFormError(null);
+    try {
+      if (variantPrices.length === 0) {
+        if (await onSave(parse(price))) onClose();
         return;
       }
+      // Only send the combinations whose price changed.
+      for (const { variant, current: c } of variantPrices) {
+        const minor = parse(variantText.get(variant.id) ?? '');
+        if (minor === (c?.priceMinor ?? null)) continue;
+        if (!(await onSaveVariant(variant.id, minor, c?.available ?? true))) return;
+      }
+      onClose();
+    } catch (err) {
+      setFormError(err instanceof Error ? err.message : String(err));
     }
-    if (await onSave(minor)) onClose();
   };
 
   return (
@@ -501,9 +677,25 @@ function BranchPriceDrawer({
       }
     >
       {formError && <div className="ui-alert ui-alert-error">{formError}</div>}
-      <Field label="Price at this branch" hint="Leave empty to use the default price.">
-        <input value={price} onChange={(e) => setPrice(e.target.value)} placeholder="Default" inputMode="decimal" autoFocus />
-      </Field>
+      {variantPrices.length === 0 ? (
+        <Field label="Price at this branch" hint="Leave empty to use the default price.">
+          <input value={price} onChange={(e) => setPrice(e.target.value)} placeholder="Default" inputMode="decimal" autoFocus />
+        </Field>
+      ) : (
+        <>
+          <p className="muted">Leave a price empty to use the default.</p>
+          {variantPrices.map(({ variant }) => (
+            <Field key={variant.id} label={variant.name} hint={`Default ${money(variant.priceMinor)}`}>
+              <input
+                value={variantText.get(variant.id) ?? ''}
+                onChange={(e) => setVariantText(new Map(variantText).set(variant.id, e.target.value))}
+                placeholder="Default"
+                inputMode="decimal"
+              />
+            </Field>
+          ))}
+        </>
+      )}
     </Drawer>
   );
 }

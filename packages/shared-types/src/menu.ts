@@ -28,6 +28,12 @@ export interface ProductRow {
   priceMinor: number;
   sortOrder: number;
   kitchenStation: string | null;
+  /**
+   * Titles of up to two option rows, e.g. "Type" and "Portion". null = none.
+   * Optional because a till may still hold rows pulled before options existed.
+   */
+  option1Name?: string | null;
+  option2Name?: string | null;
   archivedAt: string | null;
   /** In the order the dashboard set. */
   modifierGroupIds: string[];
@@ -39,6 +45,9 @@ export interface ProductVariantRow {
   name: string;
   priceMinor: number;
   sortOrder: number;
+  /** This variant's value in the product's option rows, e.g. "Chicken" and "Full". */
+  option1?: string | null;
+  option2?: string | null;
   archivedAt: string | null;
 }
 
@@ -92,8 +101,47 @@ export interface BranchMenuProduct {
   unitCode: string;
   priceMinor: number;
   kitchenStation: string | null;
-  variants: { id: string; name: string; priceMinor: number }[];
+  /** Every sellable variant, each one combination of option values with its own full price. */
+  variants: BranchMenuVariant[];
+  /**
+   * The option rows the till shows as big buttons, e.g.
+   * [{ name: 'Type', values: ['Chicken', 'Egg', 'Mix'] }, { name: 'Portion', values: ['Normal', 'Full'] }].
+   * Only values that some sellable variant uses are listed. Empty = plain sizes (or no variants).
+   */
+  options: { name: string; values: string[] }[];
   modifierGroupIds: string[];
+}
+
+export interface BranchMenuVariant {
+  id: string;
+  name: string;
+  priceMinor: number;
+  option1: string | null;
+  option2: string | null;
+}
+
+/**
+ * The variant matching the values the cashier picked, one per option row
+ * (or null if that combination is not sold). Used by the till's picker.
+ */
+export function findVariant(product: BranchMenuProduct, picked: (string | null)[]): BranchMenuVariant | null {
+  return (
+    product.variants.find((v) => product.options.every((_, i) => (i === 0 ? v.option1 : v.option2) === picked[i])) ?? null
+  );
+}
+
+/** Lists each option row's values in the variants' order, skipping repeats. */
+function optionRows(p: ProductRow, sizes: BranchMenuVariant[]): { name: string; values: string[] }[] {
+  const names = [p.option1Name ?? null, p.option2Name ?? null];
+  const rows: { name: string; values: string[] }[] = [];
+  for (const [i, name] of names.entries()) {
+    if (!name) break;
+    const values = sizes.map((v) => (i === 0 ? v.option1 : v.option2)).filter((x): x is string => !!x);
+    rows.push({ name, values: [...new Set(values)] });
+  }
+  // Only use option rows when every variant has a value in each: otherwise fall back to plain sizes.
+  const complete = sizes.every((v) => rows.every((_, i) => (i === 0 ? v.option1 : v.option2)));
+  return complete ? rows : [];
 }
 
 export interface BranchMenu {
@@ -142,7 +190,13 @@ export function resolveBranchMenu(rows: MenuRows, branchId: string, currencyCode
       .filter((v) => v.productId === p.id)
       .map((v) => ({ v, o: override.get(`${p.id}/${v.id}`) }))
       .filter(({ o }) => !o || o.available)
-      .map(({ v, o }) => ({ id: v.id, name: v.name, priceMinor: o?.priceMinor ?? v.priceMinor }));
+      .map(({ v, o }) => ({
+        id: v.id,
+        name: v.name,
+        priceMinor: o?.priceMinor ?? v.priceMinor,
+        option1: v.option1 ?? null,
+        option2: v.option2 ?? null,
+      }));
     if (allVariantProductIds.has(p.id) && sizes.length === 0) continue;
     products.push({
       id: p.id,
@@ -157,6 +211,7 @@ export function resolveBranchMenu(rows: MenuRows, branchId: string, currencyCode
       priceMinor: own?.priceMinor ?? p.priceMinor,
       kitchenStation: p.kitchenStation,
       variants: sizes,
+      options: optionRows(p, sizes),
       modifierGroupIds: p.modifierGroupIds.filter((id) => groupIds.has(id)),
     });
   }

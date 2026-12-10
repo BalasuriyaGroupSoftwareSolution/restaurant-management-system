@@ -737,7 +737,7 @@ export class OrderService {
       note: text(input.note, 300, 'Note'),
     };
     if (d.guests !== null && (!Number.isInteger(d.guests) || d.guests < 1 || d.guests > 500)) throw new OrderError('Guests must be 1 to 500');
-    if (channel === 'DINE_IN' && !d.tableLabel) throw new OrderError('Choose a table for dine-in');
+    // A table is optional: many restaurants sell dine-in at the counter with no table number.
     if (channel === 'DELIVERY' && (!d.customerPhone || !d.deliveryAddress)) throw new OrderError('Delivery needs a phone number and an address');
     return d;
   }

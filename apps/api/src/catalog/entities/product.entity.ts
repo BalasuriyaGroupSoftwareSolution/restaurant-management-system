@@ -55,4 +55,15 @@ export class ProductEntity extends CatalogEntity {
   /** Shown on kitchen tickets; routes the item to a kitchen printer (Stage 9). */
   @Column({ type: 'varchar', length: 40, nullable: true })
   kitchenStation!: string | null;
+
+  /**
+   * Names of up to two option rows the till shows for this product's variants,
+   * e.g. "Type" and "Portion" for Fried Rice. null = no such row. Each variant
+   * then says which value it is in each row (ProductVariantEntity.option1/option2).
+   */
+  @Column({ type: 'varchar', length: 30, nullable: true })
+  option1Name!: string | null;
+
+  @Column({ type: 'varchar', length: 30, nullable: true })
+  option2Name!: string | null;
 }

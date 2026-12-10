@@ -24,4 +24,16 @@ export class ProductVariantEntity extends CatalogEntity {
 
   @Column({ type: 'int', default: 0 })
   sortOrder!: number;
+
+  /**
+   * This variant's value in the product's first option row (e.g. "Chicken"), or
+   * null when the product has no option rows. A variant is one combination of
+   * option values, with its own full price: Chicken + Full = 1,450.
+   */
+  @Column({ type: 'varchar', length: 40, nullable: true })
+  option1!: string | null;
+
+  /** Value in the second option row (e.g. "Full"), or null. */
+  @Column({ type: 'varchar', length: 40, nullable: true })
+  option2!: string | null;
 }

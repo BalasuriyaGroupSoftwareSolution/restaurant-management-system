@@ -37,6 +37,15 @@ const menuLog = [
   { entity: 'menu_category', row: { id: 'cat-rice', name: 'Rice', sortOrder: 0, color: null, archivedAt: null } },
   product('p-fried-rice', 'Fried rice', 120000, 0),
   product('p-biryani', 'Biryani', 180000, 1),
+  // Types and portions: each combination is its own variant with a full price.
+  { entity: 'product', row: { ...product('p-kottu', 'Kottu', 90000, 2).row, option1Name: 'Type', option2Name: 'Portion' } },
+  ...[
+    ['Chicken', '1 portion', 120000], ['Chicken', '2 portions', 230000], ['Chicken', '4 portions', 440000],
+    ['Egg', '1 portion', 90000], ['Egg', '2 portions', 170000], ['Egg', '4 portions', 330000],
+  ].map(([option1, option2, priceMinor], sortOrder) => ({
+    entity: 'product_variant',
+    row: { id: `v-kottu-${sortOrder}`, productId: 'p-kottu', name: `${option1} · ${option2}`, priceMinor, sortOrder, option1, option2, archivedAt: null },
+  })),
 ];
 
 // The cloud's copy of each order the till uploaded (highest version wins), and the event keys it has seen.
@@ -201,12 +210,19 @@ try {
   check(true, 'Backup made from the screen');
 
   // Take an order on the screen.
-  await page.getByRole('button', { name: 'New takeaway' }).click();
-  await page.getByLabel('Customer name').fill('Saman');
-  await page.getByRole('button', { name: 'Start order' }).click();
+  // No "start order" step: the first item starts a walk-in takeaway order.
+  await page.getByRole('button', { name: 'Takeaway', exact: true }).click();
+  await page.getByTestId('menu-item').filter({ hasText: 'Biryani' }).click();
   await page.getByTestId('cart-receipt').getByText('T1-000001').waitFor();
-  await page.getByTestId('menu-item').filter({ hasText: 'Biryani' }).click();
-  await page.getByTestId('menu-item').filter({ hasText: 'Biryani' }).click();
+  await page.getByTestId('cart-who').getByText('Walk-in').waitFor();
+  check(true, 'Tapping an item started a walk-in order');
+  // The quick entry box: type part of the name and press Enter.
+  await page.getByLabel('Quick entry').fill('bir');
+  await page.getByLabel('Quick entry').press('Enter');
+  await page.getByRole('button', { name: 'Details' }).click();
+  await page.getByLabel('Customer name').fill('Saman');
+  await page.getByRole('button', { name: 'Save details' }).click();
+  await page.getByTestId('cart-who').getByText('Saman').waitFor();
   await page.getByTestId('cart-total').getByText('LKR 3,900.00').waitFor();
   check(true, 'Order taken on the screen: 2 x Biryani = LKR 3,900.00');
   await page.getByLabel('Discount percent').fill('50');
@@ -349,6 +365,30 @@ try {
   check(cloudOrders.size === 51, `Back online: the cloud has all 51 orders (got ${cloudOrders.size})`);
   check([...cloudOrders.values()][0]?.status === 'PAID', 'The paid order reached the cloud as PAID');
   check([...cloudOrders.values()].every((o) => o.lines.length >= 1 && o.totalMinor > 0), 'Each order arrived with its items and total');
+
+  // A small till screen (1024x768): pick a type and a portion with big buttons.
+  await app.evaluate(({ BrowserWindow }) => {
+    const w = BrowserWindow.getAllWindows()[0];
+    w.setFullScreen(false);
+    w.unmaximize();
+    w.setContentSize(1024, 768);
+  });
+  await again.waitForTimeout(500);
+  const shots = process.env.SMOKE_SHOTS;
+  await again.getByRole('button', { name: 'New', exact: true }).click();
+  await again.getByTestId('menu-item').filter({ hasText: 'Kottu' }).click();
+  const picker = again.getByRole('dialog', { name: 'Kottu' });
+  await picker.getByRole('button', { name: /^Chicken/ }).click();
+  await picker.getByRole('button', { name: /^2 portions/ }).click();
+  if (shots) await again.screenshot({ path: join(shots, 'till-1024-picker.png') });
+  await picker.getByRole('button', { name: /^Add Chicken · 2 portions/ }).click();
+  await again.getByTestId('cart-total').getByText('LKR 2,300.00').waitFor();
+  check(true, 'Kottu, Chicken, 2 portions sold at its own price (LKR 2,300.00) at 1024x768');
+  await again.getByLabel('Quick entry').fill('2*fried');
+  await again.getByLabel('Quick entry').press('Enter');
+  await again.getByTestId('cart-total').getByText('LKR 4,700.00').waitFor();
+  check(true, 'Quick entry "2*fried" added 2 Fried rice');
+  if (shots) await again.screenshot({ path: join(shots, 'till-1024-order.png') });
 } catch (error) {
   check(false, String(error));
   const page = app.windows()[0];
