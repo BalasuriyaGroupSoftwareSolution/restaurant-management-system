@@ -68,8 +68,31 @@ export function Badge({ tone = 'neutral', children }: { tone?: Tone; children: R
   return <span className={`ui-badge ui-badge-${tone}`}>{children}</span>;
 }
 
+/** Change against an earlier period, e.g. +12% vs yesterday. null = nothing to compare with. */
+export interface Delta {
+  percent: number | null;
+  /** Shown after the number, e.g. "vs yesterday". */
+  label: string;
+  /** Is a rise good news? Defaults to true (sales); false for e.g. refunds. */
+  upIsGood?: boolean;
+}
+
 /** A number on the dashboard or at the top of a page. */
-export function StatCard({ label, value, hint, icon: Icon, tone }: { label: string; value: ReactNode; hint?: ReactNode; icon?: LucideIcon; tone?: Tone }) {
+export function StatCard({
+  label,
+  value,
+  hint,
+  icon: Icon,
+  tone,
+  delta,
+}: {
+  label: string;
+  value: ReactNode;
+  hint?: ReactNode;
+  icon?: LucideIcon;
+  tone?: Tone;
+  delta?: Delta;
+}) {
   return (
     <div className="ui-stat">
       <div className="ui-stat-top">
@@ -81,7 +104,22 @@ export function StatCard({ label, value, hint, icon: Icon, tone }: { label: stri
         )}
       </div>
       <div className="ui-stat-value">{value}</div>
+      {delta && <DeltaText delta={delta} />}
       {hint && <div className="ui-stat-hint">{hint}</div>}
+    </div>
+  );
+}
+
+function DeltaText({ delta }: { delta: Delta }) {
+  if (delta.percent === null) return <div className="ui-stat-delta">No earlier figures {delta.label}</div>;
+  const rounded = Math.round(delta.percent);
+  const good = rounded === 0 ? null : (rounded > 0) === (delta.upIsGood ?? true);
+  return (
+    <div className="ui-stat-delta">
+      <span className={good === null ? 'flat' : good ? 'up' : 'down'}>
+        {rounded > 0 ? '▲' : rounded < 0 ? '▼' : '•'} {Math.abs(rounded)}%
+      </span>{' '}
+      {delta.label}
     </div>
   );
 }
@@ -284,12 +322,20 @@ export function DetailList({ items }: { items: { label: string; value: ReactNode
 }
 
 /** A simple bar chart: one bar per item, tallest = 100%. Good for sales by day or by hour. */
-export function Bars({ items, height = 160 }: { items: { key: string; label: string; value: number; title?: string }[]; height?: number }) {
+export function Bars({
+  items,
+  height = 160,
+}: {
+  items: { key: string; label: string; value: number; title?: string; valueText?: string }[];
+  height?: number;
+}) {
   const max = Math.max(1, ...items.map((i) => i.value));
+  if (items.length === 0) return <EmptyState title="No sales in this period" />;
   return (
     <div className="ui-bars" style={{ height }}>
       {items.map((i) => (
         <div key={i.key} className="ui-bar" title={i.title}>
+          {i.valueText && <span className="ui-bar-value">{i.valueText}</span>}
           <div className="ui-bar-fill" style={{ height: `${Math.max(2, (i.value / max) * 100)}%` }} />
           <span className="ui-bar-label">{i.label}</span>
         </div>

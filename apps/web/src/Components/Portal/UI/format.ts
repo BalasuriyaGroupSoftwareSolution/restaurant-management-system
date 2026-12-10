@@ -18,3 +18,9 @@ export function ago(at: string | null | undefined): string {
 export function clock(at: string | null | undefined): string {
   return at ? new Date(at).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Colombo' }) : '';
 }
+
+/** Percent change from before to now; null when there is nothing to compare with. */
+export function percentChange(now: number, before: number): number | null {
+  if (before === 0) return now === 0 ? 0 : null;
+  return ((now - before) / before) * 100;
+}

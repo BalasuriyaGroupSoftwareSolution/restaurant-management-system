@@ -141,3 +141,39 @@ pnpm dev:web
 Expected result: lint shows the same 3 old warnings (`AuthContext.tsx`, `SessionManager.tsx`) and no
 errors. Sign in: the sign-in page has the dark DineFlow panel on the left. Inside, the restaurant and
 branch are in the top bar; change the branch and the Orders, Menu, Tills and Dashboard pages follow.
+
+## Dashboard: standard restaurant dashboard
+
+**What:** the Dashboard (`apps/web/src/Components/Portal/Dashboard/`) is now laid out like a usual
+restaurant back-office home page. **Why:** owners asked for the numbers they check every day on one
+screen. Every figure comes from API routes that already exist; nothing is estimated in the browser
+and no new endpoint was needed.
+
+| Part | Where the numbers come from |
+| --- | --- |
+| Range tabs: Today, Yesterday, Last 7 days, Last 30 days | Each range is compared with the same number of days just before it (`/reports/sales` called twice). |
+| Cards: Sales, Paid orders, Average order (with ▲/▼ % change) | `/reports/sales` for the chosen branch. Cards show whole rupees; Sales reports show exact amounts. |
+| Cards: Open orders now, Tills online | `/branches/:id/orders?date=today` and `/terminals` (online = seen in the last 10 minutes). |
+| Chart | Sales by hour for one day, sales by day for 7 or 30 days (`byHour`, `byDay`). |
+| Needs attention | Tax mismatches (report), late or waiting tax invoice requests, rejected or due tax documents (`/tax-filing/summary`), offline tills, low stock (`/branches/:id/stock`), DineFlow payment overdue or trial ending (`/billing/status`). Each line links to the page that fixes it. If a role cannot read one of these, that line is simply not shown. |
+| Best sellers, How customers paid, Order types | `topItems`, `byPayment`, `byChannel` and `kitchen` from the same report. |
+| Recent orders, Tills | Today's orders (newest 7) and every till with its status and version. |
+
+The page refreshes itself every minute. Shared pieces added to `UI/ui.tsx`: `StatCard` takes a `delta`,
+and `Bars` can print a value over each bar; `percentChange()` is in `UI/format.ts`.
+
+### Try it (PowerShell)
+
+```powershell
+cd C:\dev\BalasuriyaGroup\dineflow
+git switch feat/seed-demo-data
+pnpm --filter @dineflow/web typecheck
+pnpm --filter @dineflow/web lint
+pnpm dev:api
+pnpm dev:web
+```
+
+Expected result: sign in and open Dashboard. With the demo data you see today's sales against
+yesterday, the hourly chart and the tills. Click "Last 7 days": the chart switches to days and the
+cards compare with the 7 days before. Make the browser window about 1024 px wide: the cards wrap to
+two rows and nothing scrolls sideways.
