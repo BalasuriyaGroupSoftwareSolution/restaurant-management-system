@@ -4,95 +4,53 @@
 <head>
   <meta charset="UTF-8" />
   <link rel="icon" type="image/png" href="/logo-symbol-black.webp" />
-  <meta name="viewport" content="width=device-width, user-scalable=no, minimum-scale=1.0, maximum-scale=1.0" />
-  <title>DineFlow Dev Info</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>DineFlow (development)</title>
   <style>
-    body {
-      font-family: "Helvetica";
-      color: white;
-      background-color: rgba(31, 41, 55, 1);
-    }
-
-    pre {
-      color: aqua;
-    }
-
-    a.button {
-      display: inline-block;
-      text-decoration: none;
-      background-color: #007bff;
-      /* Blue background */
-      color: white;
-      /* White text */
-      font-size: 16px;
-      font-weight: bold;
-      padding: 10px 20px;
-      /* Padding for button-like appearance */
-      margin: 10px;
-      border-radius: 5px;
-      /* Rounded corners */
-      border: 1px solid #007bff;
-      /* Border matching the background */
-      text-align: center;
-      /* Center the text */
-      transition: background-color 0.3s, box-shadow 0.3s;
-      /* Smooth hover effects */
-    }
-
-    /* Hover state */
-    a.button:hover {
-      background-color: #0056b3;
-      /* Darker blue on hover */
-      box-shadow: 0px 4px 6px rgba(0, 0, 0, 0.1);
-      /* Subtle shadow */
-    }
-
-    /* Active state */
-    a.button:active {
-      background-color: #004080;
-      /* Even darker blue */
-      box-shadow: inset 0px 2px 4px rgba(0, 0, 0, 0.2);
-      /* Inset shadow */
-    }
+    body { margin: 0; font-family: Inter, 'Segoe UI', system-ui, sans-serif; background: #1c1f24; color: #fff; }
+    main { max-width: 760px; margin: 0 auto; padding: 56px 24px; }
+    h1 { margin: 0 0 6px; font-size: 26px; }
+    h1 em { font-style: normal; color: #c8913a; }
+    p.lead { margin: 0 0 32px; color: #c9ccd2; }
+    .app { display: flex; align-items: center; gap: 20px; padding: 20px 22px; margin-bottom: 14px; border-radius: 14px; background: #272b32; }
+    .app div { flex: 1; }
+    .app h2 { margin: 0 0 4px; font-size: 18px; }
+    .app p { margin: 0; color: #c9ccd2; font-size: 14px; }
+    a.button { padding: 10px 18px; border-radius: 10px; background: #c8913a; color: #1c1f24; font-weight: 700; text-decoration: none; white-space: nowrap; }
+    a.button.light { background: #3a3f47; color: #fff; }
+    h3 { margin: 36px 0 8px; font-size: 15px; color: #c9ccd2; }
+    pre { margin: 0 0 6px; padding: 10px 14px; border-radius: 10px; background: #111317; color: #9fe1c3; }
   </style>
 </head>
 
 <body>
-  <h2>
-    <a href="/_Pages/Website/" class="button">OPEN</a>
-    DineFlow Website
-  </h2>
-  <h2>
-    <a href="/_Pages/Portal/" class="button">OPEN</a>
-    DineFlow Portal
-  </h2>
-  <hr />
-  <h2>
-    Run DineFlow Web;
-    <pre>pnpm run dev</pre>
-  </h2>
-  <h2>
-    Run DineFlow Website;
-    <pre>pnpm run dev-website</pre>
-  </h2>
-  <h2>
-    Run DineFlow Portal;
-    <pre>pnpm run dev-portal</pre>
-  </h2>
-  <hr />
-  <h2>
-    Build DineFlow Web;
-    <pre>pnpm build</pre>
-  </h2>
-  <h2>
-    Build DineFlow Website;
-    <pre>pnpm build-website</pre>
-  </h2>
-  <h2>
-    Build DineFlow Portal;
+  <main>
+    <h1>Dine<em>Flow</em> development</h1>
+    <p class="lead">This page only exists while developing. Pick the app you want to open.</p>
+
+    <section class="app">
+      <div>
+        <h2>Back office (DineFlow Cloud)</h2>
+        <p>Restaurant owners and managers sign in here: dashboard, orders, menu, stock, reports, tills, billing.</p>
+      </div>
+      <a href="/_Pages/Portal/" class="button">Open</a>
+    </section>
+    <section class="app">
+      <div>
+        <h2>Public website</h2>
+        <p>The DineFlow front page for new customers. Its Sign in and Start free trial buttons go to the back office.</p>
+      </div>
+      <a href="/_Pages/Website/" class="button light">Open</a>
+    </section>
+
+    <h3>Run (from apps/web)</h3>
+    <pre>pnpm run dev            # both, opens this page</pre>
+    <pre>pnpm run dev-portal     # back office only</pre>
+    <pre>pnpm run dev-website    # public website only</pre>
+    <h3>Build</h3>
     <pre>pnpm build-portal</pre>
-  </h2>
-  <hr />
+    <pre>pnpm build-website</pre>
+  </main>
 </body>
 
 </html>

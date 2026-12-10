@@ -1,32 +1,42 @@
-import { Routes, Route, Navigate } from 'react-router-dom';
-import { ProtectedRoute } from '../../../ProtectedRoute';
-import { Dashboard } from '../Dashboard/Dashboard';
-import { Settings } from '../Settings/Settings';
-import { AuthRoutes } from './AuthRoutes';
+import { useEffect } from 'react';
+import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { Landing } from '../Landing/Landing';
+import { portalHref } from '../portal-link';
 import { WEBSITE_ROUTES } from './definitions/website-routes.def';
 
+/**
+ * Sends the visitor to the same page in the DineFlow Cloud back office, keeping
+ * any ?token=... from an email link. Old bookmarks and email links to this site
+ * (login, sign-up, password reset, dashboard...) keep working this way.
+ */
+function ToPortal({ path }: { path: string }) {
+  const { search, hash } = useLocation();
+  useEffect(() => {
+    window.location.replace(`${portalHref(path)}${search}${hash}`);
+  }, [path, search, hash]);
+  return null;
+}
+
+const TO_PORTAL = [
+  WEBSITE_ROUTES.LOGIN,
+  WEBSITE_ROUTES.SIGNUP,
+  WEBSITE_ROUTES.FORGOT_PASSWORD,
+  WEBSITE_ROUTES.RESET_PASSWORD,
+  WEBSITE_ROUTES.VERIFY_EMAIL,
+  WEBSITE_ROUTES.AUTH_CALLBACK,
+  WEBSITE_ROUTES.DASHBOARD,
+  WEBSITE_ROUTES.SETTINGS,
+];
+
+/** The public DineFlow site: one landing page; everything signed-in lives in the back office. */
 export function WebsiteRoutes() {
   return (
     <Routes>
-      {AuthRoutes()}
-      <Route
-        path={WEBSITE_ROUTES.DASHBOARD}
-        element={
-          <ProtectedRoute>
-            <Dashboard />
-          </ProtectedRoute>
-        }
-      />
-      <Route
-        path={WEBSITE_ROUTES.SETTINGS}
-        element={
-          <ProtectedRoute>
-            <Settings />
-          </ProtectedRoute>
-        }
-      />
-      <Route path={WEBSITE_ROUTES.INDEX} element={<Navigate to={`/${WEBSITE_ROUTES.DASHBOARD}`} replace />} />
-      <Route path="*" element={<Navigate to={`/${WEBSITE_ROUTES.DASHBOARD}`} replace />} />
+      <Route path={WEBSITE_ROUTES.INDEX} element={<Landing />} />
+      {TO_PORTAL.map((p) => (
+        <Route key={p} path={p} element={<ToPortal path={p} />} />
+      ))}
+      <Route path="*" element={<Navigate to={WEBSITE_ROUTES.INDEX} replace />} />
     </Routes>
   );
 }

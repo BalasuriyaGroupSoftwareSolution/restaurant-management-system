@@ -15,7 +15,7 @@ export class WebsiteSignupPage {
 
   constructor(page: Page) {
     this.page = page;
-    this.heading = page.getByRole('heading', { name: 'Website Signup' });
+    this.heading = page.getByRole('heading', { name: 'Create your account' });
     this.firstNameInput = page.locator('#firstName');
     this.lastNameInput = page.locator('#lastName');
     this.emailInput = page.locator('#email');

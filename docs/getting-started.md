@@ -24,6 +24,8 @@ Start **Docker Desktop** and wait for "Engine running".
 1. PowerShell window 1: `pnpm dev:api`. Wait for "Application started on port 4010".
    (Docker runs PostgreSQL, Redis and storage; the API itself runs on the PC.)
 2. Window 2: `pnpm dev:web`. Open `http://localhost:4000/_Pages/Portal/`.
+   That is the back office, where you sign in. `http://localhost:4000` itself is only a
+   development page with two buttons: **Back office** and **Public website** (the DineFlow front page).
 
 ## A sign-in for testing
 

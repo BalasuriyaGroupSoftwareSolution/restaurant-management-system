@@ -13,7 +13,7 @@ export class WebsiteLoginPage {
 
   constructor(page: Page) {
     this.page = page;
-    this.heading = page.getByRole('heading', { name: 'Website Login' });
+    this.heading = page.getByRole('heading', { name: 'Sign in', exact: true });
     this.emailInput = page.locator('#email');
     this.passwordInput = page.locator('#password');
     this.submitButton = page.getByRole('button', { name: 'Sign In' });

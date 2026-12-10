@@ -177,3 +177,36 @@ Expected result: sign in and open Dashboard. With the demo data you see today's 
 yesterday, the hourly chart and the tills. Click "Last 7 days": the chart switches to days and the
 cards compare with the 7 days before. Make the browser window about 1024 px wide: the cards wrap to
 two rows and nothing scrolls sideways.
+
+## Public website: DineFlow front page
+
+**What:** the second web app (`_Pages/Website`, built with `pnpm build-website`) was still the
+template: a "Website Dashboard" with "Welcome, Admin!", an account settings button and a file upload
+test box. It is now the public DineFlow front page. **Why:** restaurants only work in the back office
+(the Portal app), so a second dashboard and a second sign-in were confusing.
+
+| Before | Now |
+| --- | --- |
+| `/` sent you to a template dashboard | `/` is the DineFlow front page: features, how it works, **Sign in** and **Start free trial** |
+| Website had its own Login, Sign-up, Password pages, Dashboard and Settings | Those addresses forward to the same page in the back office (an email link with `?token=` keeps its token) |
+| Signed-in visitors saw "Welcome, Admin!" | They see **Open back office** |
+| `Common/Header` and `Common/MediaManager` (only used by that dashboard) | Removed. Account settings stay in the back office user menu. |
+| `http://localhost:4000` dev page with two unlabelled OPEN buttons | Says which one is the back office and which is the public website |
+
+Files: `Components/Website/Landing/` (the page), `Components/Website/portal-link.ts` (builds back-office
+links), `Components/Website/Routes/WebsiteRoutes.tsx`. The web Playwright tests now expect the
+back-office sign-in headings, and `tests/website/landing.spec.ts` checks the front page.
+
+### Try it (PowerShell)
+
+```powershell
+cd C:\dev\BalasuriyaGroup\dineflow
+git switch feat/seed-demo-data
+pnpm dev:api
+pnpm dev:web
+```
+
+Open `http://localhost:4000/_Pages/Website/`. Expected result: the dark DineFlow front page. Click
+**Sign in**: you land on the back office sign-in page. After signing in, open the Website address
+again: the button now says **Open back office**. `http://localhost:4000/_Pages/Website/dashboard`
+forwards to the back office Dashboard.
