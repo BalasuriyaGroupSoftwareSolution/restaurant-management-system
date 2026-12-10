@@ -133,13 +133,13 @@ export function KitchenScreen({ standalone }: { standalone: boolean }) {
                       </div>
                       <footer className="flex gap-2 p-3">
                         {PREV[t.status] && (
-                          <button type="button" className="df-btn df-btn-light" onClick={() => void move(t, PREV[t.status])}>
+                          <button type="button" className="df-btn df-btn-light shrink-0 px-3" onClick={() => void move(t, PREV[t.status])}>
                             Back
                           </button>
                         )}
                         <button
                           type="button"
-                          className={cn('df-btn flex-1 text-base text-white', t.status === 'NEW' ? 'bg-orange-500 hover:bg-orange-600' : t.status === 'PREPARING' ? 'bg-sky-600 hover:bg-sky-700' : 'bg-emerald-600 hover:bg-emerald-700')}
+                          className={cn('df-btn min-w-0 flex-1 px-3 text-base text-white', t.status === 'NEW' ? 'bg-orange-500 hover:bg-orange-600' : t.status === 'PREPARING' ? 'bg-sky-600 hover:bg-sky-700' : 'bg-emerald-600 hover:bg-emerald-700')}
                           onClick={() => void move(t, NEXT[t.status])}
                         >
                           {t.kind === 'CANCEL' && t.status === 'NEW' ? 'Seen' : ACTION[t.status]}
@@ -147,7 +147,7 @@ export function KitchenScreen({ standalone }: { standalone: boolean }) {
                         <button
                           type="button"
                           aria-label={`Reprint ticket ${t.number}`}
-                          className="df-btn df-btn-light"
+                          className="df-btn df-btn-light shrink-0 px-3"
                           onClick={() => void window.dineflow.kitchen.reprint(t.id).then((r) => setMessage(r.ok ? null : r.message))}
                         >
                           <Printer size={18} />
