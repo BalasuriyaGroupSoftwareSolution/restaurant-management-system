@@ -113,11 +113,35 @@ export function HomeScreen({ state }: { state: PosState }) {
             </div>
           )}
           {message && <Notice tone="blue">{message}</Notice>}
+          {state.update.status === 'READY' && state.update.availableVersion && (
+            <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-blue-50 p-4 text-blue-950">
+              <div className="min-w-0 flex-1">
+                <p className="font-bold">
+                  DineFlow POS v{state.update.availableVersion} is downloaded and ready to install
+                  {state.update.mandatory ? ' (required)' : ''}.
+                </p>
+                {state.update.releaseNotes && <p className="text-sm text-blue-800">{state.update.releaseNotes}</p>}
+              </div>
+              {session.permissions.includes('settings.manage') && (
+                <button
+                  type="button"
+                  className="df-btn df-btn-primary h-10"
+                  onClick={() => {
+                    if (window.confirm(`Install DineFlow POS v${state.update.availableVersion} and restart this till? A backup is taken first.`)) {
+                      void act(() => window.dineflow.updates.install(), 'Starting update...');
+                    }
+                  }}
+                >
+                  Install & restart
+                </button>
+              )}
+            </div>
+          )}
 
           {page === 'kitchen' && <KitchenScreen standalone={false} />}
           {page === 'orders' &&
             (state.canSell ? <OrderScreen menuVersion={state.menuPulledAt} online={state.online} cardProvider={state.cardProvider} /> : <MenuBrowser version={state.menuPulledAt} />)}
-          {page === 'settings' && <TillSettings canManage={session.permissions.includes('settings.manage')} message={message} act={act} />}
+          {page === 'settings' && <TillSettings state={state} canManage={session.permissions.includes('settings.manage')} message={message} act={act} />}
         </main>
       </div>
 
@@ -156,12 +180,14 @@ function NavButton({
   );
 }
 
-/** Printer set-up (managers) and this till's backups. */
+/** Printer set-up (managers), auto-updates and this till's backups. */
 function TillSettings({
+  state,
   canManage,
   message,
   act,
 }: {
+  state: PosState;
   canManage: boolean;
   message: string | null;
   act: (work: () => Promise<{ ok: boolean; message?: string }>, done: string) => Promise<void>;
@@ -181,6 +207,40 @@ function TillSettings({
   return (
     <div className="flex max-w-4xl flex-col gap-4">
       <h2 className="text-2xl font-bold">Till settings</h2>
+      <section className="df-card p-6">
+        <div className="flex flex-wrap items-center gap-3">
+          <div>
+            <h3 className="text-lg font-bold">App updates</h3>
+            <p className="text-sm text-gray-600">
+              Installed: v{state.appVersion} · Status: {state.update.status.toLowerCase().replace(/_/g, ' ')}
+              {state.update.checkedAt ? ` · Checked ${new Date(state.update.checkedAt).toLocaleString()}` : ''}
+            </p>
+            {state.update.error && <p className="mt-1 text-sm text-red-700">{state.update.error}</p>}
+          </div>
+          <div className="ml-auto flex gap-2">
+            <button
+              type="button"
+              className="df-btn df-btn-outline h-9"
+              onClick={() => void act(() => window.dineflow.updates.check(), 'Checked for updates')}
+            >
+              Check for updates
+            </button>
+            {canManage && state.update.status === 'READY' && state.update.availableVersion && (
+              <button
+                type="button"
+                className="df-btn df-btn-primary h-9"
+                onClick={() => {
+                  if (window.confirm(`Install DineFlow POS v${state.update.availableVersion} and restart this till?`)) {
+                    void act(() => window.dineflow.updates.install(), 'Starting update...');
+                  }
+                }}
+              >
+                Install v{state.update.availableVersion} & restart
+              </button>
+            )}
+          </div>
+        </div>
+      </section>
       {canManage && <PrinterSettings />}
       <section className="df-card p-6">
         <h3 className="mb-3 text-lg font-bold">Backups on this till</h3>

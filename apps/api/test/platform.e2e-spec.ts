@@ -92,6 +92,12 @@ runE2e('Stage 13: platform admin and subscriptions (e2e)', () => {
 
   beforeAll(async () => {
     delete process.env.PLATFORM_SIGNUP_MODE;
+    process.env.AWS_BUCKET_NAME ??= 'e2e-test-bucket';
+    process.env.AWS_ENDPOINT ??= 'http://127.0.0.1:7030';
+    process.env.AWS_FORCE_PATH_STYLE ??= 'true';
+    process.env.AWS_REGION ??= 'us-east-1';
+    process.env.AWS_ACCESS_KEY ??= 'e2e-access-key';
+    process.env.AWS_SECRET_KEY ??= 'e2e-secret-key-16ch';
     app = await createTestApp([TenancyModule, CatalogModule, SyncModule, PlatformModule]);
     owner = await makeUser(app, 'p13-owner@example.com');
     support = await makeUser(app, 'p13-support@example.com');
@@ -255,5 +261,68 @@ runE2e('Stage 13: platform admin and subscriptions (e2e)', () => {
     await request(server()).patch(`/platform/admins/${me.id}`).set(as(boss)).send({ active: false }).expect(400);
     await request(server()).post('/platform/admins').set(as(boss)).send({ email: 'p13-owner@example.com', role: 'SUPPORT' }).expect(201);
     await request(server()).get('/platform/tenants').set(as(owner)).expect(200);
+  });
+
+  it('issues and settles subscription invoices, publishes POS updates, tracks till appVersion, and exposes backups config', async () => {
+    // 1) Subscription invoices: issue, void, and settle via payment
+    const inv1 = await request(server())
+      .post(`/platform/tenants/${t.tenantId}/invoices`)
+      .set(as(boss))
+      .send({ periods: 1, dueDate: '2026-12-20', vendorInvoiceNo: 'BG-ACC-101', note: 'January renewal' })
+      .expect(201);
+    expect(inv1.body).toMatchObject({ status: 'OPEN', vendorInvoiceNo: 'BG-ACC-101' });
+
+    const inv2 = await request(server())
+      .post(`/platform/tenants/${t.tenantId}/invoices`)
+      .set(as(boss))
+      .send({ periods: 1, dueDate: '2026-12-25' })
+      .expect(201);
+    await request(server())
+      .post(`/platform/tenants/${t.tenantId}/invoices/${inv2.body.id}/void`)
+      .set(as(boss))
+      .send({ reason: 'Issued in error' })
+      .expect(200);
+
+    await request(server())
+      .post(`/platform/tenants/${t.tenantId}/payments`)
+      .set(as(boss))
+      .send({ amountMinor: inv1.body.amountMinor, paidOn: '2026-12-10', method: 'BANK_TRANSFER', periods: 1, invoiceId: inv1.body.id })
+      .expect(201);
+
+    const b = await billing();
+    const settled = b.invoices.find((i: { id: string }) => i.id === inv1.body.id);
+    const voided = b.invoices.find((i: { id: string }) => i.id === inv2.body.id);
+    expect(settled.status).toBe('PAID');
+    expect(voided.status).toBe('VOID');
+
+    // 2) POS auto-update feed & till appVersion tracking
+    await request(server())
+      .post('/platform/pos-releases')
+      .set(as(boss))
+      .send({
+        version: '0.2.0',
+        fileName: 'DineFlow-POS-Setup-0.2.0.exe',
+        downloadUrl: 'https://github.com/balasuriyagroup/dineflow/releases/download/pos-v0.2.0/DineFlow-POS-Setup-0.2.0.exe',
+        sha512: 'AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA==',
+        sizeBytes: 42000000,
+        releaseNotes: 'Auto-update support',
+        mandatory: false,
+      })
+      .expect(201);
+
+    const latest = await request(server()).get('/pos-updates/latest').expect(200);
+    expect(latest.body).toMatchObject({ version: '0.2.0', fileName: 'DineFlow-POS-Setup-0.2.0.exe' });
+    const yml = await request(server()).get('/pos-updates/latest.yml').expect(200);
+    expect(yml.text).toContain('version: "0.2.0"');
+
+    await request(server()).get('/terminals/me').set('Authorization', till1).set('x-dineflow-pos-version', '0.1.0').expect(200);
+    const fleet = await request(server()).get('/platform/pos-releases').set(as(support)).expect(200);
+    expect(fleet.body.latestVersion).toBe('0.2.0');
+    expect(fleet.body.tills).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'T1', appVersion: '0.1.0' })]));
+
+    // 3) Backups settings & history endpoint (SUPPORT reads, SUPER runs)
+    const backups = await request(server()).get('/platform/backups').set(as(support)).expect(200);
+    expect(backups.body.settings).toMatchObject({ retentionDays: 30, schedule: '0 1 * * *', timeZone: 'Asia/Colombo' });
+    await request(server()).post('/platform/backups/run').set(as(support)).expect(403);
   });
 });

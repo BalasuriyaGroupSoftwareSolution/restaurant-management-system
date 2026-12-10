@@ -104,6 +104,24 @@ export const PlatformTenantsPage = () => {
     }
   };
 
+  const toggleTenantStatus = async (restaurant: Row) => {
+    const reactivate = restaurant.status === SubscriptionStatus.SUSPENDED || restaurant.status === SubscriptionStatus.CANCELLED;
+    const action = reactivate ? 'reactivate' : 'suspend';
+    const reason = window.prompt(`Reason to ${action} ${restaurant.name}:`);
+    if (!reason || reason.trim().length < 3) return;
+    if (!window.confirm(`${reactivate ? 'Reactivate' : 'Suspend'} ${restaurant.name}? The owner will be notified.`)) return;
+
+    try {
+      await dfApi('post', `/platform/tenants/${restaurant.id}/${action}`, null, { reason: reason.trim() });
+      setNotice(`${restaurant.name} ${reactivate ? 'reactivated' : 'suspended'}.`);
+      setError(null);
+      setTick((t) => t + 1);
+    } catch (e) {
+      setNotice(null);
+      setError(errorText(e));
+    }
+  };
+
   return (
     <main className="container menu-page">
       <div className="card menu-toolbar">
@@ -160,6 +178,7 @@ export const PlatformTenantsPage = () => {
                 <th>Branches</th>
                 <th>Tills</th>
                 <th>Last upload</th>
+                {isSuper && <th>Actions</th>}
               </tr>
             </thead>
             <tbody>
@@ -178,11 +197,26 @@ export const PlatformTenantsPage = () => {
                   <td>{r.branches}</td>
                   <td>{r.tills}</td>
                   <td>{dayTime(r.lastUploadAt)}</td>
+                  {isSuper && (
+                    <td>
+                      {r.status ? (
+                        <button
+                          type="button"
+                          className={r.status === SubscriptionStatus.SUSPENDED || r.status === SubscriptionStatus.CANCELLED ? 'btn btn-success' : 'btn btn-danger'}
+                          onClick={() => void toggleTenantStatus(r)}
+                        >
+                          {r.status === SubscriptionStatus.SUSPENDED || r.status === SubscriptionStatus.CANCELLED ? 'Reactivate' : 'Suspend'}
+                        </button>
+                      ) : (
+                        <span className="muted">No subscription</span>
+                      )}
+                    </td>
+                  )}
                 </tr>
               ))}
               {rows.length === 0 && (
                 <tr>
-                  <td colSpan={8}>No restaurants match.</td>
+                  <td colSpan={isSuper ? 9 : 8}>No restaurants match.</td>
                 </tr>
               )}
             </tbody>

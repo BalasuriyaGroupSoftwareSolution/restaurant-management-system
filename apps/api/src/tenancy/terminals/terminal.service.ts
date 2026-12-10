@@ -208,6 +208,16 @@ export class TerminalService {
     // Answering 401 here would make the till think it was disabled and stop selling.
     return { terminal, tenantActive: tenant.status === TenantStatus.ACTIVE };
   }
+
+  /** Records the POS desktop version reported on check-in when it changes. */
+  async recordAppVersion(terminal: TerminalEntity, rawVersion?: string): Promise<TerminalEntity> {
+    const version = rawVersion?.trim().slice(0, 32) || null;
+    if (version && version !== terminal.appVersion) {
+      terminal.appVersion = version;
+      await this.repo.update({ id: terminal.id }, { appVersion: version });
+    }
+    return terminal;
+  }
 }
 
 export function generatePairingCode(): string {

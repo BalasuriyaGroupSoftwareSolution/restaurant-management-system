@@ -1,9 +1,11 @@
 import { copyFileSync, rmSync } from 'node:fs';
 import { hostname } from 'node:os';
+import { dirname, join } from 'node:path';
 import { POS_MAX_OFFLINE_HOURS } from '@dineflow/shared-types';
 import type { ActionResult, PosState, SellBlock } from '../../shared/ipc-contract.js';
 import { audit, getMeta, openPosDatabase, setMeta, type PosDatabase } from '../db/database.js';
 import { CloudClient, CloudRequestError, CloudUnreachableError, DeviceRevokedError } from '../cloud/cloud-client.js';
+import { PosUpdater } from '../cloud/pos-updater.js';
 import type { KeyStore } from '../secrets.js';
 import { TerminalStore } from './terminal-store.js';
 import { PinAuth } from './pin-auth.js';
@@ -31,6 +33,11 @@ export interface PosServiceOptions {
   cloud?: CloudClient;
   now?: () => number;
   appVersion?: string;
+  /** Folder where downloaded POS installers are stored before restart. */
+  updateDir?: string;
+  /** Test/Electron hooks for launching the verified installer and quitting the app. */
+  launchInstaller?: (installerPath: string) => void;
+  quitApp?: () => void;
   /** A card provider connected to DineFlow. Default: none. */
   cards?: CardProvider;
   /** Prints an HTML page on a Windows printer (set by the Electron main process). */
@@ -62,6 +69,7 @@ export class PosService {
   private orderService: OrderService;
   private shiftService: ShiftService;
   private readonly backups: BackupService;
+  private readonly updater: PosUpdater;
   private readonly cloud: CloudClient;
   private readonly now: () => number;
   private online = false;
@@ -70,6 +78,14 @@ export class PosService {
     this.now = options.now ?? Date.now;
     this.cloud = options.cloud ?? new CloudClient();
     this.backups = new BackupService(options.backupDir, () => new Date(this.now()));
+    this.updater = new PosUpdater({
+      updateDir: options.updateDir ?? join(dirname(options.dbFile), 'updates'),
+      currentVersion: options.appVersion ?? '0.0.0',
+      cloud: this.cloud,
+      now: this.now,
+      launchInstaller: options.launchInstaller,
+      quitApp: options.quitApp,
+    });
     this.db = openPosDatabase(options.dbFile, options.keys.databaseKey());
     this.terminals = new TerminalStore(this.db, options.keys);
     this.auth = new PinAuth(this.db, this.now);
@@ -421,6 +437,7 @@ export class PosService {
       cardProvider: this.options.cards?.configured() ?? false,
       currencyCode: settings?.currencyCode ?? null,
       appVersion: this.options.appVersion ?? '0.0.0',
+      update: this.updater.state(),
     };
   }
 
@@ -448,7 +465,7 @@ export class PosService {
     const creds = this.terminals.credentials();
     if (!creds) return { ok: false, message: this.terminals.isRevoked() ? 'This till was disabled' : 'This till is not paired' };
     try {
-      await this.cloud.me(creds);
+      await this.cloud.me(creds, this.options.appVersion);
       const snapshot = await this.cloud.staff(creds);
       saveStaffSnapshot(this.db, snapshot);
       setMeta(this.db, 'last_check_in_at', new Date(this.now()).toISOString());
@@ -466,6 +483,8 @@ export class PosService {
       // numbers are now fresh and the outbox is sent, so it may sell again.
       if (this.outbox.counts().pending === 0) setMeta(this.db, 'needs_resync', null);
       this.online = true;
+      // Check for a newer POS installer in the background without ever blocking check-in.
+      void this.updater.checkAndDownload(creds.apiUrl);
       return { ok: true };
     } catch (error) {
       if (error instanceof DeviceRevokedError) {
@@ -476,6 +495,27 @@ export class PosService {
       if (error instanceof CloudUnreachableError) this.online = false;
       return { ok: false, message: describe(error) };
     }
+  }
+
+  async checkForUpdate(): Promise<ActionResult> {
+    const terminal = this.terminals.get();
+    if (!terminal) return { ok: false, message: 'This till is not paired' };
+    return this.updater.checkAndDownload(terminal.apiUrl);
+  }
+
+  async installUpdate(): Promise<ActionResult> {
+    if (this.orderService.listOpen().length > 0) {
+      return { ok: false, message: 'Close or pay open orders before installing the update' };
+    }
+    const result = await this.updater.installReady(() => {
+      this.backups.backup(this.db);
+    });
+    if (result.ok) {
+      audit(this.db, 'pos.update_install', this.auth.current()?.staffId ?? null, {
+        version: this.updater.state().availableVersion,
+      });
+    }
+    return result;
   }
 
   /** Pulls menu changes only. Runs every 30 seconds while online, so a price change reaches the till within a minute. */

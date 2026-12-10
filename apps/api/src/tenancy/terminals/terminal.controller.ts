@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import { BRANCH_MANAGER_ROLES, TerminalStatus } from '@dineflow/shared-types';
 import { Public } from '../../auth/decorators/public.decorator.js';
@@ -40,8 +40,8 @@ export class TerminalController {
   @Public()
   @UseGuards(DeviceAuthGuard)
   @Get('me')
-  me(@CurrentTerminal() terminal: TerminalEntity) {
-    return terminal;
+  async me(@CurrentTerminal() terminal: TerminalEntity, @Headers('x-dineflow-pos-version') appVersion?: string) {
+    return this.service.recordAppVersion(terminal, appVersion);
   }
 
   /** Staff and role permissions for offline PIN sign-in on this terminal. */

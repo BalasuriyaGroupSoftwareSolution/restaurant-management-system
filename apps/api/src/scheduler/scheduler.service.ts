@@ -7,6 +7,7 @@ import {
   CLEANUP_EXPIRED_DATA_JOB,
   SCHEDULER_HEARTBEAT_JOB,
   SUBSCRIPTION_DAILY_CHECK_JOB,
+  DATABASE_BACKUP_JOB,
 } from './scheduler.queue.js';
 
 /**
@@ -96,6 +97,24 @@ export class SchedulerService implements OnModuleInit {
       },
     );
     this.logger.log('Subscription daily check job scheduled successfully.');
+
+    // Job: Automated daily cloud database + tax document backup (daily at 01:00 Asia/Colombo)
+    await this.schedulerQueue.upsertJobScheduler(
+      DATABASE_BACKUP_JOB,
+      {
+        pattern: '0 1 * * *',
+        tz: 'Asia/Colombo',
+      },
+      {
+        name: DATABASE_BACKUP_JOB,
+        data: {},
+        opts: {
+          removeOnComplete: true,
+          removeOnFail: 1000,
+        },
+      },
+    );
+    this.logger.log('Automated cloud backup job scheduled successfully.');
 
     // 3) Add the relevant job name to the scheduler's queue as above (using upsertJobScheduler)
     // [Find 2) step in scheduler.processor.ts]

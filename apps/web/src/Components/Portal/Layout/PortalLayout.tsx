@@ -5,6 +5,8 @@ import {
   Boxes,
   Building2,
   CreditCard,
+  Database,
+  Download,
   FileText,
   LayoutDashboard,
   LogOut,
@@ -42,6 +44,8 @@ const NAV: NavItem[] = [
 
 /** Stage 13: shown only to Balasuriya Group platform admins. More specific paths first (for the page title). */
 const PLATFORM_NAV: NavItem[] = [
+  { to: PORTAL_ROUTES.PLATFORM_UPDATES, label: 'POS updates', icon: Download },
+  { to: PORTAL_ROUTES.PLATFORM_BACKUPS, label: 'Backups', icon: Database },
   { to: PORTAL_ROUTES.PLATFORM_PLANS, label: 'Plans', icon: Tags },
   { to: PORTAL_ROUTES.PLATFORM_ADMINS, label: 'Platform admins', icon: ShieldCheck },
   { to: PORTAL_ROUTES.PLATFORM, label: 'Restaurants', icon: Building2 },

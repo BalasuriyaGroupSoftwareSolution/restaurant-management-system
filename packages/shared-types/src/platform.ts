@@ -56,8 +56,17 @@ export const SubscriptionEventType = {
   STATUS_CHANGED: 'STATUS_CHANGED',
   PAYMENT_RECORDED: 'PAYMENT_RECORDED',
   REMINDER_SENT: 'REMINDER_SENT',
+  INVOICE_ISSUED: 'INVOICE_ISSUED',
+  INVOICE_VOIDED: 'INVOICE_VOIDED',
 } as const;
 export type SubscriptionEventType = (typeof SubscriptionEventType)[keyof typeof SubscriptionEventType];
+
+export const SubscriptionInvoiceStatus = {
+  OPEN: 'OPEN',
+  PAID: 'PAID',
+  VOID: 'VOID',
+} as const;
+export type SubscriptionInvoiceStatus = (typeof SubscriptionInvoiceStatus)[keyof typeof SubscriptionInvoiceStatus];
 
 /**
  * How new restaurants join. Set with PLATFORM_SIGNUP_MODE on the API.
@@ -92,6 +101,26 @@ export interface PlanUsage {
   terminals: number;
 }
 
+export interface SubscriptionInvoiceSummary {
+  id: string;
+  invoiceNo: string;
+  vendorInvoiceNo: string | null;
+  tenantId: string;
+  subscriptionId: string;
+  amountMinor: number;
+  currencyCode: string;
+  periods: number;
+  billingPeriod: BillingPeriod;
+  periodStart: string;
+  periodEnd: string;
+  dueDate: string;
+  issuedAt: string;
+  paidAt: string | null;
+  status: SubscriptionInvoiceStatus;
+  note: string | null;
+  paymentId: string | null;
+}
+
 /** What the restaurant owner sees on the Billing page (GET /billing). */
 export interface TenantBilling {
   tenantId: string;
@@ -103,6 +132,7 @@ export interface TenantBilling {
   currentPeriodEnd: string | null;
   graceEndsAt: string | null;
   usage: PlanUsage;
+  invoices: SubscriptionInvoiceSummary[];
   payments: {
     id: string;
     paidOn: string;
@@ -111,9 +141,67 @@ export interface TenantBilling {
     method: SubscriptionPaymentMethod;
     reference: string | null;
     vendorInvoiceNo: string | null;
+    invoiceId: string | null;
     periodStart: string;
     periodEnd: string;
   }[];
   /** How to pay Balasuriya Group (bank details), from PLATFORM_PAYMENT_INSTRUCTIONS. */
   paymentInstructions: string | null;
 }
+
+export interface PosUpdateManifest {
+  version: string;
+  channel: string;
+  fileName: string;
+  downloadUrl: string;
+  sha512: string;
+  sha256: string | null;
+  sizeBytes: number | null;
+  releaseNotes: string | null;
+  mandatory: boolean;
+  publishedAt: string;
+}
+
+export interface PosReleaseSummary extends PosUpdateManifest {
+  id: string;
+  active: boolean;
+}
+
+export const DatabaseBackupStatus = {
+  COMPLETED: 'COMPLETED',
+  FAILED: 'FAILED',
+} as const;
+export type DatabaseBackupStatus = (typeof DatabaseBackupStatus)[keyof typeof DatabaseBackupStatus];
+
+export const DatabaseBackupTrigger = {
+  SCHEDULED: 'SCHEDULED',
+  MANUAL: 'MANUAL',
+} as const;
+export type DatabaseBackupTrigger = (typeof DatabaseBackupTrigger)[keyof typeof DatabaseBackupTrigger];
+
+export interface DatabaseBackupSummary {
+  id: string;
+  status: DatabaseBackupStatus;
+  trigger: DatabaseBackupTrigger;
+  method: 'pg_dump' | 'logical';
+  databaseKey: string | null;
+  databaseBytes: number | null;
+  databaseSha256: string | null;
+  documentsKey: string | null;
+  documentsBytes: number | null;
+  documentsSha256: string | null;
+  taxDocumentCount: number;
+  durationMs: number;
+  prunedCount: number;
+  error: string | null;
+  createdAt: string;
+}
+
+export interface BackupSettingsSummary {
+  enabled: boolean;
+  retentionDays: number;
+  schedule: string;
+  timeZone: string;
+  prefix: string;
+}
+

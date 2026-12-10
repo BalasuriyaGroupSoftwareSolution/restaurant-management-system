@@ -58,8 +58,22 @@ export const IpcChannel = {
   INVOICE_ISSUE: 'pos:invoice-issue',
   INVOICE_DOCUMENTS: 'pos:invoice-documents',
   INVOICE_PRINT: 'pos:invoice-print',
+  UPDATE_CHECK: 'pos:update-check',
+  UPDATE_INSTALL: 'pos:update-install',
 } as const;
 export type IpcChannel = (typeof IpcChannel)[keyof typeof IpcChannel];
+
+export type PosUpdateStatus = 'IDLE' | 'CHECKING' | 'AVAILABLE' | 'DOWNLOADING' | 'READY' | 'UP_TO_DATE' | 'ERROR';
+
+export interface PosUpdateState {
+  status: PosUpdateStatus;
+  availableVersion: string | null;
+  releaseNotes: string | null;
+  mandatory: boolean;
+  downloadedFile: string | null;
+  checkedAt: string | null;
+  error: string | null;
+}
 
 /** Why the till may not sell right now. Empty when it may. */
 export type SellBlock =
@@ -89,6 +103,7 @@ export interface PosState {
   /** From the cloud's settings; null until the first menu download. */
   currencyCode: string | null;
   appVersion: string;
+  update: PosUpdateState;
 }
 
 /**
@@ -150,6 +165,10 @@ export interface DineflowBridge {
   restoreBackup(file: string): Promise<ActionResult>;
   getMenu(): Promise<BranchMenu | null>;
   pullMenu(): Promise<ActionResult>;
+  updates: {
+    check(): Promise<ActionResult>;
+    install(): Promise<ActionResult>;
+  };
   orders: {
     listOpen(): Promise<OrderSummary[]>;
     get(orderId: string): Promise<PosOrder | null>;

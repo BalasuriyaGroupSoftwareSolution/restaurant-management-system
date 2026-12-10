@@ -95,10 +95,100 @@ export class RecordPaymentDto {
   @MaxLength(60)
   vendorInvoiceNo?: string;
 
+  /** Optional subscription_invoice ID settled by this payment. */
+  @IsOptional()
+  @IsString()
+  @Length(1, 24)
+  invoiceId?: string;
+
   @IsOptional()
   @IsString()
   @MaxLength(400)
   note?: string;
+}
+
+export class IssueInvoiceDto {
+  /** Minor units: LKR 4,900.00 = 490000. Defaults to plan price * periods if omitted. */
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  amountMinor?: number;
+
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(24)
+  periods!: number;
+
+  @Matches(/^\d{4}-\d{2}-\d{2}$/, { message: 'dueDate must be a date like 2026-12-17' })
+  dueDate!: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  vendorInvoiceNo?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(400)
+  note?: string;
+}
+
+export class CreatePosReleaseDto {
+  @Matches(/^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/, { message: 'version must be valid semver like 0.2.0' })
+  version!: string;
+
+  @IsOptional()
+  @IsString()
+  @Length(2, 24)
+  channel?: string;
+
+  @IsString()
+  @Length(3, 160)
+  fileName!: string;
+
+  @Matches(/^https?:\/\/.+/, { message: 'downloadUrl must be an http(s) URL' })
+  @MaxLength(500)
+  downloadUrl!: string;
+
+  @IsString()
+  @Length(16, 128)
+  sha512!: string;
+
+  @IsOptional()
+  @Matches(/^[a-fA-F0-9]{64}$/, { message: 'sha256 must be 64 hex characters' })
+  sha256?: string;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  sizeBytes?: number;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  releaseNotes?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  mandatory?: boolean;
+}
+
+export class UpdatePosReleaseDto {
+  @IsOptional()
+  @IsBoolean()
+  active?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  mandatory?: boolean;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  releaseNotes?: string;
 }
 
 export class PlanDto {

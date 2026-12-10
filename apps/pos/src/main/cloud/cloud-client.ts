@@ -1,5 +1,6 @@
 import {
   DEVICE_AUTH_SCHEME,
+  type PosUpdateManifest,
   type SyncPullResponse,
   type SyncPushEvent,
   type SyncPushResponse,
@@ -74,8 +75,19 @@ export class CloudClient {
     });
   }
 
-  me(creds: DeviceCredentials): Promise<TerminalMe> {
-    return this.request<TerminalMe>(`${creds.apiUrl}/terminals/me`, { headers: this.auth(creds) }, true);
+  me(creds: DeviceCredentials, appVersion?: string): Promise<TerminalMe> {
+    const headers: Record<string, string> = { ...this.auth(creds) };
+    if (appVersion) headers['x-dineflow-pos-version'] = appVersion;
+    return this.request<TerminalMe>(`${creds.apiUrl}/terminals/me`, { headers }, true);
+  }
+
+  async latestUpdate(apiUrl: string): Promise<PosUpdateManifest | null> {
+    try {
+      return await this.request<PosUpdateManifest | null>(`${apiUrl}/pos-updates/latest`, {});
+    } catch (error) {
+      if (error instanceof CloudRequestError && error.status === 404) return null;
+      throw error;
+    }
   }
 
   staff(creds: DeviceCredentials): Promise<TerminalStaffSnapshot> {

@@ -99,4 +99,44 @@ export class PlatformNotifier {
       `Please pay before then to keep using DineFlow without interruption. The Billing page in the back office shows your plan and how to pay.`,
     ]);
   }
+
+  invoiceIssued(tenantId: string, invoiceNo: string, amountMinor: number, currencyCode: string, dueDate: string): Promise<boolean> {
+    const formatted = `${currencyCode} ${(amountMinor / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    return this.send(tenantId, `subscription invoice ${invoiceNo} for {restaurant}`, [
+      `Balasuriya Group issued subscription invoice ${invoiceNo} for {restaurant} in the amount of ${formatted}, due on ${dueDate}.`,
+      `You can view and print the invoice, along with payment instructions, on the Billing page in the back office.`,
+    ]);
+  }
+
+  paymentRecorded(tenantId: string, invoiceNo: string, amountMinor: number, currencyCode: string, periodEnd: Date): Promise<boolean> {
+    const formatted = `${currencyCode} ${(amountMinor / 100).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    return this.send(tenantId, `payment receipt ${invoiceNo} for {restaurant}`, [
+      `Thank you. Balasuriya Group recorded your payment of ${formatted} (invoice ${invoiceNo}) for {restaurant}.`,
+      `Your subscription is paid up to ${day(periodEnd)}. You can view and print your receipt on the Billing page.`,
+    ]);
+  }
+
+  /** Best-effort operational alert to active SUPER platform admins (e.g., failed scheduled backup). */
+  async alertSuperAdmins(subject: string, lines: string[]): Promise<boolean> {
+    const email = this.email();
+    if (!email) return false;
+    const rows: { email: string | null }[] = await this.dataSource.query(
+      `SELECT u.email FROM platform_admin a JOIN "user" u ON u.id = a."userId" WHERE a.active AND a.role = 'SUPER'`,
+    );
+    const recipients = rows.map((r) => r.email).filter((e): e is string => !!e);
+    if (!recipients.length) return false;
+    const product = this.config.get<string>('PRODUCT_NAME') ?? 'DineFlow';
+    try {
+      await email.send({
+        recipients,
+        subject: `${product} Platform Alert: ${subject}`,
+        text: lines.join('\n\n'),
+        html: lines.map((l) => `<p>${escapeHtml(l)}</p>`).join(''),
+      });
+      return true;
+    } catch (error) {
+      this.logger.warn(`Could not email platform admins: ${(error as Error).message}`);
+      return false;
+    }
+  }
 }

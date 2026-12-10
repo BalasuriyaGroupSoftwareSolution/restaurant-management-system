@@ -1,6 +1,7 @@
 import {
   DeleteObjectCommand,
   GetObjectCommand,
+  ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
@@ -256,6 +257,58 @@ export class StorageService {
     );
 
     return key;
+  }
+
+  async putObject(
+    key: string,
+    body: Buffer | Uint8Array | string | Readable,
+    contentType: string,
+    contentLength?: number,
+  ): Promise<void> {
+    await this.s3Client.send(
+      new PutObjectCommand({
+        Bucket: this.bucketName,
+        Key: key,
+        Body: body,
+        ContentType: contentType,
+        ...(contentLength !== undefined ? { ContentLength: contentLength } : {}),
+      }),
+    );
+  }
+
+  async listObjects(prefix: string): Promise<{ key: string; lastModified: Date | null; size: number }[]> {
+    const items: { key: string; lastModified: Date | null; size: number }[] = [];
+    let token: string | undefined;
+    do {
+      const res = await this.s3Client.send(
+        new ListObjectsV2Command({
+          Bucket: this.bucketName,
+          Prefix: prefix,
+          ContinuationToken: token,
+        }),
+      );
+      for (const obj of res.Contents ?? []) {
+        if (obj.Key) {
+          items.push({
+            key: obj.Key,
+            lastModified: obj.LastModified ?? null,
+            size: obj.Size ?? 0,
+          });
+        }
+      }
+      token = res.IsTruncated ? res.NextContinuationToken : undefined;
+    } while (token);
+    return items;
+  }
+
+  async generateDownloadUrl(key: string, filename: string, expiresIn = 300): Promise<string> {
+    const safeName = filename.replace(/[^a-zA-Z0-9._-]/g, '_');
+    const command = new GetObjectCommand({
+      Bucket: this.bucketName,
+      Key: key,
+      ResponseContentDisposition: `attachment; filename="${safeName}"`,
+    });
+    return getSignedUrl(this.s3Client, command, { expiresIn });
   }
 
   private createKey(savingDir: string, fileName: string): string {

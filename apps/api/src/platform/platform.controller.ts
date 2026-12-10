@@ -1,11 +1,14 @@
 import { Body, Controller, ForbiddenException, Get, HttpCode, Param, Patch, Post, Query } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { OmitType } from '@nestjs/mapped-types';
+import { DatabaseBackupTrigger } from '@dineflow/shared-types';
 import { CurrentPlatformActor } from './current-platform-actor.decorator.js';
 import { PlatformScoped, SuperAdminOnly, type PlatformActor } from './platform-admin.guard.js';
 import {
   AddPlatformAdminDto,
   ChangePlanDto,
+  CreatePosReleaseDto,
+  IssueInvoiceDto,
   ListTenantsQuery,
   PlanDto,
   PlatformCreateTenantDto,
@@ -13,12 +16,15 @@ import {
   RecordPaymentDto,
   RunDailyCheckDto,
   UpdatePlatformAdminDto,
+  UpdatePosReleaseDto,
 } from './platform.dto.js';
 import { PlatformQueryService } from './platform-query.service.js';
 import { SubscriptionService } from './subscription.service.js';
 import { PlansAdminsService } from './plans-admins.service.js';
 import { LifecycleService } from './lifecycle.service.js';
 import { PlatformNotifier } from './platform-notifier.service.js';
+import { PosUpdatesService } from './pos-updates.service.js';
+import { BackupService } from './backup.service.js';
 import type { SubscriptionEntity } from './entities/subscription.entity.js';
 
 class UpdatePlanDto extends OmitType(PlanDto, ['code'] as const) {}
@@ -37,6 +43,8 @@ export class PlatformController {
     private readonly plansAdmins: PlansAdminsService,
     private readonly lifecycle: LifecycleService,
     private readonly notifier: PlatformNotifier,
+    private readonly posUpdates: PosUpdatesService,
+    private readonly backups: BackupService,
     private readonly config: ConfigService,
   ) {}
 
@@ -95,12 +103,41 @@ export class PlatformController {
     return this.subscriptions.changePlan(actor, id, dto);
   }
 
+  @Post('tenants/:id/invoices')
+  @SuperAdminOnly()
+  async issueInvoice(@CurrentPlatformActor() actor: PlatformActor, @Param('id') id: string, @Body() dto: IssueInvoiceDto) {
+    const invoice = await this.subscriptions.issueInvoice(actor, id, dto);
+    await this.notifier.invoiceIssued(id, invoice.invoiceNo, invoice.amountMinor, invoice.currencyCode, invoice.dueDate);
+    return invoice;
+  }
+
+  @Post('tenants/:id/invoices/:invoiceId/void')
+  @HttpCode(200)
+  @SuperAdminOnly()
+  voidInvoice(
+    @CurrentPlatformActor() actor: PlatformActor,
+    @Param('id') id: string,
+    @Param('invoiceId') invoiceId: string,
+    @Body() dto: ReasonDto,
+  ) {
+    return this.subscriptions.voidInvoice(actor, id, invoiceId, dto.reason);
+  }
+
   @Post('tenants/:id/payments')
   @SuperAdminOnly()
   async recordPayment(@CurrentPlatformActor() actor: PlatformActor, @Param('id') id: string, @Body() dto: RecordPaymentDto) {
     const before = (await this.query.getTenant(id)).subscription?.status ?? 'none';
     const result = await this.subscriptions.recordPayment(actor, id, dto);
     await this.tellOwner(result.subscription, before);
+    if (result.subscription.currentPeriodEnd) {
+      await this.notifier.paymentRecorded(
+        id,
+        result.invoice.invoiceNo,
+        result.payment.amountMinor,
+        result.payment.currencyCode,
+        result.subscription.currentPeriodEnd,
+      );
+    }
     return result;
   }
 
@@ -136,6 +173,42 @@ export class PlatformController {
   @SuperAdminOnly()
   updateAdmin(@CurrentPlatformActor() actor: PlatformActor, @Param('id') id: string, @Body() dto: UpdatePlatformAdminDto) {
     return this.plansAdmins.updateAdmin(actor, id, dto);
+  }
+
+  @Get('pos-releases')
+  async listPosReleases() {
+    const [releases, fleet] = await Promise.all([this.posUpdates.listReleases(), this.posUpdates.fleetStatus()]);
+    return { releases, ...fleet };
+  }
+
+  @Post('pos-releases')
+  @SuperAdminOnly()
+  publishPosRelease(@CurrentPlatformActor() actor: PlatformActor, @Body() dto: CreatePosReleaseDto) {
+    return this.posUpdates.publishRelease(actor, dto);
+  }
+
+  @Patch('pos-releases/:id')
+  @SuperAdminOnly()
+  updatePosRelease(@Param('id') id: string, @Body() dto: UpdatePosReleaseDto) {
+    return this.posUpdates.updateRelease(id, dto);
+  }
+
+  @Get('backups')
+  async listBackups() {
+    return { settings: this.backups.settings(), backups: await this.backups.listBackups() };
+  }
+
+  @Post('backups/run')
+  @HttpCode(200)
+  @SuperAdminOnly()
+  runBackup(@CurrentPlatformActor() actor: PlatformActor) {
+    return this.backups.runBackup(DatabaseBackupTrigger.MANUAL, actor.userId);
+  }
+
+  @Get('backups/:id/download')
+  @SuperAdminOnly()
+  downloadBackup(@Param('id') id: string, @Query('kind') kind?: string) {
+    return this.backups.getDownloadUrl(id, kind === 'documents' ? 'documents' : 'db');
   }
 
   /** Runs the daily status check now (it also runs by itself every night). */

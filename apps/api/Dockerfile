@@ -15,6 +15,7 @@ RUN pnpm exec turbo run build --filter=@dineflow/api
 RUN pnpm --filter @dineflow/api deploy --legacy --prod /out
 
 FROM node:22-alpine
+RUN apk add --no-cache postgresql17-client
 ENV NODE_ENV=production TZ=UTC PORT=3000
 WORKDIR /app
 COPY --from=build --chown=node:node /out ./

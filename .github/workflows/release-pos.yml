@@ -66,9 +66,13 @@ jobs:
         shell: pwsh
         run: |
           Get-ChildItem apps/pos/release/*.exe | ForEach-Object {
-            $hash = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
-            "$hash  $($_.Name)" | Out-File -Encoding ascii "$($_.FullName).sha256"
-            "$hash  $($_.Name)"
+            $sha256 = (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLower()
+            "$sha256  $($_.Name)" | Out-File -Encoding ascii "$($_.FullName).sha256"
+            $sha512Bytes = [System.Security.Cryptography.SHA512]::HashData([System.IO.File]::ReadAllBytes($_.FullName))
+            $sha512Base64 = [Convert]::ToBase64String($sha512Bytes)
+            Write-Output "SHA-256: $sha256"
+            Write-Output "SHA-512 (for Platform > POS updates): $sha512Base64"
+            Write-Output "Size bytes: $($_.Length)"
           }
 
       - uses: actions/upload-artifact@v4
@@ -77,6 +81,8 @@ jobs:
           path: |
             apps/pos/release/*.exe
             apps/pos/release/*.exe.sha256
+            apps/pos/release/*.exe.blockmap
+            apps/pos/release/latest.yml
           retention-days: 30
           if-no-files-found: error
 
@@ -86,6 +92,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "${{ github.ref_name }}" (Get-ChildItem apps/pos/release/*.exe, apps/pos/release/*.exe.sha256).FullName `
+          $files = Get-ChildItem apps/pos/release/*.exe, apps/pos/release/*.exe.sha256, apps/pos/release/*.exe.blockmap, apps/pos/release/latest.yml -ErrorAction SilentlyContinue
+          gh release create "${{ github.ref_name }}" $files.FullName `
             --draft --title "DineFlow POS ${{ github.ref_name }}" `
-            --notes "Windows installer for DineFlow POS. Check the SHA-256 file before installing. See docs/release.md."
+            --notes "Windows installer for DineFlow POS. Publish the release, then register its download URL and SHA-512 in Platform > POS updates so tills auto-update. See docs/release.md."

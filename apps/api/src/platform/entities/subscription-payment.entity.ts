@@ -44,6 +44,10 @@ export class SubscriptionPaymentEntity extends TenantOwnedEntity {
   @Column({ type: 'timestamptz' })
   periodEnd!: Date;
 
+  /** Optional link to the subscription_invoice settled by this payment. */
+  @Column({ type: 'varchar', length: ID_LENGTH, nullable: true })
+  invoiceId!: string | null;
+
   @Column({ type: 'varchar', length: ID_LENGTH })
   recordedBy!: string;
 

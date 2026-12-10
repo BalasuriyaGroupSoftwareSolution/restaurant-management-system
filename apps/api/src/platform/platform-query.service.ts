@@ -6,6 +6,7 @@ import { PlanLimitsService } from './plan-limits.service.js';
 import { SubscriptionEntity } from './entities/subscription.entity.js';
 import { SubscriptionEventEntity } from './entities/subscription-event.entity.js';
 import { SubscriptionPaymentEntity } from './entities/subscription-payment.entity.js';
+import { SubscriptionInvoiceEntity } from './entities/subscription-invoice.entity.js';
 
 export interface PlatformTenantRow {
   id: string;
@@ -65,7 +66,7 @@ export class PlatformQueryService {
   async getTenant(tenantId: string) {
     const tenant = await this.dataSource.getRepository(TenantEntity).findOne({ where: { id: tenantId } });
     if (!tenant) throw new NotFoundException('Restaurant not found');
-    const [subscription, usage, branches, tills, staff, taxProfiles, events, payments] = await Promise.all([
+    const [subscription, usage, branches, tills, staff, taxProfiles, events, payments, invoices] = await Promise.all([
       this.dataSource.getRepository(SubscriptionEntity).findOne({ where: { tenantId }, relations: { plan: true } }),
       this.limits.usage(tenantId),
       this.dataSource.query(
@@ -73,7 +74,7 @@ export class PlatformQueryService {
         [tenantId],
       ),
       this.dataSource.query(
-        `SELECT x.id, x.code, x.name, x.status, x."deviceLabel", x."pairedAt", x."lastSeenAt", b.code AS "branchCode"
+        `SELECT x.id, x.code, x.name, x.status, x."deviceLabel", x."appVersion", x."pairedAt", x."lastSeenAt", b.code AS "branchCode"
            FROM terminal x JOIN branch b ON b.id = x."branchId"
           WHERE x."tenantId" = $1 ORDER BY b.code, x.code`,
         [tenantId],
@@ -95,8 +96,9 @@ export class PlatformQueryService {
         [tenantId],
       ),
       this.dataSource.getRepository(SubscriptionPaymentEntity).find({ where: { tenantId }, order: { paidOn: 'DESC', createdAt: 'DESC' } }),
+      this.dataSource.getRepository(SubscriptionInvoiceEntity).find({ where: { tenantId }, order: { issuedAt: 'DESC', createdAt: 'DESC' } }),
     ]);
-    return { tenant, subscription, usage, branches, tills, staff, taxProfiles, events, payments };
+    return { tenant, subscription, usage, branches, tills, staff, taxProfiles, events, payments, invoices };
   }
 
   /** The newest log lines for one restaurant (used by tests and the detail page). */

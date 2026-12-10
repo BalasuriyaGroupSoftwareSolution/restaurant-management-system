@@ -69,3 +69,33 @@
     margin: 0 0 16px;
   }
 }
+
+@media print {
+  @page {
+    margin: 16mm;
+  }
+
+  body * {
+    visibility: hidden !important;
+  }
+
+  .subscription-invoice-print,
+  .subscription-invoice-print * {
+    visibility: visible !important;
+  }
+
+  .subscription-invoice-print {
+    position: absolute !important;
+    inset: 0 auto auto 0;
+    width: 100%;
+    max-width: none;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    box-shadow: none !important;
+  }
+
+  .subscription-invoice-actions {
+    display: none !important;
+  }
+}

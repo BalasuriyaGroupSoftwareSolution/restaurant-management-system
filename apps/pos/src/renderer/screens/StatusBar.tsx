@@ -1,4 +1,4 @@
-import { AlertTriangle, CloudUpload, Wifi, WifiOff } from 'lucide-react';
+import { AlertTriangle, CloudUpload, Download, Wifi, WifiOff } from 'lucide-react';
 import type { PosState } from '../../shared/ipc-contract';
 import { Logo, cn } from '../ui';
 
@@ -21,6 +21,12 @@ export function StatusPills({ state }: { state: PosState }) {
         {state.outbox.pending ? `${state.outbox.pending} changes waiting to upload` : 'All orders uploaded'}
       </span>
       {state.outbox.rejected > 0 && <span className="df-pill bg-red-600 text-white">{state.outbox.rejected} refused by the cloud: tell a manager</span>}
+      {state.update.status === 'READY' && state.update.availableVersion && (
+        <span className="df-pill bg-blue-100 text-blue-900">
+          <Download size={14} />
+          Update v{state.update.availableVersion} ready
+        </span>
+      )}
     </>
   );
 }

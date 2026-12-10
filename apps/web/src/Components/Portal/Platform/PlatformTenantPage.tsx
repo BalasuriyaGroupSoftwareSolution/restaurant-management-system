@@ -1,7 +1,14 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { BillingPeriod, PlatformRole, SubscriptionPaymentMethod, type SubscriptionStatus } from '@dineflow/shared-types';
+import {
+  BillingPeriod,
+  PlatformRole,
+  SubscriptionPaymentMethod,
+  type SubscriptionInvoiceSummary,
+  type SubscriptionStatus,
+} from '@dineflow/shared-types';
 import { dfApi } from '../../../API/dineflowApi';
+import { SubscriptionInvoiceModal } from '../Billing/SubscriptionInvoiceModal';
 import { day, dayTime, errorText, limit, money, toMinor, usePlatformMe } from './platform';
 import { StatusBadge } from './StatusBadge';
 import '../Menu/Menu.scss';
@@ -30,11 +37,12 @@ interface Detail {
   } | null;
   usage: { branches: number; terminals: number };
   branches: { id: string; code: string; name: string; address: string; active: boolean }[];
-  tills: { id: string; code: string; name: string; status: string; deviceLabel: string | null; lastSeenAt: string | null; branchCode: string }[];
+  tills: { id: string; code: string; name: string; status: string; deviceLabel: string | null; appVersion: string | null; lastSeenAt: string | null; branchCode: string }[];
   staff: { id: string; displayName: string; role: string; active: boolean; email: string | null }[];
   taxProfiles: { id: string; legalName: string; tin: string | null; vatRegistered: boolean }[];
   events: { id: string; createdAt: string; type: string; fromStatus: string | null; toStatus: string | null; reason: string; actorEmail: string | null; data: Record<string, unknown> }[];
-  payments: { id: string; paidOn: string; amountMinor: number; currencyCode: string; method: string; reference: string | null; vendorInvoiceNo: string | null; periodStart: string; periodEnd: string }[];
+  payments: { id: string; paidOn: string; amountMinor: number; currencyCode: string; method: string; reference: string | null; vendorInvoiceNo: string | null; invoiceId: string | null; periodStart: string; periodEnd: string }[];
+  invoices: SubscriptionInvoiceSummary[];
 }
 
 const EVENT_TEXT: Record<string, string> = {
@@ -43,12 +51,14 @@ const EVENT_TEXT: Record<string, string> = {
   STATUS_CHANGED: 'Status changed',
   PAYMENT_RECORDED: 'Payment recorded',
   REMINDER_SENT: 'Reminder emailed',
+  INVOICE_ISSUED: 'Invoice issued',
+  INVOICE_VOIDED: 'Invoice voided',
 };
 
 /**
  * Platform > one restaurant: its plan and dates, setup (branches, tills, managers,
- * tax details), payments and full log. SUPER admins can suspend, reactivate,
- * cancel, change plan and record a payment. Sales and tax documents are not shown here.
+ * tax details), invoices, payments and full log. SUPER admins can suspend, reactivate,
+ * cancel, issue invoices, change plan and record a payment. Sales and tax documents are not shown here.
  */
 export const PlatformTenantPage = () => {
   const { id = '' } = useParams();
@@ -61,7 +71,9 @@ export const PlatformTenantPage = () => {
   const [tick, setTick] = useState(0);
   const [reason, setReason] = useState('');
   const [planForm, setPlanForm] = useState({ planCode: '', billingPeriod: BillingPeriod.MONTHLY as BillingPeriod, reason: '' });
-  const [pay, setPay] = useState({ amount: '', paidOn: new Date().toISOString().slice(0, 10), method: SubscriptionPaymentMethod.BANK_TRANSFER as string, periods: '1', reference: '', vendorInvoiceNo: '' });
+  const [pay, setPay] = useState({ amount: '', paidOn: new Date().toISOString().slice(0, 10), method: SubscriptionPaymentMethod.BANK_TRANSFER as string, periods: '1', reference: '', vendorInvoiceNo: '', invoiceId: '' });
+  const [invForm, setInvForm] = useState({ periods: '1', amount: '', dueDate: new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10), vendorInvoiceNo: '', note: '' });
+  const [selectedInvoice, setSelectedInvoice] = useState<SubscriptionInvoiceSummary | null>(null);
 
   useEffect(() => {
     let live = true;
@@ -198,12 +210,96 @@ export const PlatformTenantPage = () => {
 
       {isSuper && (
         <div className="card">
-          <h3>Record a payment</h3>
+          <h3>Issue subscription invoice</h3>
           <p>
-            For a bank transfer, cheque or cash payment to Balasuriya Group. Issue Balasuriya Group&apos;s own invoice from your accounting
-            system and type its number here. This is separate from the restaurant&apos;s tax invoices.
+            Sends an invoice to the restaurant owner (emailed and visible on their Billing page). Recording a payment settles it or issues a
+            paid receipt automatically.
           </p>
           <div className="menu-toolbar">
+            <label>
+              {sub?.billingPeriod === 'YEARLY' ? 'Years' : 'Months'}
+              <input type="number" min={1} max={24} value={invForm.periods} onChange={(e) => setInvForm({ ...invForm, periods: e.target.value })} />
+            </label>
+            <label>
+              Amount (LKR, optional)
+              <input value={invForm.amount} placeholder={unitPrice ? ((unitPrice * (Number(invForm.periods) || 1)) / 100).toFixed(2) : '12900.00'} onChange={(e) => setInvForm({ ...invForm, amount: e.target.value })} />
+            </label>
+            <label>
+              Due date
+              <input type="date" value={invForm.dueDate} onChange={(e) => setInvForm({ ...invForm, dueDate: e.target.value })} />
+            </label>
+            <label>
+              Our accounting ref (optional)
+              <input value={invForm.vendorInvoiceNo} maxLength={60} onChange={(e) => setInvForm({ ...invForm, vendorInvoiceNo: e.target.value })} />
+            </label>
+            <label>
+              Note (optional)
+              <input value={invForm.note} maxLength={400} onChange={(e) => setInvForm({ ...invForm, note: e.target.value })} />
+            </label>
+            <button
+              type="button"
+              className="btn btn-outline"
+              disabled={!sub}
+              onClick={() =>
+                void run(async () => {
+                  const customMinor = invForm.amount.trim() ? toMinor(invForm.amount) : null;
+                  await dfApi('post', `/platform/tenants/${id}/invoices`, null, {
+                    periods: Number(invForm.periods),
+                    dueDate: invForm.dueDate,
+                    ...(customMinor ? { amountMinor: customMinor } : {}),
+                    vendorInvoiceNo: invForm.vendorInvoiceNo.trim() || undefined,
+                    note: invForm.note.trim() || undefined,
+                  });
+                  setInvForm((f) => ({ ...f, amount: '', vendorInvoiceNo: '', note: '' }));
+                }, 'Invoice issued and emailed to the owner.')
+              }
+            >
+              Issue invoice
+            </button>
+          </div>
+        </div>
+      )}
+
+      {isSuper && (
+        <div className="card">
+          <h3>Record a payment</h3>
+          <p>
+            For a bank transfer, cheque or cash payment to Balasuriya Group. Settle an open invoice or record a direct payment; a paid
+            receipt is generated and emailed to the owner.
+          </p>
+          <div className="menu-toolbar">
+            {d.invoices.some((i) => i.status === 'OPEN') && (
+              <label>
+                Open invoice (optional)
+                <select
+                  value={pay.invoiceId}
+                  onChange={(e) => {
+                    const invId = e.target.value;
+                    const inv = d.invoices.find((x) => x.id === invId);
+                    setPay((p) => ({
+                      ...p,
+                      invoiceId: invId,
+                      ...(inv
+                        ? {
+                            amount: (inv.amountMinor / 100).toFixed(2),
+                            periods: String(inv.periods),
+                            vendorInvoiceNo: inv.vendorInvoiceNo ?? p.vendorInvoiceNo,
+                          }
+                        : {}),
+                    }));
+                  }}
+                >
+                  <option value="">None (create paid receipt)</option>
+                  {d.invoices
+                    .filter((i) => i.status === 'OPEN')
+                    .map((i) => (
+                      <option key={i.id} value={i.id}>
+                        {i.invoiceNo} ({money(i.amountMinor, i.currencyCode)})
+                      </option>
+                    ))}
+                </select>
+              </label>
+            )}
             <label>
               Amount (LKR)
               <input value={pay.amount} placeholder={expected ? (expected / 100).toFixed(2) : '12900.00'} onChange={(e) => setPay({ ...pay, amount: e.target.value })} />
@@ -246,8 +342,9 @@ export const PlatformTenantPage = () => {
                     periods: Number(pay.periods),
                     reference: pay.reference.trim() || undefined,
                     vendorInvoiceNo: pay.vendorInvoiceNo.trim() || undefined,
+                    invoiceId: pay.invoiceId || undefined,
                   });
-                  setPay({ ...pay, amount: '', reference: '', vendorInvoiceNo: '' });
+                  setPay({ ...pay, amount: '', reference: '', vendorInvoiceNo: '', invoiceId: '' });
                 }, 'Payment recorded and the paid period extended.')
               }
             >
@@ -334,6 +431,7 @@ export const PlatformTenantPage = () => {
               <th>Name</th>
               <th>Status</th>
               <th>Computer</th>
+              <th>Version</th>
               <th>Last seen</th>
             </tr>
           </thead>
@@ -346,6 +444,7 @@ export const PlatformTenantPage = () => {
                 <td>{t.name}</td>
                 <td>{t.status}</td>
                 <td>{t.deviceLabel ?? ''}</td>
+                <td>{t.appVersion ? `v${t.appVersion}` : ''}</td>
                 <td>{dayTime(t.lastSeenAt)}</td>
               </tr>
             ))}
@@ -374,6 +473,72 @@ export const PlatformTenantPage = () => {
             Legal entity: {p.legalName}, TIN {p.tin ?? 'not given'}, {p.vatRegistered ? 'VAT registered' : 'not VAT registered'}
           </p>
         ))}
+      </div>
+
+      {selectedInvoice && (
+        <SubscriptionInvoiceModal
+          invoice={selectedInvoice}
+          tenantName={d.tenant.name}
+          planName={sub?.plan.name}
+          onClose={() => setSelectedInvoice(null)}
+        />
+      )}
+
+      <div className="card">
+        <h3>Invoices</h3>
+        <table className="menu-table">
+          <thead>
+            <tr>
+              <th>Invoice no.</th>
+              <th>Status</th>
+              <th>Amount</th>
+              <th>Due date</th>
+              <th>Covers</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {d.invoices.map((inv) => (
+              <tr key={inv.id}>
+                <td>
+                  <strong>{inv.invoiceNo}</strong>
+                  {inv.vendorInvoiceNo ? <div className="muted">Ref: {inv.vendorInvoiceNo}</div> : null}
+                </td>
+                <td>{inv.status}</td>
+                <td>{money(inv.amountMinor, inv.currencyCode)}</td>
+                <td>{inv.dueDate}</td>
+                <td>
+                  {day(inv.periodStart)} to {day(inv.periodEnd)}
+                </td>
+                <td>
+                  <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
+                    <button type="button" className="btn btn-outline" onClick={() => setSelectedInvoice(inv)}>
+                      View / Print
+                    </button>
+                    {isSuper && inv.status === 'OPEN' && (
+                      <button
+                        type="button"
+                        className="btn btn-outline"
+                        onClick={() => {
+                          const r = window.prompt(`Void invoice ${inv.invoiceNo}? Reason:`);
+                          if (!r || r.trim().length < 3) return;
+                          void run(() => dfApi('post', `/platform/tenants/${id}/invoices/${inv.id}/void`, null, { reason: r.trim() }), 'Invoice voided.');
+                        }}
+                      >
+                        Void
+                      </button>
+                    )}
+                  </div>
+                </td>
+              </tr>
+            ))}
+            {d.invoices.length === 0 && (
+              <tr>
+                <td colSpan={6}>No invoices yet.</td>
+              </tr>
+            )}
+          </tbody>
+        </table>
       </div>
 
       <div className="card">

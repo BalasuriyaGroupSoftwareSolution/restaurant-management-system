@@ -15,4 +15,6 @@ export const PORTAL_ROUTES = {
   PLATFORM_TENANT: 'platform/tenants/:id',
   PLATFORM_PLANS: 'platform/plans',
   PLATFORM_ADMINS: 'platform/admins',
+  PLATFORM_BACKUPS: 'platform/backups',
+  PLATFORM_UPDATES: 'platform/updates',
 } as const;

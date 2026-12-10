@@ -9,8 +9,10 @@ import {
   CLEANUP_EXPIRED_DATA_JOB,
   SCHEDULER_HEARTBEAT_JOB,
   SUBSCRIPTION_DAILY_CHECK_JOB,
+  DATABASE_BACKUP_JOB,
 } from './scheduler.queue.js';
 import { LifecycleService } from '../platform/lifecycle.service.js';
+import { BackupService } from '../platform/backup.service.js';
 
 /**
  * Worker class that processes jobs from the scheduler queue.
@@ -26,6 +28,7 @@ export class SchedulerProcessor extends WorkerHost {
   constructor(
     private readonly emailService: EmailService,
     private readonly lifecycle: LifecycleService,
+    private readonly backups: BackupService,
   ) {
     super();
   }
@@ -59,6 +62,9 @@ export class SchedulerProcessor extends WorkerHost {
           break;
         case SUBSCRIPTION_DAILY_CHECK_JOB:
           await this.lifecycle.runDailyCheck();
+          break;
+        case DATABASE_BACKUP_JOB:
+          await this.backups.runScheduledBackup();
           break;
         default:
           this.logger.warn(`Unknown job name: ${job.name}`);

@@ -14,6 +14,8 @@ import { PlatformTenantsPage } from '../Platform/PlatformTenantsPage';
 import { PlatformTenantPage } from '../Platform/PlatformTenantPage';
 import { PlatformPlansPage } from '../Platform/PlatformPlansPage';
 import { PlatformAdminsPage } from '../Platform/PlatformAdminsPage';
+import { PlatformBackupsPage } from '../Platform/PlatformBackupsPage';
+import { PlatformUpdatesPage } from '../Platform/PlatformUpdatesPage';
 import { PortalLayout } from '../Layout/PortalLayout';
 import { AuthRoutes } from './AuthRoutes';
 import { PORTAL_ROUTES } from './definitions/portal-routes.def';
@@ -45,6 +47,8 @@ export function AllRoutes() {
         <Route path={PORTAL_ROUTES.PLATFORM_TENANT} element={<PlatformTenantPage />} />
         <Route path={PORTAL_ROUTES.PLATFORM_PLANS} element={<PlatformPlansPage />} />
         <Route path={PORTAL_ROUTES.PLATFORM_ADMINS} element={<PlatformAdminsPage />} />
+        <Route path={PORTAL_ROUTES.PLATFORM_BACKUPS} element={<PlatformBackupsPage />} />
+        <Route path={PORTAL_ROUTES.PLATFORM_UPDATES} element={<PlatformUpdatesPage />} />
       </Route>
       <Route path={PORTAL_ROUTES.INDEX} element={<Navigate to={`/${PORTAL_ROUTES.DASHBOARD}`} replace />} />
       <Route path="*" element={<Navigate to={`/${PORTAL_ROUTES.DASHBOARD}`} replace />} />
