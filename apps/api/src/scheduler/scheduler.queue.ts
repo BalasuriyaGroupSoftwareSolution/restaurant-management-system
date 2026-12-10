@@ -18,3 +18,9 @@ export const CLEANUP_EXPIRED_DATA_JOB = 'cleanup-expired-data-job';
  * Runs every hour.
  */
 export const SCHEDULER_HEARTBEAT_JOB = 'scheduler-heartbeat-job';
+
+/**
+ * Stage 13: daily subscription status check (trial/paid period ended -> past due
+ * -> suspended) and payment reminders. Runs at 00:30 Sri Lanka time, after service.
+ */
+export const SUBSCRIPTION_DAILY_CHECK_JOB = 'subscription-daily-check-job';

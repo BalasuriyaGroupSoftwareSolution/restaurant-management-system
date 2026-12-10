@@ -6,8 +6,10 @@ import {
   SEND_EMAIL_JOB,
   CLEANUP_EXPIRED_DATA_JOB,
   SCHEDULER_HEARTBEAT_JOB,
+  SUBSCRIPTION_DAILY_CHECK_JOB,
 } from './scheduler.queue.js';
 import { EmailService } from '../email/email.service.js';
+import { LifecycleService } from '../platform/lifecycle.service.js';
 import type { EmailMessage } from '../email/interfaces/email-message.interface.js';
 
 describe('SchedulerProcessor', () => {
@@ -15,16 +17,19 @@ describe('SchedulerProcessor', () => {
   let mockEmailService: {
     sendDirect: ReturnType<typeof vi.fn>;
   };
+  let mockLifecycle: { runDailyCheck: ReturnType<typeof vi.fn> };
 
   beforeEach(async () => {
     mockEmailService = {
       sendDirect: vi.fn().mockResolvedValue(undefined),
     };
+    mockLifecycle = { runDailyCheck: vi.fn().mockResolvedValue({ checked: 0, changes: [], reminders: [] }) };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         SchedulerProcessor,
         { provide: EmailService, useValue: mockEmailService },
+        { provide: LifecycleService, useValue: mockLifecycle },
       ],
     }).compile();
 
@@ -33,6 +38,11 @@ describe('SchedulerProcessor', () => {
 
   it('should be defined', () => {
     expect(processor).toBeDefined();
+  });
+
+  it('runs the subscription daily check', async () => {
+    await processor.process({ name: SUBSCRIPTION_DAILY_CHECK_JOB, id: '9', data: {} } as Job);
+    expect(mockLifecycle.runDailyCheck).toHaveBeenCalledTimes(1);
   });
 
   it('should process send-email job by calling emailService.sendDirect', async () => {

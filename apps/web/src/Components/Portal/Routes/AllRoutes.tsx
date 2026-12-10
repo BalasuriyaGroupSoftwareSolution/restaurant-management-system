@@ -9,6 +9,11 @@ import { ReportsPage } from '../BackOffice/ReportsPage';
 import { StockPage } from '../BackOffice/StockPage';
 import { TillsPage } from '../BackOffice/TillsPage';
 import { SetupPage } from '../BackOffice/SetupPage';
+import { BillingPage } from '../Billing/BillingPage';
+import { PlatformTenantsPage } from '../Platform/PlatformTenantsPage';
+import { PlatformTenantPage } from '../Platform/PlatformTenantPage';
+import { PlatformPlansPage } from '../Platform/PlatformPlansPage';
+import { PlatformAdminsPage } from '../Platform/PlatformAdminsPage';
 import { PortalLayout } from '../Layout/PortalLayout';
 import { AuthRoutes } from './AuthRoutes';
 import { PORTAL_ROUTES } from './definitions/portal-routes.def';
@@ -34,6 +39,12 @@ export function AllRoutes() {
         <Route path={PORTAL_ROUTES.STOCK} element={<StockPage />} />
         <Route path={PORTAL_ROUTES.SETUP} element={<SetupPage />} />
         <Route path={PORTAL_ROUTES.TILLS} element={<TillsPage />} />
+        <Route path={PORTAL_ROUTES.BILLING} element={<BillingPage />} />
+        {/* Stage 13: the API refuses these to anyone who is not a platform admin. */}
+        <Route path={PORTAL_ROUTES.PLATFORM} element={<PlatformTenantsPage />} />
+        <Route path={PORTAL_ROUTES.PLATFORM_TENANT} element={<PlatformTenantPage />} />
+        <Route path={PORTAL_ROUTES.PLATFORM_PLANS} element={<PlatformPlansPage />} />
+        <Route path={PORTAL_ROUTES.PLATFORM_ADMINS} element={<PlatformAdminsPage />} />
       </Route>
       <Route path={PORTAL_ROUTES.INDEX} element={<Navigate to={`/${PORTAL_ROUTES.DASHBOARD}`} replace />} />
       <Route path="*" element={<Navigate to={`/${PORTAL_ROUTES.DASHBOARD}`} replace />} />

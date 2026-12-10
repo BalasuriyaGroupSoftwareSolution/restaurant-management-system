@@ -1,6 +1,6 @@
 import { Body, Controller, DefaultValuePipe, Get, HttpCode, Param, ParseIntPipe, Post, Query, UseGuards, BadRequestException } from '@nestjs/common';
 import { Public } from '../auth/decorators/public.decorator.js';
-import { DeviceAuthGuard } from '../tenancy/terminals/device-auth.guard.js';
+import { DeviceAuthGuard, DeviceWrite } from '../tenancy/terminals/device-auth.guard.js';
 import { CurrentTerminal } from '../tenancy/terminals/current-terminal.decorator.js';
 import type { TerminalEntity } from '../tenancy/entities/terminal.entity.js';
 import { TenantScoped } from '../tenancy/context/tenant-scoped.decorator.js';
@@ -33,6 +33,7 @@ export class SyncController {
   /** Changes saved on the till (its outbox), oldest first. Safe to send again: retries are recognised by their idempotency key. */
   @Public()
   @UseGuards(DeviceAuthGuard)
+  @DeviceWrite()
   @Post('push')
   @HttpCode(200)
   push(@CurrentTerminal() terminal: TerminalEntity, @Body() dto: SyncPushDto) {

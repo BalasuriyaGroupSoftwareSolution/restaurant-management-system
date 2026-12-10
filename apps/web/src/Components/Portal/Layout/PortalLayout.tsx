@@ -3,23 +3,31 @@ import {
   BarChart3,
   BookOpen,
   Boxes,
+  Building2,
+  CreditCard,
   FileText,
   LayoutDashboard,
   LogOut,
   Monitor,
   Receipt,
   Settings,
+  ShieldCheck,
   Store,
+  Tags,
   UtensilsCrossed,
   type LucideIcon,
 } from 'lucide-react';
 import { useAuth } from '../../../Context/useAuth';
 import { Avatar } from '../../Common/Avatar/Avatar';
 import { PORTAL_ROUTES } from '../Routes/definitions/portal-routes.def';
+import { usePlatformMe } from '../Platform/platform';
+import { SubscriptionBanner } from '../Billing/SubscriptionBanner';
 import './PortalLayout.scss';
 
+type NavItem = { to: string; label: string; icon: LucideIcon };
+
 /** Sidebar entries, in the order they appear. Add a page here and it shows in the menu. */
-const NAV: { to: string; label: string; icon: LucideIcon }[] = [
+const NAV: NavItem[] = [
   { to: PORTAL_ROUTES.DASHBOARD, label: 'Dashboard', icon: LayoutDashboard },
   { to: PORTAL_ROUTES.ORDERS, label: 'Orders', icon: Receipt },
   { to: PORTAL_ROUTES.MENU, label: 'Menu', icon: BookOpen },
@@ -28,7 +36,15 @@ const NAV: { to: string; label: string; icon: LucideIcon }[] = [
   { to: PORTAL_ROUTES.TAX_DOCUMENTS, label: 'Tax invoices', icon: FileText },
   { to: PORTAL_ROUTES.TILLS, label: 'Tills', icon: Monitor },
   { to: PORTAL_ROUTES.SETUP, label: 'Restaurant setup', icon: Store },
+  { to: PORTAL_ROUTES.BILLING, label: 'Billing', icon: CreditCard },
   { to: PORTAL_ROUTES.SETTINGS, label: 'Account settings', icon: Settings },
+];
+
+/** Stage 13: shown only to Balasuriya Group platform admins. More specific paths first (for the page title). */
+const PLATFORM_NAV: NavItem[] = [
+  { to: PORTAL_ROUTES.PLATFORM_PLANS, label: 'Plans', icon: Tags },
+  { to: PORTAL_ROUTES.PLATFORM_ADMINS, label: 'Platform admins', icon: ShieldCheck },
+  { to: PORTAL_ROUTES.PLATFORM, label: 'Restaurants', icon: Building2 },
 ];
 
 /**
@@ -38,7 +54,16 @@ const NAV: { to: string; label: string; icon: LucideIcon }[] = [
 export function PortalLayout() {
   const { user, logout } = useAuth();
   const { pathname } = useLocation();
-  const current = NAV.find((n) => pathname.replace(/^\//, '').startsWith(n.to));
+  const platformMe = usePlatformMe();
+  const platformNav = platformMe ? PLATFORM_NAV : [];
+  const path = pathname.replace(/^\//, '');
+  const current = [...platformNav, ...NAV].find((n) => path.startsWith(n.to));
+  const link = ({ to, label, icon: Icon }: NavItem) => (
+    <NavLink key={to} to={`/${to}`} className={`portal-nav-link${current?.to === to ? ' active' : ''}`}>
+      <Icon size={19} />
+      {label}
+    </NavLink>
+  );
   const today = new Date().toLocaleDateString('en-GB', { weekday: 'long', day: '2-digit', month: 'short', year: 'numeric' });
 
   return (
@@ -52,16 +77,17 @@ export function PortalLayout() {
             <div className="portal-logo-name">
               Dine<span>Flow</span> Cloud
             </div>
-            <div className="portal-logo-sub">Back office</div>
+            <div className="portal-logo-sub">{path.startsWith(PORTAL_ROUTES.PLATFORM) ? 'Platform' : 'Back office'}</div>
           </div>
         </div>
         <nav className="portal-nav">
-          {NAV.map(({ to, label, icon: Icon }) => (
-            <NavLink key={to} to={`/${to}`} className={({ isActive }) => `portal-nav-link${isActive ? ' active' : ''}`}>
-              <Icon size={19} />
-              {label}
-            </NavLink>
-          ))}
+          {NAV.map(link)}
+          {platformNav.length > 0 && (
+            <>
+              <div className="portal-nav-section">Balasuriya Group</div>
+              {[...platformNav].reverse().map(link)}
+            </>
+          )}
         </nav>
         <div className="portal-user">
           <Avatar src={user?.profilePicUrl} firstName={user?.firstName} lastName={user?.lastName} size="md" />
@@ -84,6 +110,7 @@ export function PortalLayout() {
           </div>
         </header>
         <div className="portal-content">
+          <SubscriptionBanner />
           <Outlet />
         </div>
       </div>

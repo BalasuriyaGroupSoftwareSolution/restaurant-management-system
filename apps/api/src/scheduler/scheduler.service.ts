@@ -6,6 +6,7 @@ import {
   SCHEDULER_QUEUE,
   CLEANUP_EXPIRED_DATA_JOB,
   SCHEDULER_HEARTBEAT_JOB,
+  SUBSCRIPTION_DAILY_CHECK_JOB,
 } from './scheduler.queue.js';
 
 /**
@@ -77,6 +78,24 @@ export class SchedulerService implements OnModuleInit {
       },
     );
     this.logger.log('Heartbeat monitor job scheduled successfully.');
+
+    // Job: Subscription status check (daily at 00:30 Asia/Colombo, after restaurants close)
+    await this.schedulerQueue.upsertJobScheduler(
+      SUBSCRIPTION_DAILY_CHECK_JOB,
+      {
+        pattern: '30 0 * * *',
+        tz: 'Asia/Colombo',
+      },
+      {
+        name: SUBSCRIPTION_DAILY_CHECK_JOB,
+        data: {},
+        opts: {
+          removeOnComplete: true,
+          removeOnFail: 1000,
+        },
+      },
+    );
+    this.logger.log('Subscription daily check job scheduled successfully.');
 
     // 3) Add the relevant job name to the scheduler's queue as above (using upsertJobScheduler)
     // [Find 2) step in scheduler.processor.ts]

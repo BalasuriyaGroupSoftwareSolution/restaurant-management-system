@@ -171,3 +171,28 @@
     padding: 24px;
   }
 }
+
+// Stage 13: heading over the Balasuriya Group (platform admin) menu entries.
+.portal-nav-section {
+  margin: 16px 16px 4px;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #6b7280;
+}
+
+.subscription-banner {
+  margin: 24px 24px 0;
+
+  .subscription-banner-link {
+    margin-left: 8px;
+    font-weight: 600;
+    color: inherit;
+  }
+}
+
+.portal-content .muted {
+  font-size: 12px;
+  color: #6b7280;
+}

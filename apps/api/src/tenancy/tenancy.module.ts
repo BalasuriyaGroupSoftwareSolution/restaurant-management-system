@@ -24,6 +24,9 @@ import { StaffService } from './staff/staff.service.js';
 import { StaffController } from './staff/staff.controller.js';
 import { RolePermissionsService } from './roles/role-permissions.service.js';
 import { RolePermissionsController } from './roles/role-permissions.controller.js';
+import { PlanEntity } from '../platform/entities/plan.entity.js';
+import { SubscriptionEntity } from '../platform/entities/subscription.entity.js';
+import { PlanLimitsService } from '../platform/plan-limits.service.js';
 
 /**
  * Stage 2: multi-tenant core. Tenants, legal entities (tax profiles),
@@ -40,6 +43,8 @@ import { RolePermissionsController } from './roles/role-permissions.controller.j
       StaffMemberEntity,
       RolePermissionsEntity,
       UserEntity,
+      PlanEntity,
+      SubscriptionEntity,
     ]),
   ],
   controllers: [
@@ -60,7 +65,8 @@ import { RolePermissionsController } from './roles/role-permissions.controller.j
     TerminalStaffService,
     StaffService,
     RolePermissionsService,
+    PlanLimitsService,
   ],
-  exports: [TenantContextGuard, DeviceAuthGuard, TerminalService, TypeOrmModule],
+  exports: [TenantContextGuard, DeviceAuthGuard, TerminalService, TenantService, PlanLimitsService, TypeOrmModule],
 })
 export class TenancyModule {}

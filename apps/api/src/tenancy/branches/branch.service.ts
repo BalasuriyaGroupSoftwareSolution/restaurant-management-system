@@ -8,6 +8,7 @@ import { assertBranchAccess } from '../context/roles.js';
 import { isUniqueViolation } from '../db-errors.js';
 import { defaultInvoiceSeriesCode } from '@dineflow/validation';
 import type { CreateBranchDto, UpdateBranchDto } from './branch.dto.js';
+import { PlanLimitsService } from '../../platform/plan-limits.service.js';
 
 @Injectable()
 export class BranchService {
@@ -16,6 +17,7 @@ export class BranchService {
     private readonly repo: Repository<BranchEntity>,
     @InjectRepository(TaxProfileEntity)
     private readonly taxProfileRepo: Repository<TaxProfileEntity>,
+    private readonly limits: PlanLimitsService,
   ) {}
 
   /** Branch-limited staff only see their own branch. */
@@ -37,6 +39,7 @@ export class BranchService {
 
   async create(ctx: TenantContext, dto: CreateBranchDto): Promise<BranchEntity> {
     await this.assertTaxProfile(ctx, dto.taxProfileId);
+    await this.limits.assertCanAddBranch(ctx.tenantId);
     const branch = this.repo.create({
       tenantId: ctx.tenantId,
       name: dto.name.trim(),
@@ -64,6 +67,10 @@ export class BranchService {
     const branch = await this.get(ctx, id);
     if (dto.taxProfileId) {
       await this.assertTaxProfile(ctx, dto.taxProfileId);
+    }
+    if (dto.active === true && !branch.active) {
+      // Switching a branch back on counts like adding one.
+      await this.limits.assertCanAddBranch(ctx.tenantId);
     }
     Object.assign(branch, {
       ...(dto.name !== undefined && { name: dto.name.trim() }),

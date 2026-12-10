@@ -9,4 +9,10 @@ export const PORTAL_ROUTES = {
   STOCK: 'stock',
   TILLS: 'tills',
   SETUP: 'setup',
+  BILLING: 'billing',
+  // Stage 13: Balasuriya Group's platform area (platform admins only)
+  PLATFORM: 'platform',
+  PLATFORM_TENANT: 'platform/tenants/:id',
+  PLATFORM_PLANS: 'platform/plans',
+  PLATFORM_ADMINS: 'platform/admins',
 } as const;

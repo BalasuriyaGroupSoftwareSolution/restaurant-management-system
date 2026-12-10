@@ -6,6 +6,7 @@ import { SchedulerProcessor } from './scheduler.processor.js';
 import { SCHEDULER_QUEUE } from './scheduler.queue.js';
 import { getBullQueuePrefix } from '../config/redis.config.js';
 import { EmailModule } from '../email/email.module.js';
+import { PlatformModule } from '../platform/platform.module.js';
 
 @Module({
   imports: [
@@ -18,6 +19,7 @@ import { EmailModule } from '../email/email.module.js';
       }),
     }),
     EmailModule,
+    PlatformModule,
   ],
   providers: [SchedulerService, SchedulerProcessor],
   exports: [SchedulerService],

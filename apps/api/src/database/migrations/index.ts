@@ -5,10 +5,11 @@ import { AddOrderSync1796415035104 } from './1796415035104-AddOrderSync.js';
 import { AddPaymentsAndShifts1796415636562 } from './1796415636562-AddPaymentsAndShifts.js';
 import { AddTaxDocuments1796417584165 } from './1796417584165-AddTaxDocuments.js';
 import { AddStock1796418541179 } from './1796418541179-AddStock.js';
+import { AddPlatformSubscriptions1796879354084 } from './1796879354084-AddPlatformSubscriptions.js';
 
 /**
  * Every migration, oldest first. When you generate a migration, add it here.
  * (Listing them explicitly works in both the Nest build and the TypeORM CLI,
  * with no file-glob differences between Windows and Linux.)
  */
-export const MIGRATIONS = [InitialSchema1796411306758, AddCatalog1796412154649, AddMenuSync1796413620799, AddOrderSync1796415035104, AddPaymentsAndShifts1796415636562, AddTaxDocuments1796417584165, AddStock1796418541179];
+export const MIGRATIONS = [InitialSchema1796411306758, AddCatalog1796412154649, AddMenuSync1796413620799, AddOrderSync1796415035104, AddPaymentsAndShifts1796415636562, AddTaxDocuments1796417584165, AddStock1796418541179, AddPlatformSubscriptions1796879354084];
