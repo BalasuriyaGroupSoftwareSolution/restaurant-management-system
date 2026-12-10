@@ -156,7 +156,7 @@ try {
     bridge: Object.keys(window.dineflow).sort().join(','),
   }));
   check(exposure.require === 'undefined' && exposure.process === 'undefined', 'No Node.js in the screens');
-  check(exposure.bridge === 'backupNow,checkIn,getMenu,getState,kitchen,listBackups,listStaff,orders,pair,payments,printer,pullMenu,restoreBackup,shifts,signIn,signOut', 'Only the POS bridge is exposed');
+  check(exposure.bridge === 'backupNow,checkIn,getMenu,getState,kitchen,listBackups,listStaff,orders,pair,payments,printer,pullMenu,restoreBackup,shifts,signIn,signOut,updates', 'Only the POS bridge is exposed');
   const prefs = await app.evaluate(({ BrowserWindow }) => {
     const p = BrowserWindow.getAllWindows()[0].webContents.getLastWebPreferences();
     return { contextIsolation: p.contextIsolation, nodeIntegration: p.nodeIntegration, sandbox: p.sandbox, webSecurity: p.webSecurity };

@@ -72,7 +72,8 @@ export const PlatformTenantPage = () => {
   const [reason, setReason] = useState('');
   const [planForm, setPlanForm] = useState({ planCode: '', billingPeriod: BillingPeriod.MONTHLY as BillingPeriod, reason: '' });
   const [pay, setPay] = useState({ amount: '', paidOn: new Date().toISOString().slice(0, 10), method: SubscriptionPaymentMethod.BANK_TRANSFER as string, periods: '1', reference: '', vendorInvoiceNo: '', invoiceId: '' });
-  const [invForm, setInvForm] = useState({ periods: '1', amount: '', dueDate: new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10), vendorInvoiceNo: '', note: '' });
+  // Lazy initialiser: the default due date (a week from today) is read once, not on every render.
+  const [invForm, setInvForm] = useState(() => ({ periods: '1', amount: '', dueDate: new Date(Date.now() + 7 * 86_400_000).toISOString().slice(0, 10), vendorInvoiceNo: '', note: '' }));
   const [selectedInvoice, setSelectedInvoice] = useState<SubscriptionInvoiceSummary | null>(null);
 
   useEffect(() => {
