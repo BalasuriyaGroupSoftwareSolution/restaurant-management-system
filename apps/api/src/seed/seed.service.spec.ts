@@ -23,12 +23,19 @@ describe('SeedService', () => {
   };
 
   beforeEach(async () => {
+    let mockId = 0;
     mockDataSource = {
       dropDatabase: vi.fn().mockResolvedValue(undefined),
       runMigrations: vi.fn().mockResolvedValue([]),
       transaction: vi.fn().mockImplementation(async (callback) => {
         const mockRepo = {
-          save: vi.fn().mockImplementation((entity) => Promise.resolve(entity)),
+          save: vi.fn().mockImplementation((entity) => {
+            if (!entity.id) {
+              mockId += 1;
+              entity.id = `mock${String(mockId).padStart(8, '0')}`;
+            }
+            return Promise.resolve(entity);
+          }),
         };
         const mockManager = {
           getRepository: vi.fn().mockReturnValue(mockRepo),
@@ -71,6 +78,19 @@ describe('SeedService', () => {
     await expect(service.run(options)).rejects.toThrow(
       'FATAL: Seeding is blocked because NODE_ENV is set to production.',
     );
+    expect(mockDataSource.dropDatabase).not.toHaveBeenCalled();
+  });
+
+  it('should reject a production seed target before dropping the schema', async () => {
+    const options = {
+      ...extractOptions([]),
+      environment: 'production',
+    } as unknown as ReturnType<typeof extractOptions>;
+
+    await expect(service.run(options)).rejects.toThrow(
+      'FATAL: Seeding is blocked for production environment.',
+    );
+    expect(mockDataSource.dropDatabase).not.toHaveBeenCalled();
   });
 
   it('should drop the schema and re-run migrations', async () => {
@@ -90,7 +110,7 @@ describe('SeedService', () => {
 
     // Verify Admin User
     expect(result.adminUser).toBeDefined();
-    expect(result.adminUser.email).toBe('dineflow.admin@balasuriya-software.com');
+    expect(result.adminUser.email).toBe('dineflow.admin@gmail.com');
     expect(result.adminUser.firstName).toBe('Admin');
     expect(result.adminUser.lastName).toBe('User');
     expect(result.adminUser.status).toBe(AccountStatus.Active);
@@ -99,11 +119,59 @@ describe('SeedService', () => {
 
     // Verify Regular User
     expect(result.regularUser).toBeDefined();
-    expect(result.regularUser.email).toBe('dineflow.user@balasuriya-software.com');
+    expect(result.regularUser.email).toBe('dineflow.user@gmail.com');
     expect(result.regularUser.firstName).toBe('John');
     expect(result.regularUser.lastName).toBe('Doe');
     expect(result.regularUser.status).toBe(AccountStatus.Active);
     expect(result.regularUser.authProvider).toBe(AuthProvider.Local);
     expect(result.regularUser.passwordHash).toBe('hashed_password_123');
+    expect(result.sampleUsers).toEqual([]);
+    expect(result.sampleRestaurant.name).toBe('DineFlow Demo Cafe');
+    expect(result.sampleMenuItems.map((product) => product.name)).toEqual([
+      'Chicken Kottu',
+      'Rice and Curry',
+      'Ceylon Tea',
+    ]);
+    expect(result.sampleOrders).toHaveLength(3);
+    expect(result.sampleOrders[0]?.snapshot.lines[0]?.productId).toBe(
+      result.sampleMenuItems[0]?.id,
+    );
+  });
+
+  it('should seed the requested sample users when enabled', async () => {
+    const options = extractOptions([
+      '--includeSampleUsers',
+      'true',
+      '--userCount',
+      '3',
+    ]);
+
+    const result = await service.run(options);
+
+    expect(result.sampleUsers).toHaveLength(3);
+    expect(result.sampleUsers.map((user) => user.email)).toEqual([
+      'dineflow.sample1@gmail.com',
+      'dineflow.sample2@gmail.com',
+      'dineflow.sample3@gmail.com',
+    ]);
+    expect(result.sampleUsers[0].firstName).toBe('Sample');
+    expect(result.sampleUsers[0].lastName).toBe('User 1');
+    expect(result.sampleUsers[0].status).toBe(AccountStatus.Active);
+    expect(result.sampleUsers[0].authProvider).toBe(AuthProvider.Local);
+    expect(result.sampleUsers[0].passwordHash).toBe('hashed_password_123');
+  });
+
+  it('should seed controlled staging data with staging-scoped users', async () => {
+    const options = extractOptions(['--environment', 'staging']);
+
+    const result = await service.run(options);
+
+    expect(result.adminUser.email).toBe('dineflow.staging.admin@gmail.com');
+    expect(result.regularUser.email).toBe('dineflow.staging.user@gmail.com');
+    expect(result.sampleRestaurant.name).toBe('DineFlow Staging Cafe');
+    expect(result.sampleRestaurant.slug).toBe('dineflow-staging-cafe');
+    expect(result.sampleMenuItems).toHaveLength(3);
+    expect(result.sampleOrders).toHaveLength(3);
+    expect(result.sampleUsers).toEqual([]);
   });
 });
