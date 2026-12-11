@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
 import { formatMinor, parseToMinor } from '@dineflow/tax-core';
-import { Archive, BookOpen, FolderPlus, ImageIcon, Layers, Plus, RotateCcw, Search, Tag } from 'lucide-react';
+import { Archive, BookOpen, FolderPlus, ImageIcon, Images, Layers, ListChecks, Plus, RotateCcw, Search, Tag } from 'lucide-react';
 import { dfApi } from '../../../API/dineflowApi';
 import type { BranchOverride, Category, Product, TaxPack } from './menu.types';
 import { useWorkspace } from '../Workspace/workspace-context';
 import { Badge, Drawer, EmptyState, ErrorBanner, Field, FieldRow, PageHeader, Panel, RowMenu, StatCard, StatGrid, Tabs, Toolbar } from '../UI/ui';
-import { buildVariants, cellKey, readOptions, splitValues } from './menu-options';
-import { MenuThumb, PhotoPicker } from './menu-photo';
-import { removePhoto, uploadPhoto } from './menu-photo-api';
+import { buildVariants, cellKey, readOptions } from './menu-options';
+import { MenuThumb, PhotoPicker, SamplePhotos } from './menu-photo';
+import { fillWithSamplePhotos, listSamplePhotos, removePhoto, uploadPhoto, type SamplePhoto } from './menu-photo-api';
+import { ChoiceChips, PresetsDrawer } from './menu-presets';
+import { addPreset, deletePreset, kindForRow, listPresets, namesOf, updatePreset, type OptionPreset } from './menu-presets-api';
 import './Menu.scss';
 
 const ALL = 'all';
@@ -26,7 +28,10 @@ export const MenuPage = () => {
   const [error, setError] = useState<string | null>(null);
   const [tab, setTab] = useState<string>(ALL);
   const [search, setSearch] = useState('');
-  const [drawer, setDrawer] = useState<null | 'item' | 'categories'>(null);
+  const [drawer, setDrawer] = useState<null | 'item' | 'categories' | 'presets'>(null);
+  const [presets, setPresets] = useState<OptionPreset[]>([]);
+  const [samples, setSamples] = useState<SamplePhoto[]>([]);
+  const [notice, setNotice] = useState<string | null>(null);
   const [priceFor, setPriceFor] = useState<Product | null>(null);
   const [optionsFor, setOptionsFor] = useState<Product | null>(null);
   const [photoFor, setPhotoFor] = useState<Product | null>(null);
@@ -72,6 +77,21 @@ export const MenuPage = () => {
     };
   }, [tenantId, version, showError]);
 
+  // The restaurant's portions & types list, and the sample photos. Neither is needed to show the menu.
+  useEffect(() => {
+    if (!tenantId) return;
+    let live = true;
+    listPresets(tenantId)
+      .then((rows) => live && setPresets(rows))
+      .catch(showError);
+    listSamplePhotos(tenantId)
+      .then((rows) => live && setSamples(rows))
+      .catch(() => live && setSamples([]));
+    return () => {
+      live = false;
+    };
+  }, [tenantId, version, showError]);
+
   // The chosen branch's own prices and availability.
   useEffect(() => {
     if (!tenantId || !branchId) return;
@@ -107,10 +127,30 @@ export const MenuPage = () => {
     });
   };
 
+  const fillPhotos = () =>
+    void run(async () => {
+      const { added, names } = await fillWithSamplePhotos(tenantId);
+      setNotice(added === 0 ? 'No sample photo fits the items that have no photo. Add one from the item’s menu.' : `Added sample photos to ${names.join(', ')}. Tills show them within a minute.`);
+      await reload();
+    });
+
+  const movePreset = (p: OptionPreset, other: OptionPreset) =>
+    run(async () => {
+      const rows = presets.filter((x) => x.kind === p.kind);
+      const from = rows.indexOf(p);
+      const to = rows.indexOf(other);
+      rows.splice(from, 1);
+      rows.splice(to, 0, p);
+      // Number the list again from 0, and save only the rows whose place changed.
+      for (const [i, row] of rows.entries()) if (row.sortOrder !== i) await updatePreset(tenantId, row.id, { sortOrder: i });
+      await reload();
+    });
+
   const q = search.trim().toLowerCase();
   const shown = products.filter((p) => (tab === ALL || p.categoryId === tab) && (!q || p.name.toLowerCase().includes(q) || p.sku?.toLowerCase().includes(q)));
   const soldOut = products.filter((p) => own(p)?.available === false).length;
   const branchPrices = overrides.filter((o) => o.variantKey === '-' && o.priceMinor != null).length;
+  const withoutPhoto = products.filter((p) => !p.imagePath).length;
 
   const priceText = (p: Product) => {
     if (p.variants.length === 0) return money(p.priceMinor);
@@ -142,6 +182,16 @@ export const MenuPage = () => {
               <FolderPlus size={18} />
               Categories
             </button>
+            <button type="button" className="btn btn-outline" onClick={() => setDrawer('presets')}>
+              <ListChecks size={18} />
+              Portions list
+            </button>
+            {withoutPhoto > 0 && samples.length > 0 && (
+              <button type="button" className="btn btn-outline" onClick={fillPhotos} title="Give items without a photo the sample photo that fits their name">
+                <Images size={18} />
+                Add sample photos
+              </button>
+            )}
             <button type="button" className="btn btn-primary" disabled={categories.length === 0} onClick={() => setDrawer('item')}>
               <Plus size={18} />
               Add item
@@ -150,6 +200,14 @@ export const MenuPage = () => {
         }
       />
       <ErrorBanner error={error} onClose={() => setError(null)} />
+      {notice && (
+        <div className="ui-alert" role="status">
+          {notice}{' '}
+          <button type="button" className="menu-link-btn" onClick={() => setNotice(null)}>
+            OK
+          </button>
+        </div>
+      )}
 
       <StatGrid>
         <StatCard label="Items on the menu" value={products.length} icon={BookOpen} />
@@ -264,6 +322,8 @@ export const MenuPage = () => {
           categories={categories}
           defaultCategory={tab === ALL ? '' : tab}
           pack={pack}
+          portions={namesOf(presets, 'PORTION')}
+          samples={samples}
           onClose={() => setDrawer(null)}
           onAdd={(body, photo) =>
             run(async () => {
@@ -308,9 +368,34 @@ export const MenuPage = () => {
           })
         }
       />
+      <PresetsDrawer
+        open={drawer === 'presets'}
+        presets={presets}
+        onClose={() => setDrawer(null)}
+        onAdd={(kind, name) =>
+          run(async () => {
+            await addPreset(tenantId, kind, name);
+            await reload();
+          })
+        }
+        onRename={(p, name) =>
+          run(async () => {
+            await updatePreset(tenantId, p.id, { name });
+            await reload();
+          })
+        }
+        onMove={movePreset}
+        onDelete={(p) =>
+          run(async () => {
+            await deletePreset(tenantId, p.id);
+            await reload();
+          })
+        }
+      />
       <PhotoDrawer
         key={photoFor ? `photo-${photoFor.id}` : 'photo-none'}
         product={photoFor}
+        samples={samples}
         onClose={() => setPhotoFor(null)}
         onSave={(photo) =>
           run(async () => {
@@ -325,6 +410,11 @@ export const MenuPage = () => {
         key={optionsFor ? `options-${optionsFor.id}` : 'options-none'}
         product={optionsFor}
         decimals={decimals}
+        presets={presets}
+        onEditList={() => {
+          setOptionsFor(null);
+          setDrawer('presets');
+        }}
         onClose={() => setOptionsFor(null)}
         onSave={(body) =>
           run(async () => {
@@ -339,7 +429,17 @@ export const MenuPage = () => {
 };
 
 /** Add, replace or remove one item's photo. Tills pick up the change with the menu, within a minute. */
-function PhotoDrawer({ product, onClose, onSave }: { product: Product | null; onClose: () => void; onSave: (photo: Blob | null) => Promise<boolean> }) {
+function PhotoDrawer({
+  product,
+  samples,
+  onClose,
+  onSave,
+}: {
+  product: Product | null;
+  samples: SamplePhoto[];
+  onClose: () => void;
+  onSave: (photo: Blob | null) => Promise<boolean>;
+}) {
   const [picked, setPicked] = useState<Blob | null>(null);
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -381,6 +481,15 @@ function PhotoDrawer({ product, onClose, onSave }: { product: Product | null; on
           }}
         />
       )}
+      {product && (
+        <SamplePhotos
+          samples={samples}
+          onPick={(photo, error) => {
+            setFormError(error ?? null);
+            if (photo) setPicked(photo);
+          }}
+        />
+      )}
     </Drawer>
   );
 }
@@ -401,27 +510,33 @@ function variantSummary(p: Product) {
 function OptionsDrawer({
   product,
   decimals,
+  presets,
+  onEditList,
   onClose,
   onSave,
 }: {
   product: Product | null;
   decimals: number;
+  presets: OptionPreset[];
+  onEditList: () => void;
   onClose: () => void;
   onSave: (body: object) => Promise<boolean>;
 }) {
   const start = product ? readOptions(product) : null;
   const [name1, setName1] = useState(start?.name1 ?? 'Type');
   const [name2, setName2] = useState(start?.name2 ?? '');
-  const [text1, setText1] = useState(start?.values1.join(', ') ?? '');
-  const [text2, setText2] = useState(start?.values2.join(', ') ?? '');
+  const [picked1, setPicked1] = useState<string[]>(start?.values1 ?? []);
+  const [picked2, setPicked2] = useState<string[]>(start?.values2 ?? []);
   const [cells, setCells] = useState<Map<string, string>>(
     () => new Map([...(start?.prices ?? new Map<string, number>())].map(([k, v]) => [k, formatMinor(v, decimals).replace(/,/g, '')])),
   );
   const [formError, setFormError] = useState<string | null>(null);
   if (!product) return <Drawer open={false} title="Types & portions" onClose={onClose}>{null}</Drawer>;
 
-  const values1 = splitValues(text1);
-  const values2 = name2.trim() ? splitValues(text2) : [];
+  const values1 = picked1;
+  const values2 = name2.trim() ? picked2 : [];
+  const list1 = namesOf(presets, kindForRow(name1));
+  const list2 = namesOf(presets, kindForRow(name2));
   const cols = values2.length > 0 ? values2 : [''];
 
   const save = async () => {
@@ -468,21 +583,28 @@ function OptionsDrawer({
     >
       {formError && <div className="ui-alert ui-alert-error">{formError}</div>}
       <FieldRow>
-        <Field label="First row name" hint="e.g. Type">
+        <Field label="First row name" hint="e.g. Type, or Portion if the item has only portions">
           <input value={name1} onChange={(e) => setName1(e.target.value)} maxLength={30} />
         </Field>
-        <Field label="Its choices" hint="Separate with commas">
-          <input value={text1} onChange={(e) => setText1(e.target.value)} placeholder="Chicken, Egg, Mix" />
-        </Field>
-      </FieldRow>
-      <FieldRow>
-        <Field label="Second row name (optional)" hint="e.g. Portion">
+        <Field label="Second row name (optional)" hint="e.g. Portion. Leave empty for one row.">
           <input value={name2} onChange={(e) => setName2(e.target.value)} maxLength={30} placeholder="Portion" />
         </Field>
-        <Field label="Its choices" hint="Separate with commas">
-          <input value={text2} onChange={(e) => setText2(e.target.value)} placeholder="Normal, Full, 4 portions" disabled={!name2.trim()} />
-        </Field>
       </FieldRow>
+      <div className="menu-row-head">
+        <h3>{name1.trim() || 'First row'}: tap to pick</h3>
+        <button type="button" className="menu-link-btn" onClick={onEditList}>
+          Edit the list
+        </button>
+      </div>
+      <ChoiceChips label={name1.trim() || 'First row'} listNames={list1} picked={picked1} onChange={setPicked1} />
+      {name2.trim() && (
+        <>
+          <div className="menu-row-head">
+            <h3>{name2.trim()}: tap to pick</h3>
+          </div>
+          <ChoiceChips label={name2.trim()} listNames={list2} picked={picked2} onChange={setPicked2} />
+        </>
+      )}
       {values1.length > 0 && (
         <table className="ui-table menu-option-grid" aria-label="Prices">
           <thead>
@@ -572,6 +694,8 @@ function ItemDrawer({
   categories,
   defaultCategory,
   pack,
+  portions,
+  samples,
   onClose,
   onAdd,
 }: {
@@ -579,10 +703,15 @@ function ItemDrawer({
   categories: Category[];
   defaultCategory: string;
   pack: TaxPack;
+  /** The restaurant's portion list, to pick from. */
+  portions: string[];
+  samples: SamplePhoto[];
   onClose: () => void;
   onAdd: (body: object, photo: Blob | null) => Promise<boolean>;
 }) {
   const [name, setName] = useState('');
+  const [picked, setPicked] = useState<string[]>([]);
+  const [portionPrices, setPortionPrices] = useState<Map<string, string>>(new Map());
   const [photo, setPhoto] = useState<Blob | null>(null);
   const [categoryId, setCategoryId] = useState(defaultCategory || categories[0]?.id || '');
   const [price, setPrice] = useState('');
@@ -595,19 +724,29 @@ function ItemDrawer({
   const submit = async () => {
     setFormError(null);
     let priceMinor: number;
+    const variants: { name: string; priceMinor: number; option1: string; option2: null; sortOrder: number }[] = [];
     try {
-      priceMinor = parseToMinor(price, pack.currencyDecimals);
+      // With portions, each portion has its own full price; the item's own price is the lowest one.
+      for (const [i, portion] of picked.entries()) {
+        const raw = portionPrices.get(portion)?.trim();
+        if (!raw) throw new Error(`Enter a price for ${portion}.`);
+        variants.push({ name: portion, priceMinor: parseToMinor(raw, pack.currencyDecimals), option1: portion, option2: null, sortOrder: i });
+      }
+      priceMinor = variants.length > 0 ? Math.min(...variants.map((v) => v.priceMinor)) : parseToMinor(price, pack.currencyDecimals);
     } catch (err) {
       setFormError(err instanceof Error ? err.message : String(err));
       return;
     }
     const body: Record<string, unknown> = { name, categoryId: categoryId || categories[0]?.id, priceMinor, taxCategory, priceMode, unitCode };
+    if (variants.length > 0) Object.assign(body, { option1Name: 'Portion', option2Name: null, variants });
     if (sku.trim()) body.sku = sku.trim();
     if (await onAdd(body, photo)) {
       setName('');
       setPrice('');
       setSku('');
       setPhoto(null);
+      setPicked([]);
+      setPortionPrices(new Map());
       onClose();
     }
   };
@@ -623,7 +762,7 @@ function ItemDrawer({
           <button type="button" className="btn btn-outline" onClick={onClose}>
             Cancel
           </button>
-          <button type="button" className="btn btn-primary" disabled={!name.trim() || !price.trim()} onClick={() => void submit()}>
+          <button type="button" className="btn btn-primary" disabled={!name.trim() || (picked.length === 0 && !price.trim())} onClick={() => void submit()}>
             Save item
           </button>
         </>
@@ -636,6 +775,13 @@ function ItemDrawer({
         onPick={(p, error) => {
           setFormError(error ?? null);
           setPhoto(p);
+        }}
+      />
+      <SamplePhotos
+        samples={samples}
+        onPick={(p, error) => {
+          setFormError(error ?? null);
+          if (p) setPhoto(p);
         }}
       />
       <Field label="Name">
@@ -661,10 +807,30 @@ function ItemDrawer({
           </select>
         </Field>
       </FieldRow>
+      <div className="menu-row-head">
+        <h3>Portions (optional)</h3>
+      </div>
+      <ChoiceChips label="Portions" listNames={portions} picked={picked} onChange={setPicked} />
+      {picked.length > 0 && (
+        <div className="menu-portion-prices">
+          {picked.map((portion) => (
+            <Field key={portion} label={`${portion} price`}>
+              <input
+                value={portionPrices.get(portion) ?? ''}
+                onChange={(e) => setPortionPrices(new Map(portionPrices).set(portion, e.target.value))}
+                placeholder="e.g. 1250.00"
+                inputMode="decimal"
+              />
+            </Field>
+          ))}
+        </div>
+      )}
       <FieldRow>
-        <Field label="Price">
-          <input value={price} onChange={(e) => setPrice(e.target.value)} placeholder="e.g. 1250.00" inputMode="decimal" />
-        </Field>
+        {picked.length === 0 && (
+          <Field label="Price">
+            <input value={price} onChange={(e) => setPrice(e.target.value)} placeholder="e.g. 1250.00" inputMode="decimal" />
+          </Field>
+        )}
         <Field label="VAT">
           <select value={priceMode} onChange={(e) => setPriceMode(e.target.value as 'INCLUSIVE' | 'EXCLUSIVE')}>
             <option value="INCLUSIVE">Price includes VAT</option>

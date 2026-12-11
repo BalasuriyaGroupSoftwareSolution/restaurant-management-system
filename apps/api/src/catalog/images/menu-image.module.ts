@@ -5,7 +5,7 @@ import { StorageModule } from '../../storage/storage.module.js';
 import { StorageService } from '../../storage/storage.service.js';
 import { ProductEntity } from '../entities/product.entity.js';
 import { MENU_IMAGE_STORE, MenuImageService, type MenuImageStore } from './menu-image.service.js';
-import { MenuImageController, MenuImageFileController } from './menu-image.controller.js';
+import { MenuImageController, MenuImageFileController, SamplePhotoController, SamplePhotoFileController } from './menu-image.controller.js';
 
 /** Puts menu photos in the app's file storage (S3 / Garage). */
 export const storageBackedMenuImages = (storage: StorageService): MenuImageStore => ({
@@ -20,7 +20,7 @@ export const storageBackedMenuImages = (storage: StorageService): MenuImageStore
  */
 @Module({
   imports: [TenancyModule, StorageModule, TypeOrmModule.forFeature([ProductEntity])],
-  controllers: [MenuImageController, MenuImageFileController],
+  controllers: [MenuImageController, MenuImageFileController, SamplePhotoController, SamplePhotoFileController],
   providers: [
     MenuImageService,
     { provide: MENU_IMAGE_STORE, useFactory: storageBackedMenuImages, inject: [StorageService] },

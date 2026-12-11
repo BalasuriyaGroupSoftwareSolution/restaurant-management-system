@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ImagePlus, Trash2, UtensilsCrossed } from 'lucide-react';
-import { photoUrl, shrinkPhoto } from './menu-photo-api';
+import { API_URL } from '../../../constants';
+import { photoUrl, samplePhotoBlob, shrinkPhoto, type SamplePhoto } from './menu-photo-api';
 
 /** The small square in the item list: the photo, or the item's first letter. */
 export function MenuThumb({ name, imagePath, onClick }: { name: string; imagePath?: string | null; onClick?: () => void }) {
@@ -90,5 +91,42 @@ export function PhotoPicker({
       </div>
       <p className="ui-sub">JPG, PNG or WebP. Square or landscape food photos look best. You can drop a file on the box.</p>
     </div>
+  );
+}
+
+/**
+ * The food photos that ship with DineFlow. Clicking one picks it like a
+ * photo from the computer; it is saved when the item is saved.
+ */
+export function SamplePhotos({ samples, onPick }: { samples: SamplePhoto[]; onPick: (photo: Blob | null, error?: string) => void }) {
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+  if (samples.length === 0) return null;
+  const pick = async (s: SamplePhoto) => {
+    try {
+      onPick(await samplePhotoBlob(s));
+      setChosen(s.file);
+    } catch (e) {
+      onPick(null, e instanceof Error ? e.message : String(e));
+    }
+  };
+  return (
+    <>
+      <div className="menu-row-head">
+        <button type="button" className="menu-link-btn" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? 'Hide sample photos' : 'No photo? Pick a sample photo'}
+        </button>
+      </div>
+      {open && (
+      <div className="menu-samples">
+        {samples.map((s) => (
+          <button key={s.file} type="button" className={`menu-sample${chosen === s.file ? ' is-on' : ''}`} onClick={() => void pick(s)} aria-label={`Use the ${s.label} photo`}>
+            <img src={`${API_URL}${s.url}`} alt="" loading="lazy" />
+            {s.label}
+          </button>
+        ))}
+      </div>
+      )}
+    </>
   );
 }

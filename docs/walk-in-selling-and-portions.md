@@ -33,7 +33,8 @@ priced by type (Chicken, Egg, Mix) and portion (Normal, Full, 1/2/4 portions).
   add the best match. The best match has a gold outline.
 - Order of matches: exact code or barcode, then names that start with the
   text, then names with a word that starts with it, then names containing it.
-- `3*fri`, `3x fri` or `3 x fri` adds 3. Escape clears the box.
+- `3*fri`, `3x fri` or `3 x fri` adds 3 (a shortcut for fast cashiers; the
+  box's hint only says "Item name or code"). Escape clears the box.
 - Typing anywhere on the screen (or a barcode scanner) goes into the box.
 
 ## 4. Types and portions (menu)
@@ -81,8 +82,10 @@ option fields and are read as plain sizes.
 
 ### Back office
 
-Menu, row menu, **Types & portions** opens a side panel: name the rows, list
-the choices with commas, and fill the price grid. An empty cell means "not
+Menu, row menu, **Types & portions** opens a side panel: name the rows, tap
+the choices from the restaurant's **Portions list** (or type another), and
+fill the price grid. **Add item** can pick portions straight away, each with
+its own price (see `menu-photos-and-smart-till.md`). An empty cell means "not
 sold". Saving keeps the existing variant ids (matched by their values), so
 branch prices and price history stay. **Price at branch** now lists each
 combination for items that have them.

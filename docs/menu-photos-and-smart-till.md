@@ -21,6 +21,29 @@ JPG, PNG and WebP work. The browser shrinks big phone photos before sending
 them, so a 10 MB photo uploads as about 100 to 200 KB. Tills show the new
 photo within about a minute.
 
+**No photo of your own yet? Use a sample photo**
+
+- Under the photo box, click **No photo? Pick a sample photo** and tap one
+  (kottu, fried rice, rice and curry, biryani, tea, coffee, cake and more).
+- Or click **Add sample photos** at the top of the Menu page: every item
+  without a photo gets the sample that fits its name (Chicken Kottu gets the
+  chicken kottu photo, Ceylon Tea the tea photo). Items that already have a
+  photo, and items no sample fits, are left alone. The button shows only
+  while some item has no photo.
+
+**Portions & types list**
+
+- **Portions list** (top of the Menu page) holds your standard portions
+  (Small, Regular, Large, Normal, Full, Half) and types (Chicken, Egg,
+  Vegetable, Fish, ...). Add, rename, move up or down, or delete. A new
+  restaurant starts with that standard list.
+- **Add item** shows the portions as buttons: tap the ones the item comes in
+  and enter each one's price. With no portion picked, the item has one price.
+- **Types & portions** (row menu) uses the same buttons for both rows. Not on
+  the list? Type it in **Other…**. **Edit the list** opens the list.
+- Changing the list never changes items already on the menu: they keep the
+  names they were saved with.
+
 **On the till**
 
 - Each item is a photo tile with its name on a band in the category colour,
@@ -28,8 +51,10 @@ photo within about a minute.
 - Categories are on the left with their colour. **Popular** appears once the
   till has sold something: it lists this till's best sellers (they also get a
   gold star). **All items** shows the whole menu.
-- Typing anywhere searches the whole menu (the quick entry box). The best
-  match is outlined in gold; Enter adds it.
+- Typing anywhere searches the whole menu (the box says "Item name or code").
+  The best match is outlined in gold; Enter adds it.
+- In the order, an item's type and portion show as small labels under its
+  name (e.g. "Chicken" "Full").
 - On a small till (narrower than 1280 px, e.g. 1024x768) the left bar shows
   icons only, so the menu gets three columns of tiles.
 
@@ -45,6 +70,8 @@ photo within about a minute.
 | Till display | `dfimg://menu/<file>` (registered in `main.ts`, allowed in the CSP `img-src`) | Serves only files from that folder with a valid photo name. Tiles fall back to a coloured tile and try again while a photo is still downloading. |
 | Till screen | `apps/pos/src/renderer/screens/MenuTiles.tsx`, `popularity.ts` | Tiles, category rail, Popular (counts kept on the till, fading by a fifth a day). |
 | Back office | `apps/web/src/Components/Portal/Menu/menu-photo.tsx`, `menu-photo-api.ts` | Photo picker, shrinking in the browser, upload and remove. |
+| Sample photos | `apps/api/src/catalog/images/sample-photos.ts`; `GET /menu/sample-photos`, `POST /menu/sample-photos/fill`, `POST /menu/products/:id/image/sample`, public `GET /menu-sample-photos/<file>` | The seed's photos (`src/seed/menu-images`, licences in `CREDITS.md`) offered to every restaurant. `bestSampleFor` matches whole words in the item name; the longest match wins. A picked sample is stored as the item's own copy, like an upload. |
+| Portions & types list | `menu_option_preset` (migration `1796970000000-AddMenuOptionPresets`), `apps/api/src/catalog/option-presets/`; `GET/POST /menu/option-presets`, `PATCH/DELETE /menu/option-presets/:id` | Per restaurant, kind `TYPE` or `PORTION`, unique name per kind (case-insensitive). The standard list is added the first time a restaurant reads it (so deleting every name brings the standard list back). Only names: items keep their own values. Back office: `menu-presets.tsx`, `menu-presets-api.ts`. |
 
 Tax, prices, receipts and VAT invoices are unchanged.
 

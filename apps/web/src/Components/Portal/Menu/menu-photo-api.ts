@@ -37,3 +37,22 @@ export async function removePhoto(tenantId: string | null, productId: string): P
   await dfApi('delete', `/menu/products/${productId}/image`, tenantId);
 }
 
+
+export interface SamplePhoto {
+  file: string;
+  label: string;
+  url: string;
+}
+
+/** The food photos that ship with DineFlow, to use when the restaurant has none of its own yet. */
+export const listSamplePhotos = (tenantId: string | null) => dfApi<SamplePhoto[]>('get', '/menu/sample-photos', tenantId);
+
+/** One sample photo as a file, so it is saved like any picked photo. */
+export async function samplePhotoBlob(sample: SamplePhoto): Promise<Blob> {
+  const res = await fetch(`${API_URL}${sample.url}`);
+  if (!res.ok) throw new Error('The sample photo could not be loaded.');
+  return res.blob();
+}
+
+/** Gives every item without a photo the sample photo that fits its name. */
+export const fillWithSamplePhotos = (tenantId: string | null) => dfApi<{ added: number; names: string[] }>('post', '/menu/sample-photos/fill', tenantId);

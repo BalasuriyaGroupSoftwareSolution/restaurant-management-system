@@ -236,7 +236,7 @@ export function OrderScreen({ menuVersion, online, cardProvider }: { menuVersion
               ref={entry}
               aria-label="Quick entry"
               className="df-input pl-10"
-              placeholder="Item or code, Enter adds · 3*fri = 3"
+              placeholder="Item name or code"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
               onKeyDown={(e) => {
@@ -482,11 +482,19 @@ function Cart({
             <div className="flex items-start justify-between gap-2">
               <span className="text-sm font-semibold">
                 {l.quantity} × {l.name}
-                {l.variantName ? ` (${l.variantName})` : ''}
                 {l.sentAt && !l.voidedAt && <span className="ml-1 text-[10px] font-bold text-emerald-600">✓ SENT</span>}
               </span>
               <span className="text-sm font-bold">{money(l.totalMinor)}</span>
             </div>
+            {l.variantName && (
+              <div className="mt-0.5 flex flex-wrap gap-1" data-testid="line-portion">
+                {l.variantName.split(' · ').map((part) => (
+                  <span key={part} className="rounded-md bg-gray-100 px-1.5 py-0.5 text-xs font-semibold text-gray-600">
+                    {part}
+                  </span>
+                ))}
+              </div>
+            )}
             {l.modifiers.length > 0 && <div className="text-xs text-gray-500">+ {l.modifiers.map((m) => m.name).join(', ')}</div>}
             {l.note && <div className="text-xs text-gray-500 italic">{l.note}</div>}
             {!l.voidedAt && editable && (

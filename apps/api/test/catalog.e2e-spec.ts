@@ -312,4 +312,27 @@ run('Stage 3: menu and catalog (e2e)', () => {
       .expect(400);
     await request(server).get(`/branches/${branchId}/menu`).set(as(rival, tenantId)).expect(403);
   });
+
+  it('keeps a portions and types list per restaurant: standard at first, then edited', async () => {
+    const server = app.getHttpServer();
+    const { tenantId } = await setUpTenant(owner, 'Portion House', 'PH01');
+    const first = await request(server).get('/menu/option-presets').set(as(owner, tenantId)).expect(200);
+    const portions = (rows: { kind: string; name: string }[]) => rows.filter((r) => r.kind === 'PORTION').map((r) => r.name);
+    expect(portions(first.body)).toEqual(['Small', 'Regular', 'Large', 'Normal', 'Full', 'Half']);
+
+    const added = await request(server).post('/menu/option-presets').set(as(owner, tenantId)).send({ kind: 'PORTION', name: '4 portions' }).expect(201);
+    await request(server).post('/menu/option-presets').set(as(owner, tenantId)).send({ kind: 'PORTION', name: 'full' }).expect(409);
+    await request(server).post('/menu/option-presets').set(as(owner, tenantId)).send({ kind: 'SIZE', name: 'X' }).expect(400);
+    await request(server).patch(`/menu/option-presets/${added.body.id}`).set(as(owner, tenantId)).send({ name: 'Family', sortOrder: 0 }).expect(200);
+    const small = first.body.find((r: { name: string }) => r.name === 'Small');
+    await request(server).delete(`/menu/option-presets/${small.id}`).set(as(owner, tenantId)).expect(200);
+    const after = await request(server).get('/menu/option-presets').set(as(owner, tenantId)).expect(200);
+    expect(portions(after.body)).toEqual(['Family', 'Regular', 'Large', 'Normal', 'Full', 'Half']);
+
+    // Another restaurant has its own list and cannot touch this one.
+    const rivalSide = await setUpTenant(rival, 'Rival Portions', 'RP01');
+    const theirs = await request(server).get('/menu/option-presets').set(as(rival, rivalSide.tenantId)).expect(200);
+    expect(portions(theirs.body)).toContain('Small');
+    await request(server).delete(`/menu/option-presets/${added.body.id}`).set(as(rival, rivalSide.tenantId)).expect(404);
+  });
 });

@@ -1,11 +1,12 @@
 import { BadRequestException, Inject, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { IsNull, Repository } from 'typeorm';
 import { randomUUID } from 'node:crypto';
 import type { Readable } from 'node:stream';
 import { MENU_IMAGE_FILE, MENU_IMAGE_ROUTE } from '@dineflow/shared-types';
 import { ProductEntity } from '../entities/product.entity.js';
 import type { TenantContext } from '../../tenancy/context/tenant-context.js';
+import { bestSampleFor, readSamplePhoto, sampleByFile } from './sample-photos.js';
 
 /** Where photo files live. In the app this is S3 / Garage (StorageService); tests use memory. */
 export interface MenuImageStore {
@@ -60,7 +61,36 @@ export class MenuImageService {
     if (!type) throw new BadRequestException('Use a JPG, PNG or WebP photo');
     const product = await this.find(ctx, productId);
     if (product.archivedAt) throw new BadRequestException('This product is archived');
-    const key = `${FOLDER}/${ctx.tenantId}/${randomUUID()}.${type.ext}`;
+    return this.save(product, data, type);
+  }
+
+  /** Gives the item one of the sample photos that ship with DineFlow. */
+  async setSample(ctx: TenantContext, productId: string, file: string): Promise<{ imagePath: string }> {
+    if (!sampleByFile(file)) throw new BadRequestException('Pick one of the sample photos');
+    const product = await this.find(ctx, productId);
+    if (product.archivedAt) throw new BadRequestException('This product is archived');
+    return this.save(product, await readSamplePhoto(file), { ext: 'jpg', contentType: 'image/jpeg' });
+  }
+
+  /**
+   * Gives every item that has no photo the sample photo that fits its name
+   * best (Chicken Kottu, Ceylon Tea, ...). Items with a photo, and items no
+   * sample fits, are left alone. Says how many got one.
+   */
+  async fillWithSamples(ctx: TenantContext): Promise<{ added: number; names: string[] }> {
+    const missing = await this.products.find({ where: { tenantId: ctx.tenantId, imageKey: IsNull(), archivedAt: IsNull() } });
+    const names: string[] = [];
+    for (const product of missing) {
+      const sample = bestSampleFor(product.name);
+      if (!sample) continue;
+      await this.save(product, await readSamplePhoto(sample.file), { ext: 'jpg', contentType: 'image/jpeg' });
+      names.push(product.name);
+    }
+    return { added: names.length, names };
+  }
+
+  private async save(product: ProductEntity, data: Buffer, type: { ext: string; contentType: string }): Promise<{ imagePath: string }> {
+    const key = `${FOLDER}/${product.tenantId}/${randomUUID()}.${type.ext}`;
     await this.store.put(key, data, type.contentType);
     const old = product.imageKey;
     product.imageKey = key;

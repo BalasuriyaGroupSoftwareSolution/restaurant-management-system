@@ -258,3 +258,159 @@
     color: #b42318;
   }
 }
+
+/* Portions & types: chips to pick from the restaurant's list. */
+.menu-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.menu-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 34px;
+  padding: 6px 12px;
+  border: 1px solid #d6d9de;
+  border-radius: 999px;
+  background: #fff;
+  color: #1f2937;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+
+  &:hover {
+    border-color: #c8913a;
+  }
+
+  &.is-on {
+    border-color: #c8913a;
+    background: #fbf3e6;
+    color: #7a5412;
+  }
+}
+.menu-chip-other {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+
+  input {
+    width: 120px;
+    min-height: 34px;
+    padding: 4px 10px;
+    border: 1px dashed #d6d9de;
+    border-radius: 999px;
+    font-size: 13px;
+  }
+}
+.menu-row-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 4px 0 8px;
+
+  h3 {
+    margin: 0;
+    font-size: 14px;
+  }
+}
+.menu-link-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #9a6b1c;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+.menu-portion-prices {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.menu-preset-list {
+  margin-bottom: 24px;
+
+  h3 {
+    margin: 0 0 8px;
+    font-size: 15px;
+  }
+}
+.menu-preset-actions {
+  display: inline-flex;
+  gap: 2px;
+}
+.menu-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: #4b5563;
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    background: #f1f2f4;
+  }
+
+  &:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+
+  &.is-danger {
+    color: #b42318;
+  }
+}
+.menu-preset-edit {
+  display: flex;
+  flex: 1;
+  gap: 6px;
+
+  input {
+    flex: 1;
+  }
+}
+
+/* Sample photos to pick from. */
+.menu-samples {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.menu-sample {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  background: none;
+  color: #4b5563;
+  font-size: 11px;
+  text-align: center;
+  cursor: pointer;
+
+  img {
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    border-radius: 8px;
+    object-fit: cover;
+  }
+
+  &:hover,
+  &.is-on {
+    border-color: #c8913a;
+  }
+}
