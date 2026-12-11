@@ -37,6 +37,8 @@ export interface NewOrderInput {
   guests?: number | null;
   customerName?: string | null;
   customerPhone?: string | null;
+  /** A saved customer (from the till's customer list). Their name and phone then come from the list. */
+  customerId?: string | null;
   deliveryAddress?: string | null;
   note?: string | null;
 }

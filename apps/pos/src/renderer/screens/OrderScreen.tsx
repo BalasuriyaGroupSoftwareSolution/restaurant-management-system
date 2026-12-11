@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type ComponentType } from 'react';
-import { Armchair, Bike, ChefHat, CreditCard, Minus, Pencil, Plus, Printer, ReceiptText, Search, ShoppingBag, Trash2 } from 'lucide-react';
+import { Armchair, Bike, ChefHat, CreditCard, Minus, Pencil, Plus, Printer, ReceiptText, Search, ShoppingBag, Trash2, UserRound, X } from 'lucide-react';
 import { findVariant, type BranchMenu, type BranchMenuProduct, type BranchMenuVariant, type CustomerRecord } from '@dineflow/shared-types';
 import { formatMinor } from '@dineflow/tax-core';
 import type { InvoiceOutcome, PayResult, StaffTile } from '../../shared/ipc-contract';
 import { PayDialog } from './PayDialog';
+import { CustomerDialog } from './CustomerDialog';
 import { Dialog, Notice, cn } from '../ui';
 import { matchProducts, parseQuickEntry } from '../quick-entry';
 import { popularProducts, recordSale } from '../popularity';
@@ -45,6 +46,7 @@ const detailsOf = (o: PosOrder): NewOrderInput => ({
   guests: o.guests,
   customerName: o.customerName,
   customerPhone: o.customerPhone,
+  customerId: o.customerId ?? null,
   deliveryAddress: o.deliveryAddress,
   note: o.note,
 });
@@ -68,6 +70,8 @@ export function OrderScreen({ menuVersion, online, cardProvider }: { menuVersion
   const [order, setOrder] = useState<PosOrder | null>(null);
   const [mode, setMode] = useState<OrderChannel>(() => (localStorage.getItem(MODE_KEY) as OrderChannel | null) ?? 'TAKEAWAY');
   const [details, setDetails] = useState<Details | null>(null);
+  const [choosingCustomer, setChoosingCustomer] = useState(false);
+  const [loadedCustomer, setLoadedCustomer] = useState<CustomerRecord | null>(null);
   const [picking, setPicking] = useState<{
     product: BranchMenuProduct;
     quantity: number;
@@ -112,6 +116,17 @@ export function OrderScreen({ menuVersion, online, cardProvider }: { menuVersion
     return () => window.removeEventListener('keydown', onKey);
   }, [dialogOpen]);
 
+  // The saved customer on the order on screen, for the cart chip and the customer dialog.
+  const customerId = order?.customerId ?? null;
+  useEffect(() => {
+    let live = true;
+    if (customerId) void window.dineflow.customers.get(customerId).then((c) => live && setLoadedCustomer(c));
+    return () => {
+      live = false;
+    };
+  }, [customerId]);
+  const customer = customerId && loadedCustomer?.id === customerId ? loadedCustomer : null;
+
   if (!menu) return <p className="text-gray-600">The menu has not been downloaded yet.</p>;
   const money = (minor: number) => `${menu.currencyCode} ${formatMinor(minor, 2)}`;
   const current = categoryId ?? menu.categories[0]?.id ?? null;
@@ -134,6 +149,20 @@ export function OrderScreen({ menuVersion, online, cardProvider }: { menuVersion
       setMessage(result.message);
     }
     return false;
+  };
+
+  /** Puts a saved customer on the order on screen, or starts an order for them. */
+  const chooseCustomer = (c: CustomerRecord) => {
+    setChoosingCustomer(false);
+    focusEntry();
+    if (isEditable(order)) {
+      void apply('Customer', () => window.dineflow.orders.updateDetails(order.id, { ...detailsOf(order), customerId: c.id }));
+      return;
+    }
+    const input: NewOrderInput = { channel: mode, customerId: c.id, customerName: c.name, customerPhone: c.phone, deliveryAddress: c.deliveryAddress };
+    // A delivery order needs an address, so it opens the details dialog with the customer filled in.
+    if (mode === 'DELIVERY') return setDetails({ input, orderId: null });
+    void startOrder(input);
   };
 
   const startOrder = async (input: NewOrderInput): Promise<PosOrder | null> => {
@@ -336,6 +365,10 @@ export function OrderScreen({ menuVersion, online, cardProvider }: { menuVersion
               <ReceiptText size={44} className="mx-auto mb-2" />
               <div className="font-semibold text-gray-500">Ready for the next order</div>
               <div className="text-sm">Tap an item to start a {CHANNEL_TEXT[mode].toLowerCase()} order.</div>
+              <button type="button" className={`${btn} df-btn-light mt-4 inline-flex items-center gap-2`} onClick={() => setChoosingCustomer(true)}>
+                <UserRound size={18} />
+                Customer
+              </button>
             </div>
           </div>
         ) : (
@@ -344,7 +377,10 @@ export function OrderScreen({ menuVersion, online, cardProvider }: { menuVersion
             money={money}
             apply={apply}
             onPay={() => setPaying(true)}
+            customer={customer}
             onDetails={() => setDetails({ input: detailsOf(order), orderId: order.id })}
+            onCustomer={() => setChoosingCustomer(true)}
+            onRemoveCustomer={() => void apply('Remove customer', () => window.dineflow.orders.updateDetails(order.id, { ...detailsOf(order), customerId: null, customerName: null, customerPhone: null }))}
             onSent={(sent) => {
               // The kitchen has it; clear the screen for the next customer. It waits in the queue until paid.
               nextOrder();
@@ -360,6 +396,26 @@ export function OrderScreen({ menuVersion, online, cardProvider }: { menuVersion
           </div>
         )}
       </aside>
+
+      {choosingCustomer && (
+        <CustomerDialog
+          current={isEditable(order) ? customer : null}
+          money={money}
+          onSelect={chooseCustomer}
+          onRemove={
+            isEditable(order) && customer
+              ? () => {
+                  setChoosingCustomer(false);
+                  void apply('Remove customer', () => window.dineflow.orders.updateDetails(order.id, { ...detailsOf(order), customerId: null, customerName: null, customerPhone: null }));
+                }
+              : null
+          }
+          onClose={() => {
+            setChoosingCustomer(false);
+            focusEntry();
+          }}
+        />
+      )}
 
       {details && (
         <DetailsDialog
@@ -456,7 +512,27 @@ export function OrderScreen({ menuVersion, online, cardProvider }: { menuVersion
   );
 }
 
-function Cart({ order, money, apply, onPay, onDetails, onSent }: { order: PosOrder; money: (n: number) => string; apply: (title: string, run: (a?: Approval) => Promise<OrderResult>) => Promise<boolean>; onPay: () => void; onDetails: () => void; onSent: (order: PosOrder) => void }) {
+function Cart({
+  order,
+  customer,
+  money,
+  apply,
+  onPay,
+  onDetails,
+  onCustomer,
+  onRemoveCustomer,
+  onSent,
+}: {
+  order: PosOrder;
+  customer: CustomerRecord | null;
+  money: (n: number) => string;
+  apply: (title: string, run: (a?: Approval) => Promise<OrderResult>) => Promise<boolean>;
+  onPay: () => void;
+  onDetails: () => void;
+  onCustomer: () => void;
+  onRemoveCustomer: () => void;
+  onSent: (order: PosOrder) => void;
+}) {
   const [discount, setDiscount] = useState('');
   const [reason, setReason] = useState('');
   const o = window.dineflow.orders;
@@ -477,10 +553,31 @@ function Cart({ order, money, apply, onPay, onDetails, onSent }: { order: PosOrd
           {editable && (
             <button type="button" className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-ink hover:bg-gray-100" onClick={onDetails}>
               <Pencil size={13} />
-              Customer / details
+              Details
             </button>
           )}
         </div>
+        {customer ? (
+          <div className="flex items-center gap-1 rounded-xl bg-amber-50 py-1 pr-1 pl-2" data-testid="cart-customer">
+            <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left" onClick={onCustomer}>
+              <UserRound size={16} className="shrink-0 text-amber-800" />
+              <span className="truncate text-sm font-semibold">{customer.name}</span>
+              <span className="shrink-0 text-xs text-gray-500">{customer.code ?? customer.phone}</span>
+            </button>
+            {editable && (
+              <button type="button" aria-label="Remove customer from order" className="grid h-8 w-8 place-items-center rounded-lg text-gray-500 hover:bg-amber-100" onClick={onRemoveCustomer}>
+                <X size={16} />
+              </button>
+            )}
+          </div>
+        ) : (
+          editable && (
+            <button type="button" className="flex items-center gap-1.5 rounded-lg px-1 py-1 text-xs font-semibold text-ink hover:bg-gray-100" onClick={onCustomer} data-testid="cart-add-customer">
+              <UserRound size={14} />
+              Add customer
+            </button>
+          )
+        )}
       </div>
       <ul className="flex-1 overflow-y-auto px-4" data-testid="cart-lines">
         {order.lines.map((l) => (
@@ -675,7 +772,12 @@ function DetailsDialog({ input, isNew, onSave, onCancel }: { input: NewOrderInpu
   const field = (key: keyof NewOrderInput, label: string, placeholder = '') => (
     <label className="df-label">
       {label}
-      <input className="df-input" placeholder={placeholder} value={(v[key] as string | null | undefined) ?? ''} onChange={(e) => setV({ ...v, [key]: e.target.value })} />
+      <input className="df-input" placeholder={placeholder} value={(v[key] as string | null | undefined) ?? ''}
+        onChange={(e) =>
+          // Typing a different name or phone means this is no longer the saved customer.
+          setV({ ...v, [key]: e.target.value, ...(key === 'customerName' || key === 'customerPhone' ? { customerId: null } : {}) })
+        }
+      />
     </label>
   );
   return (
@@ -714,9 +816,10 @@ function DetailsDialog({ input, isNew, onSave, onCancel }: { input: NewOrderInpu
               onClick={() => {
                 setV({
                   ...v,
+                  customerId: customer.id,
                   customerName: customer.name,
                   customerPhone: customer.phone,
-                  deliveryAddress: customer.deliveryAddress,
+                  deliveryAddress: customer.deliveryAddress ?? v.deliveryAddress,
                 });
                 setCustomers([]);
                 setCustomerMessage(`${customer.name} selected.`);
@@ -750,6 +853,7 @@ function DetailsDialog({ input, isNew, onSave, onCancel }: { input: NewOrderInpu
                 if (!result.ok) return setCustomerMessage(result.message);
                 setV({
                   ...v,
+                  customerId: result.customer.id,
                   customerName: result.customer.name,
                   customerPhone: result.customer.phone,
                   deliveryAddress: result.customer.deliveryAddress,

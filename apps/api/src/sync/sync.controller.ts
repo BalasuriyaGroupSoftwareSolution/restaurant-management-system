@@ -79,6 +79,13 @@ export class SyncController {
 
   @Public()
   @UseGuards(DeviceAuthGuard)
+  @Get('customers/:id/summary')
+  customerSummary(@CurrentTerminal() terminal: TerminalEntity, @Param('id') id: string) {
+    return this.customers.summary(terminal, id);
+  }
+
+  @Public()
+  @UseGuards(DeviceAuthGuard)
   @DeviceWrite()
   @Post('customers')
   @HttpCode(200)

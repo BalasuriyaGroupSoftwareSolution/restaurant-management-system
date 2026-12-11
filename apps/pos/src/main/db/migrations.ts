@@ -269,4 +269,18 @@ export const POS_MIGRATIONS: readonly PosMigration[] = [
       CREATE INDEX idx_customer_cache_search ON customer_cache(tenant_id, phone_normalized, name);
     `,
   },
+  {
+    id: 8,
+    name: 'customer-profiles',
+    sql: `
+      -- Customer intelligence: the customer number, e-mail, status and offers
+      -- consent from the cloud, and the saved customer an order is for.
+      ALTER TABLE customer_cache ADD COLUMN code TEXT;
+      ALTER TABLE customer_cache ADD COLUMN email TEXT;
+      ALTER TABLE customer_cache ADD COLUMN status TEXT NOT NULL DEFAULT 'ACTIVE';
+      ALTER TABLE customer_cache ADD COLUMN marketing_consent INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE orders ADD COLUMN customer_id TEXT;
+      CREATE INDEX idx_orders_customer ON orders(customer_id);
+    `,
+  },
 ];

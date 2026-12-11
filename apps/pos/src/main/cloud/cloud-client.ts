@@ -1,4 +1,4 @@
-import { DEVICE_AUTH_SCHEME, type PosUpdateManifest, type SyncPullResponse, type SyncPushEvent, type SyncPushResponse, type CustomerRecord, type TerminalPairingResult, type TaxDocumentView, type TerminalStaffSnapshot } from '@dineflow/shared-types';
+import { DEVICE_AUTH_SCHEME, type PosUpdateManifest, type SyncPullResponse, type SyncPushEvent, type SyncPushResponse, type CustomerRecord, type CustomerSummary, type TerminalPairingResult, type TaxDocumentView, type TerminalStaffSnapshot } from '@dineflow/shared-types';
 
 /** The cloud said this till's credentials are no longer valid (disabled, lost or unpaired). */
 export class DeviceRevokedError extends Error {}
@@ -40,6 +40,8 @@ export interface CustomerInput {
   name: string;
   phone: string;
   deliveryAddress?: string | null;
+  email?: string | null;
+  marketingConsent?: boolean;
 }
 
 type FetchLike = typeof fetch;
@@ -100,8 +102,15 @@ export class CloudClient {
     return this.request<SyncPullResponse>(`${creds.apiUrl}/sync/pull?${query}`, { headers: this.auth(creds) }, true);
   }
 
-  customers(creds: DeviceCredentials): Promise<CustomerRecord[]> {
-    return this.request<CustomerRecord[]>(`${creds.apiUrl}/sync/customers`, { headers: this.auth(creds) }, true);
+  /** All customers, or only those changed after `since` (the newest updatedAt the till already has). */
+  customers(creds: DeviceCredentials, since?: string | null): Promise<CustomerRecord[]> {
+    const query = since ? `?${new URLSearchParams({ since })}` : '';
+    return this.request<CustomerRecord[]>(`${creds.apiUrl}/sync/customers${query}`, { headers: this.auth(creds) }, true);
+  }
+
+  /** A customer's purchase summary (and offers, from Stage 9) worked out by the cloud. */
+  customerSummary(creds: DeviceCredentials, customerId: string): Promise<CustomerSummary> {
+    return this.request<CustomerSummary>(`${creds.apiUrl}/sync/customers/${encodeURIComponent(customerId)}/summary`, { headers: this.auth(creds) }, true);
   }
 
   saveCustomer(creds: DeviceCredentials, customer: CustomerInput): Promise<CustomerRecord> {

@@ -1,6 +1,8 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
-import type { CustomerRecord } from '@dineflow/shared-types';
+import { CustomerStatus, type CustomerRecord, type CustomerSummary } from '@dineflow/shared-types';
+import { SalesOrderEntity } from './entities/sales-order.entity.js';
+import { localHourAndWeekday, purchaseStats } from '../customers/customer-stats.js';
 import { CustomerEntity } from '../tenancy/entities/customer.entity.js';
 import { TenantEntity } from '../tenancy/entities/tenant.entity.js';
 import type { TerminalEntity } from '../tenancy/entities/terminal.entity.js';
@@ -36,6 +38,34 @@ export class CustomerSyncService {
     if (after) qb.andWhere(`date_trunc('milliseconds', c."updatedAt") > :after`, { after }).orderBy('c."updatedAt"', 'ASC').addOrderBy('c.id', 'ASC');
     else qb.orderBy('c.name', 'ASC').addOrderBy('c."phoneNormalized"', 'ASC');
     return (await qb.getMany()).map(toCustomerRecord);
+  }
+
+  /**
+   * A customer's purchase summary for the till (every branch). The till only
+   * shows it to staff with the customer.view permission.
+   */
+  async summary(terminal: TerminalEntity, customerId: string): Promise<CustomerSummary> {
+    const customer = await this.dataSource.getRepository(CustomerEntity).findOne({ where: { tenantId: terminal.tenantId, id: customerId } });
+    if (!customer || customer.status === CustomerStatus.Erased) throw new NotFoundException('Customer not found');
+    const tenant = await this.dataSource.getRepository(TenantEntity).findOneByOrFail({ id: terminal.tenantId });
+    const orders = await this.dataSource.getRepository(SalesOrderEntity).find({ where: { tenantId: terminal.tenantId, customerId } });
+    const stats = purchaseStats(
+      orders.map((o) => {
+        const at = o.paidAt ?? o.openedAt;
+        return { status: o.status, totalMinor: o.totalMinor, discountMinor: o.discountMinor, businessDate: o.businessDate, at, ...localHourAndWeekday(at, tenant.timeZone), lines: o.snapshot.lines };
+      }),
+    );
+    return {
+      customerId,
+      source: 'CLOUD',
+      orders: stats.orders,
+      totalSpendMinor: stats.totalSpendMinor,
+      averageOrderMinor: stats.averageOrderMinor,
+      firstPurchaseAt: stats.firstPurchaseAt,
+      lastPurchaseAt: stats.lastPurchaseAt,
+      favouriteProducts: stats.favouriteProducts.slice(0, 3).map((p) => ({ id: p.id, name: p.name, orders: p.orders })),
+      segments: [],
+    };
   }
 
   async upsert(terminal: TerminalEntity, input: CustomerInput): Promise<CustomerRecord> {

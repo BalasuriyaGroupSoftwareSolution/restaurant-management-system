@@ -53,6 +53,7 @@ interface OrderRow {
   guests: number | null;
   customer_name: string | null;
   customer_phone: string | null;
+  customer_id: string | null;
   delivery_address: string | null;
   note: string | null;
   order_discount: string | null;
@@ -194,13 +195,13 @@ export class OrderService {
       const receiptNo = `${ctx.terminalCode}-${String(seq).padStart(6, '0')}`;
       this.db
         .prepare(
-          `INSERT INTO orders (id, receipt_no, status, channel, table_label, guests, customer_name, customer_phone, delivery_address, note,
+          `INSERT INTO orders (id, receipt_no, status, channel, table_label, guests, customer_name, customer_phone, customer_id, delivery_address, note,
              order_discount, net_minor, tax_minor, total_minor, discount_minor, tax_breakdown, pack_version, business_date,
              opened_by, opened_at, updated_at, version)
-           VALUES (?, ?, 'OPEN', ?, ?, ?, ?, ?, ?, ?, NULL, 0, 0, 0, 0, '[]', ?, ?, ?, ?, ?, 0)`,
+           VALUES (?, ?, 'OPEN', ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, 0, 0, 0, '[]', ?, ?, ?, ?, ?, 0)`,
         )
         .run(
-          id, receiptNo, details.channel, details.tableLabel, details.guests, details.customerName, details.customerPhone,
+          id, receiptNo, details.channel, details.tableLabel, details.guests, details.customerName, details.customerPhone, details.customerId,
           details.deliveryAddress, details.note, ctx.pack.version, localDate(at, ctx.timeZone), staff, at.toISOString(), at.toISOString(),
         );
     });
@@ -214,9 +215,10 @@ export class OrderService {
     return this.write(order.id, 'order.updated', () => {
       this.db
         .prepare(
-          `UPDATE orders SET channel = ?, table_label = ?, guests = ?, customer_name = ?, customer_phone = ?, delivery_address = ?, note = ? WHERE id = ?`,
+          `UPDATE orders SET channel = ?, table_label = ?, guests = ?, customer_name = ?, customer_phone = ?, customer_id = ?, delivery_address = ?, note = ? WHERE id = ?`,
         )
-        .run(d.channel, d.tableLabel, d.guests, d.customerName, d.customerPhone, d.deliveryAddress, d.note, order.id);
+        .run(d.channel, d.tableLabel, d.guests, d.customerName, d.customerPhone, d.customerId, d.deliveryAddress, d.note, order.id);
+      if (d.customerId !== order.customerId) audit(this.db, d.customerId ? 'order.customer_set' : 'order.customer_removed', this.requireStaff(), { orderId, customerId: d.customerId ?? order.customerId });
     });
   }
 
@@ -735,7 +737,20 @@ export class OrderService {
       customerPhone: text(input.customerPhone, 30, 'Phone'),
       deliveryAddress: text(input.deliveryAddress, 300, 'Address'),
       note: text(input.note, 300, 'Note'),
+      customerId: null as string | null,
     };
+    // A saved customer: name and phone come from the till's customer list, so the order matches the customer.
+    if (input.customerId) {
+      const c = this.db.prepare('SELECT id, name, phone, delivery_address, status FROM customer_cache WHERE id = ?').get(input.customerId) as
+        | { id: string; name: string; phone: string; delivery_address: string | null; status: string }
+        | undefined;
+      if (!c) throw new OrderError('This customer is not saved on this till');
+      if (c.status !== 'ACTIVE') throw new OrderError('This customer is deactivated');
+      d.customerId = c.id;
+      d.customerName = c.name;
+      d.customerPhone = c.phone;
+      if (!d.deliveryAddress && channel === 'DELIVERY') d.deliveryAddress = c.delivery_address;
+    }
     if (d.guests !== null && (!Number.isInteger(d.guests) || d.guests < 1 || d.guests > 500)) throw new OrderError('Guests must be 1 to 500');
     // A table is optional: many restaurants sell dine-in at the counter with no table number.
     if (channel === 'DELIVERY' && (!d.customerPhone || !d.deliveryAddress)) throw new OrderError('Delivery needs a phone number and an address');
@@ -817,6 +832,7 @@ function toOrder(r: OrderRow, lines: LineRow[], payments: PaymentRow[], tickets:
     guests: r.guests,
     customerName: r.customer_name,
     customerPhone: r.customer_phone,
+    customerId: r.customer_id ?? null,
     deliveryAddress: r.delivery_address,
     note: r.note,
     orderDiscount: r.order_discount ? JSON.parse(r.order_discount) : null,

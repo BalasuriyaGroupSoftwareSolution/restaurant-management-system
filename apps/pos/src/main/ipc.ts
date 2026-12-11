@@ -41,6 +41,7 @@ function newOrder(value: unknown): NewOrderInput {
     guests: v.guests === undefined || v.guests === null ? null : int(v.guests),
     customerName: optText(v.customerName, 200),
     customerPhone: optText(v.customerPhone, 60),
+    customerId: optText(v.customerId, 36),
     deliveryAddress: optText(v.deliveryAddress, 600),
     note: optText(v.note, 600),
   };
@@ -52,6 +53,8 @@ function customerInput(value: unknown): CustomerRegistrationInput {
     name: text(v.name, 120),
     phone: text(v.phone, 30),
     deliveryAddress: optText(v.deliveryAddress, 400),
+    email: optText(v.email, 254),
+    marketingConsent: v.marketingConsent === undefined ? undefined : v.marketingConsent === true,
   };
 }
 
@@ -178,6 +181,8 @@ export function registerIpc(ipcMain: IpcMain, pos: () => PosService, appUrl: () 
   handle(IpcChannel.GET_MENU, () => pos().menu());
   handle(IpcChannel.PULL_MENU, () => pos().pullMenu());
   handle(IpcChannel.CUSTOMER_SEARCH, (query) => pos().searchCustomers(optText(query, 100) ?? ''));
+  handle(IpcChannel.CUSTOMER_GET, (id) => pos().getCustomer(text(id, 36)));
+  handle(IpcChannel.CUSTOMER_SUMMARY, (id) => pos().customerSummary(text(id, 36)));
   handle(IpcChannel.CUSTOMER_SAVE, async (input): Promise<CustomerSaveResult> => {
     try {
       return {

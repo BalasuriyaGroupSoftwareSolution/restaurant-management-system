@@ -2,7 +2,7 @@ import { copyFileSync, rmSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { dirname, join } from 'node:path';
 import { POS_MAX_OFFLINE_HOURS } from '@dineflow/shared-types';
-import type { ActionResult, PosState, SellBlock } from '../../shared/ipc-contract.js';
+import type { ActionResult, CustomerSummaryResult, PosState, SellBlock } from '../../shared/ipc-contract.js';
 import { audit, getMeta, openPosDatabase, setMeta, type PosDatabase } from '../db/database.js';
 import { CloudClient, CloudRequestError, CloudUnreachableError, DeviceRevokedError, type CustomerInput } from '../cloud/cloud-client.js';
 import { PosUpdater } from '../cloud/pos-updater.js';
@@ -13,6 +13,7 @@ import { saveStaffSnapshot } from './staff-sync.js';
 import { BackupService } from './backup.js';
 import { MenuSync } from '../cloud/menu-sync.js';
 import { CustomerDirectory } from '../cloud/customer-directory.js';
+import { localCustomerSummary } from './customer-summary.js';
 import { OutboxPusher } from '../cloud/outbox-push.js';
 import { POS_TAX_PACKS } from './tax-packs.js';
 import { OrderError, OrderService, type OrderContext } from './order-service.js';
@@ -639,6 +640,42 @@ export class PosService {
     const countryCode = this.menus.settings()?.countryCode;
     if (!terminal || !countryCode || !this.auth.can('order.take')) return [];
     return this.customers.search(terminal.tenantId, countryCode, query);
+  }
+
+  /** One saved customer from this till's copy, for the customer on an order. */
+  getCustomer(customerId: string): CustomerRecord | null {
+    const terminal = this.terminals.get();
+    if (!terminal || !this.auth.can('order.take')) return null;
+    return this.customers.byId(terminal.tenantId, customerId);
+  }
+
+  /**
+   * A selected customer's purchase summary, for staff with customer.view.
+   * Online it comes from the cloud (every branch); offline it is worked out
+   * from this till's own paid orders, and says so.
+   */
+  async customerSummary(customerId: string): Promise<CustomerSummaryResult> {
+    const terminal = this.terminals.get();
+    if (!terminal || !this.auth.can('customer.view')) return { ok: false, reason: 'NOT_ALLOWED' };
+    const customer = this.customers.byId(terminal.tenantId, customerId);
+    if (!customer) return { ok: false, reason: 'NOT_FOUND' };
+    const creds = this.terminals.credentials();
+    if (creds && customer.code) {
+      try {
+        const summary = await this.cloud.customerSummary(creds, customer.id);
+        this.online = true;
+        return { ok: true, summary };
+      } catch (error) {
+        if (error instanceof DeviceRevokedError) {
+          this.terminals.markRevoked();
+          this.auth.signOut();
+          audit(this.db, 'terminal.revoked', null);
+          return { ok: false, reason: 'NOT_ALLOWED' };
+        }
+        if (error instanceof CloudUnreachableError) this.online = false;
+      }
+    }
+    return { ok: true, summary: localCustomerSummary(this.db, customer.id) };
   }
 
   async saveCustomer(input: CustomerInput): Promise<{ customer: CustomerRecord; synced: boolean }> {

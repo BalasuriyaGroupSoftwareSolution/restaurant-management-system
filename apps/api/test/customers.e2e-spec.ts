@@ -183,6 +183,10 @@ runE2e('Customer records (e2e)', () => {
     expect(list.body.data[0]).toMatchObject({ id: saman, orders: 1, totalSpendMinor: paid.totalMinor });
     const repeat = await api().get('/customers').query({ minOrders: 2 }).set(as(manager, tenantId)).expect(200);
     expect(repeat.body.total).toBe(0);
+    const forTill = await api().get(`/sync/customers/${saman}/summary`).set('Authorization', till).expect(200);
+    expect(forTill.body).toMatchObject({ customerId: saman, source: 'CLOUD', orders: 1, totalSpendMinor: paid.totalMinor });
+    expect(forTill.body.favouriteProducts[0].name).toBe('Chicken Fried Rice');
+    await api().get('/sync/customers/nosuchcustomer/summary').set('Authorization', till).expect(404);
   });
 
   it('sums up customers for the dashboard', async () => {

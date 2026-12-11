@@ -3,7 +3,7 @@ import type { KitchenTicketStatus, PosShift } from '@dineflow/shared-types';
 import type { KitchenTicketView } from './kitchen.js';
 import type { AddLineInput, Approval, InvoiceRequestInput, NewOrderInput, OrderDiscountInput, OrderResult, OrderSummary, PayInput, PosOrder } from './orders.js';
 import type { PrinterConfig } from './printer.js';
-import type { CustomerRecord } from '@dineflow/shared-types';
+import type { CustomerRecord, CustomerSummary } from '@dineflow/shared-types';
 
 /**
  * The only things the screens (renderer) can ask the main process to do.
@@ -25,6 +25,8 @@ export const IpcChannel = {
   PULL_MENU: 'pos:pull-menu',
   CUSTOMER_SEARCH: 'pos:customer-search',
   CUSTOMER_SAVE: 'pos:customer-save',
+  CUSTOMER_SUMMARY: 'pos:customer-summary',
+  CUSTOMER_GET: 'pos:customer-get',
   ORDER_LIST_OPEN: 'pos:order-list-open',
   ORDER_GET: 'pos:order-get',
   ORDER_CREATE: 'pos:order-create',
@@ -171,7 +173,12 @@ export interface CustomerRegistrationInput {
   name: string;
   phone: string;
   deliveryAddress?: string | null;
+  email?: string | null;
+  marketingConsent?: boolean;
 }
+
+/** A selected customer's purchase summary, or why it cannot be shown. */
+export type CustomerSummaryResult = { ok: true; summary: CustomerSummary } | { ok: false; reason: 'NOT_ALLOWED' | 'NOT_FOUND' };
 
 export type CustomerSaveResult = { ok: true; customer: CustomerRecord; synced: boolean } | { ok: false; message: string };
 
@@ -193,6 +200,10 @@ export interface DineflowBridge {
   customers: {
     search(query: string): Promise<CustomerRecord[]>;
     save(input: CustomerRegistrationInput): Promise<CustomerSaveResult>;
+    /** The saved customer with this id from the till's copy, or null. */
+    get(customerId: string): Promise<CustomerRecord | null>;
+    /** Purchase summary for staff with customer.view; from the cloud when online, this till's orders when not. */
+    summary(customerId: string): Promise<CustomerSummaryResult>;
   };
   updates: {
     check(): Promise<ActionResult>;

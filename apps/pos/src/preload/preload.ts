@@ -17,6 +17,8 @@ const bridge: DineflowBridge = {
   customers: Object.freeze({
     search: (query) => ipcRenderer.invoke(IpcChannel.CUSTOMER_SEARCH, query),
     save: (input) => ipcRenderer.invoke(IpcChannel.CUSTOMER_SAVE, input),
+    get: (customerId) => ipcRenderer.invoke(IpcChannel.CUSTOMER_GET, customerId),
+    summary: (customerId) => ipcRenderer.invoke(IpcChannel.CUSTOMER_SUMMARY, customerId),
   }),
   updates: Object.freeze({
     check: () => ipcRenderer.invoke(IpcChannel.UPDATE_CHECK),

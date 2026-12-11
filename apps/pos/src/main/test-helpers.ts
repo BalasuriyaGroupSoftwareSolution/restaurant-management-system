@@ -2,8 +2,8 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import bcrypt from 'bcryptjs';
-import type { MenuChange, PosOrder, CustomerRecord, SyncPullResponse, SyncPushEvent, SyncPushResult, TaxDocumentView, TerminalPairingResult, TerminalStaffSnapshot } from '@dineflow/shared-types';
-import { normalizeCustomerPhone } from '@dineflow/shared-types';
+import type { MenuChange, PosOrder, CustomerRecord, CustomerSummary, SyncPullResponse, SyncPushEvent, SyncPushResult, TaxDocumentView, TerminalPairingResult, TerminalStaffSnapshot } from '@dineflow/shared-types';
+import { CustomerStatus, customerCode, normalizeCustomerPhone } from '@dineflow/shared-types';
 import { KeyStore, type Protector } from './secrets.js';
 import { PosService } from './pos/pos-service.js';
 import { CloudClient } from './cloud/cloud-client.js';
@@ -120,6 +120,21 @@ export class FakeCloud {
   invoiceDocs = new Map<string, TaxDocumentView[]>();
   invoiceProblem: string | null = null;
   customers = new Map<string, CustomerRecord>();
+  /** Purchase summaries the fake cloud answers with, by customer id. */
+  summaries = new Map<string, CustomerSummary>();
+  private clock = Date.parse('2026-12-01T00:00:00.000Z');
+  /** Strictly increasing timestamps, so "changed since" is exact in tests. */
+  stamp(): string {
+    this.clock += 1000;
+    return new Date(this.clock).toISOString();
+  }
+  /** Changes a customer in the cloud as the back office would (e.g. deactivate or erase). */
+  editCustomer(phoneNormalized: string, change: Partial<CustomerRecord>): CustomerRecord {
+    const key = `${PAIRED.tenantId}/${phoneNormalized}`;
+    const next = { ...this.customers.get(key)!, ...change, updatedAt: this.stamp() };
+    this.customers.set(key, next);
+    return next;
+  }
   private invoiceSeq = 0;
 
   /** Changes the cloud's menu: the next pull sends this row again. */
@@ -141,28 +156,42 @@ export class FakeCloud {
         return json(401, { message: 'Invalid device credentials' });
       }
       if (u.endsWith('/terminals/me/staff')) return json(200, this.snapshot);
-      if (u.endsWith('/sync/customers')) {
+      const summary = /\/sync\/customers\/([^/?]+)\/summary$/.exec(u);
+      if (summary) {
+        const id = decodeURIComponent(summary[1]!);
+        const found = [...this.customers.values()].find((c) => c.id === id && c.status !== 'ERASED');
+        return found ? json(200, this.summaries.get(id) ?? { customerId: id, source: 'CLOUD', orders: 0, totalSpendMinor: 0, averageOrderMinor: 0, firstPurchaseAt: null, lastPurchaseAt: null, favouriteProducts: [], segments: [] }) : json(404, { message: 'Customer not found' });
+      }
+      if (new URL(u).pathname.endsWith('/sync/customers')) {
         if (init?.method === 'POST') {
           const input = JSON.parse(String(init.body)) as {
             name: string;
             phone: string;
             deliveryAddress?: string | null;
+            email?: string | null;
+            marketingConsent?: boolean;
           };
           const phoneNormalized = normalizeCustomerPhone(input.phone, 'LK');
           const key = `${PAIRED.tenantId}/${phoneNormalized}`;
           const previous = this.customers.get(key);
+          const seq = previous ? Number(previous.code?.slice(1)) : this.customers.size + 1;
           const customer: CustomerRecord = {
-            id: previous?.id ?? `cloud-customer-${this.customers.size + 1}`,
+            id: previous?.id ?? `cloud-customer-${seq}`,
+            code: customerCode(seq),
             name: input.name.trim(),
             phone: input.phone.trim(),
             phoneNormalized,
             deliveryAddress: input.deliveryAddress?.trim() || null,
-            updatedAt: new Date().toISOString(),
+            email: input.email ?? previous?.email ?? null,
+            status: previous?.status ?? CustomerStatus.Active,
+            marketingConsent: input.marketingConsent ?? previous?.marketingConsent ?? false,
+            updatedAt: this.stamp(),
           };
           this.customers.set(key, customer);
           return json(200, customer);
         }
-        return json(200, [...this.customers.values()]);
+        const since = new URL(u).searchParams.get('since');
+        return json(200, [...this.customers.values()].filter((c) => !since || c.updatedAt > since).sort((a, b) => a.updatedAt.localeCompare(b.updatedAt)));
       }
       if (u.includes('/sync/pull')) {
         const from = Number(new URL(u).searchParams.get('cursor') ?? '0');
@@ -433,7 +462,7 @@ export async function setUpSellingTill(options: { cards?: CardProvider; invoiceW
     },
     {
       role: 'MANAGER',
-      permissions: ['order.take', 'order.void_before_send', 'order.void_after_send', 'discount.apply', 'payment.take', 'refund.issue', 'drawer.open_no_sale', 'shift.open_close', 'settings.manage'],
+      permissions: ['order.take', 'order.void_before_send', 'order.void_after_send', 'discount.apply', 'payment.take', 'refund.issue', 'drawer.open_no_sale', 'shift.open_close', 'settings.manage', 'customer.view'],
       maxDiscountPercent: 100,
       version: 0,
     },

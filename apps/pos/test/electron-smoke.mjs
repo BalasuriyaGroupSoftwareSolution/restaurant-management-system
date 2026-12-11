@@ -351,7 +351,7 @@ try {
   // The quick entry box: type part of the name and press Enter.
   await page.getByLabel('Quick entry').fill('bir');
   await page.getByLabel('Quick entry').press('Enter');
-  await page.getByRole('button', { name: 'Customer / details' }).click();
+  await page.getByRole('button', { name: 'Details', exact: true }).click();
   await page.getByLabel('Customer name').fill('Saman');
   await page.getByLabel('Phone (optional)').fill('0771234567');
   await page.getByRole('button', { name: 'Register / update customer' }).click();
@@ -550,6 +550,29 @@ try {
   await again.getByTestId('cart-total').getByText('LKR 4,700.00').waitFor();
   check(true, 'Quick entry "2*fried" added 2 Fried rice');
   if (shots) await again.screenshot({ path: join(shots, 'till-1024-order.png') });
+
+  // Customer on the order (Stage 4): find by phone, add a new one, see them on the cart.
+  await again.getByTestId('cart-add-customer').click();
+  const find = again.getByRole('dialog', { name: 'Find customer' });
+  // Saman was saved earlier in this run: found by part of the phone number.
+  await find.getByLabel('Customer phone or name').fill('077 123');
+  await find.getByRole('option', { name: /Saman/ }).waitFor();
+  check(true, 'A saved customer is found by part of their phone number');
+  await find.getByLabel('Customer phone or name').fill('0719876543');
+  await find.getByLabel('New customer name').fill('Dilani Fernando');
+  if (shots) await again.screenshot({ path: join(shots, 'till-1024-customer-new.png') });
+  await find.getByRole('button', { name: 'Save and add to order' }).click();
+  await again.getByTestId('cart-customer').getByText('Dilani Fernando').waitFor();
+  check(true, 'A new customer was saved from the till and put on the order');
+  if (shots) await again.screenshot({ path: join(shots, 'till-1024-customer.png') });
+  await again.getByTestId('cart-customer').getByText('Dilani Fernando').click();
+  const card = again.getByRole('dialog', { name: 'Customer' });
+  await card.getByTestId('customer-card').waitFor();
+  if (shots) await again.screenshot({ path: join(shots, 'till-1024-customer-card.png') });
+  await card.getByRole('button', { name: 'Done' }).click();
+  await again.getByLabel('Remove customer from order').click();
+  await again.getByTestId('cart-add-customer').waitFor();
+  check(true, 'The customer can be taken off the order again (walk-in)');
 } catch (error) {
   check(false, String(error));
   const page = app.windows()[0];

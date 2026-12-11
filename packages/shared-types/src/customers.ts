@@ -77,3 +77,21 @@ export function isPlausibleEmail(email: string): boolean {
 export function customerCode(seq: number): string {
   return `C${String(seq).padStart(5, "0")}`;
 }
+
+/**
+ * What a till shows about a selected customer (GET /sync/customers/:id/summary).
+ * The till shows it only to staff with the customer.view permission.
+ */
+export interface CustomerSummary {
+  customerId: string;
+  /** "CLOUD" = every branch, worked out by the cloud; "THIS_TILL" = only this till's orders (offline). */
+  source: "CLOUD" | "THIS_TILL";
+  orders: number;
+  totalSpendMinor: number;
+  averageOrderMinor: number;
+  firstPurchaseAt: string | null;
+  lastPurchaseAt: string | null;
+  favouriteProducts: { id: string; name: string; orders: number }[];
+  /** Segment names the customer is in (Stage 8). */
+  segments: string[];
+}
