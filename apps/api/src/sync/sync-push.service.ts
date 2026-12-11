@@ -26,6 +26,7 @@ import type { SyncPushEventDto } from './sync-push.dto.js';
 import { TaxDocumentService } from '../tax-documents/tax-document.service.js';
 import { StockService } from '../back-office/stock.service.js';
 import { CustomerIntelligenceService } from '../customers/customer-intelligence.service.js';
+import { LoyaltyService } from '../loyalty/loyalty.service.js';
 import { findCustomerForOrder } from '../customers/customer-records.js';
 import { PromotionCheckService } from '../promotions/promotion-check.service.js';
 
@@ -53,6 +54,7 @@ export class SyncPushService {
     private readonly stock: StockService,
     private readonly promotions: PromotionCheckService,
     private readonly customers: CustomerIntelligenceService,
+    private readonly loyalty: LoyaltyService,
   ) {}
 
   async push(terminal: TerminalEntity, events: SyncPushEventDto[]): Promise<SyncPushResponse> {
@@ -71,8 +73,19 @@ export class SyncPushService {
       await this.taxDocs.afterOrderSynced(terminal.tenantId, posOrderId);
       await this.stock.afterOrderSynced(terminal.tenantId, posOrderId); // Stage 11: recipes use up stock
       await this.customers.afterOrderSynced(terminal.tenantId, posOrderId); // customer figures and groups
+      await this.loyaltyTier(terminal.tenantId, posOrderId);
     }
     return { results, serverTime: new Date().toISOString() };
+  }
+
+  /** After the customer's figures change, their loyalty tier may change too. */
+  private async loyaltyTier(tenantId: string, posOrderId: string) {
+    try {
+      const [r] = (await this.dataSource.query(`SELECT "customerId" FROM sales_order WHERE "tenantId" = $1 AND "posOrderId" = $2`, [tenantId, posOrderId])) as { customerId: string | null }[];
+      if (r?.customerId) await this.loyalty.refreshTiers(tenantId, [r.customerId]);
+    } catch {
+      // The nightly job puts tiers right; never stop a till uploading its sales.
+    }
   }
 
   /** The highest receipt number the cloud has from this till, so a till restored from a backup never reuses one. */
@@ -190,6 +203,8 @@ export class SyncPushService {
     });
     await m.save(row);
     await this.promotions.afterOrder(m, row, order);
+    // Points: in this transaction, keyed by order, so a repeated push never counts twice.
+    await this.loyalty.afterOrder(m, row, order);
     await this.taxDocs.recordTillRequest(m, row);
     return { status: SyncPushStatus.Applied };
   }

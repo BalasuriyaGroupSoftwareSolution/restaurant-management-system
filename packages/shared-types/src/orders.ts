@@ -145,6 +145,36 @@ export interface PosOrder {
   invoiceRequest?: InvoiceRequest | null;
   /** Automatic promotions (Stage 7). Missing on orders from older tills. */
   promotions?: OrderPromotions | null;
+  /** Loyalty points used as a discount on this order (Stage 10). */
+  loyalty?: OrderLoyaltyRedemption | null;
+}
+
+/**
+ * Points the customer spent on this order. The amount is an order discount,
+ * so the tax engine works out tax on what is left. The cloud takes the points
+ * off the customer's balance once (the order id is the key) and gives them
+ * back on a refund or void.
+ */
+export interface OrderLoyaltyRedemption {
+  customerId: string;
+  points: number;
+  /** Value of one point when the points were used (minor units). */
+  pointValueMinor: number;
+  /** Discount given: at most points x pointValueMinor. */
+  amountMinor: number;
+}
+
+/** The restaurant's loyalty programme as a till needs it (sent with the promotions). */
+export interface LoyaltyRules {
+  enabled: boolean;
+  /** Spend this much (minor units, after discounts) to earn 1 point. */
+  spendPerPointMinor: number;
+  /** What 1 point is worth when used (minor units). */
+  pointValueMinor: number;
+  /** Fewest points that can be used at once. */
+  minRedeemPoints: number;
+  /** At most this share of an order can be paid with points (basis points). */
+  maxRedeemBp: number;
 }
 
 /** A customer's request for an invoice, taken at the till and issued by the cloud. */
@@ -273,7 +303,8 @@ export function orderTaxInput(order: PosOrder) {
       taxCategory: l.taxCategory,
       lineDiscountMinor: Math.min(l.quantity * l.unitPriceMinor, l.lineDiscountMinor + (l.promoDiscountMinor ?? 0)),
     }));
-  const promoOrder = order.promotions?.orderDiscountMinor ?? 0;
+  // Promotion and loyalty points order discounts are added to the manual one.
+  const promoOrder = (order.promotions?.orderDiscountMinor ?? 0) + (order.loyalty?.amountMinor ?? 0);
   let orderDiscount = order.orderDiscount;
   if (promoOrder > 0) {
     const base = lines.reduce((s, l) => s + l.quantity * l.unitPriceMinor - l.lineDiscountMinor, 0);

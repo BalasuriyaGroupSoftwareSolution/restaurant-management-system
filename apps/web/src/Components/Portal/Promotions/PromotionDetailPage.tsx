@@ -6,6 +6,7 @@ import { useTenantBranch } from '../BackOffice/useTenantBranch';
 import { Badge, DetailList, ErrorBanner, Loading, Notice, PageHeader, Panel } from '../UI/ui';
 import { day, dayTime, money } from '../UI/format';
 import { PreviewPanel } from './PreviewPanel';
+import { CouponsPanel } from './CouponsPanel';
 import { namesOf, useCatalog } from './catalog';
 import { conditionTexts, inputOf, rewardText, STACKING_TEXT, STATE_TEXT, STATE_TONE, TYPE_LABEL, type PromotionDetail } from './promotions.types';
 import '../Customers/Customers.scss';
@@ -161,6 +162,7 @@ export const PromotionDetailPage = () => {
               ]}
             />
           </Panel>
+          {p.uniqueCoupons && <CouponsPanel tenantId={tenantId!} promotionId={p.id} currency={currency} canEdit={!archived && s !== 'ENDED'} endsOn={p.endsOn} />}
           <Panel title="History" description="Every change and approval, newest first.">
             <ul className="promo-history">
               {p.history.map((h, i) => (

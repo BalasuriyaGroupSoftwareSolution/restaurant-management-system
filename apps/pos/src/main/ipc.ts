@@ -245,6 +245,8 @@ export function registerIpc(ipcMain: IpcMain, pos: () => PosService, appUrl: () 
   handle(IpcChannel.ORDER_REMOVE_PROMOTION, (orderId, promotionId, appr) => orderAction(() => pos().orders.removePromotion(id(orderId), id(promotionId), approval(appr))));
   handle(IpcChannel.ORDER_RESTORE_PROMOTION, (orderId, promotionId) => orderAction(() => pos().orders.restorePromotion(id(orderId), id(promotionId))));
   handle(IpcChannel.ORDER_COUPONS, (orderId, codes) => orderAction(() => pos().orders.setCouponCodes(id(orderId), Array.isArray(codes) ? codes.slice(0, 10).map((c) => text(c, 40)) : [])));
+  handle(IpcChannel.ORDER_LOYALTY_STATUS, (orderId) => pos().orders.loyaltyStatus(id(orderId)));
+  handle(IpcChannel.ORDER_USE_POINTS, (orderId, points) => orderAction(() => pos().orders.usePoints(id(orderId), int(points))));
   handle(IpcChannel.PROMOTION_STATUS, () => pos().promotionStatus());
   handle(IpcChannel.ORDER_SEND, (orderId) => withTickets(() => pos().orders.sendToKitchen(id(orderId))));
   handle(IpcChannel.ORDER_VOID, (orderId, reason, appr) => withTickets(() => pos().orders.voidOrder(id(orderId), text(reason, 400), approval(appr))));

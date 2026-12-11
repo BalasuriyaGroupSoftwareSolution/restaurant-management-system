@@ -47,7 +47,11 @@ export class CustomerSyncService {
     const stats = rows.length
       ? new Map((await this.dataSource.getRepository(CustomerStatsEntity).find({ where: { tenantId: terminal.tenantId, customerId: In(rows.map((r) => r.id)) }, select: { customerId: true, orders: true, segments: true } })).map((s) => [s.customerId, s]))
       : new Map<string, CustomerStatsEntity>();
-    return rows.map((r) => ({ ...toCustomerRecord(r), paidOrders: stats.get(r.id)?.orders ?? 0, segments: stats.get(r.id)?.segments ?? [] }));
+    // Loyalty points, so a till can show and use them offline. The cloud stays the record of the balance.
+    const points = rows.length
+      ? new Map(((await this.dataSource.query(`SELECT "customerId", points, tier FROM loyalty_account WHERE "tenantId" = $1 AND "customerId" = ANY($2)`, [terminal.tenantId, rows.map((r) => r.id)])) as { customerId: string; points: number; tier: string | null }[]).map((a) => [a.customerId, a]))
+      : new Map<string, { points: number; tier: string | null }>();
+    return rows.map((r) => ({ ...toCustomerRecord(r), paidOrders: stats.get(r.id)?.orders ?? 0, segments: stats.get(r.id)?.segments ?? [], loyaltyPoints: points.get(r.id)?.points ?? null, loyaltyTier: points.get(r.id)?.tier ?? null }));
   }
 
   /**

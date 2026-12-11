@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ComponentType } from 'react';
 import { Armchair, Bike, ChefHat, CreditCard, Gift, Minus, Pencil, Plus, Printer, ReceiptText, Search, ShoppingBag, Trash2, UserRound, X } from 'lucide-react';
 import { PromotionsPanel } from './PromotionsPanel';
+import { LoyaltyPanel } from './LoyaltyPanel';
 import { findVariant, type BranchMenu, type BranchMenuProduct, type BranchMenuVariant, type CustomerRecord } from '@dineflow/shared-types';
 import { formatMinor } from '@dineflow/tax-core';
 import type { InvoiceOutcome, PayResult, StaffTile } from '../../shared/ipc-contract';
@@ -652,6 +653,7 @@ function Cart({
           </li>
         ))}
         <PromotionsPanel order={order} money={money} editable={editable} apply={apply} />
+        <LoyaltyPanel order={order} money={money} editable={editable} apply={apply} />
       </ul>
       <div className="space-y-2 border-t bg-gray-50 p-4 text-sm">
         <dl className="grid grid-cols-2 gap-1">
@@ -663,10 +665,18 @@ function Cart({
               <dd className="text-right text-emerald-700">−{money(order.promotions!.totalDiscountMinor)}</dd>
             </>
           )}
-          {order.discountMinor - (order.promotions?.totalDiscountMinor ?? 0) > 0 && (
+          {(order.loyalty?.amountMinor ?? 0) > 0 && (
+            <>
+              <dt className="text-emerald-700" data-testid="cart-points-total">
+                Points
+              </dt>
+              <dd className="text-right text-emerald-700">−{money(order.loyalty!.amountMinor)}</dd>
+            </>
+          )}
+          {order.discountMinor - (order.promotions?.totalDiscountMinor ?? 0) - (order.loyalty?.amountMinor ?? 0) > 0 && (
             <>
               <dt className="text-gray-500">Discount</dt>
-              <dd className="text-right text-red-600">−{money(order.discountMinor - (order.promotions?.totalDiscountMinor ?? 0))}</dd>
+              <dd className="text-right text-red-600">−{money(order.discountMinor - (order.promotions?.totalDiscountMinor ?? 0) - (order.loyalty?.amountMinor ?? 0))}</dd>
             </>
           )}
           {order.promotions?.paused === 'STALE' && <dd className="col-span-2 text-xs text-amber-800">Promotions paused: no contact with the cloud for 24 hours</dd>}

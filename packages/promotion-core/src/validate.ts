@@ -55,6 +55,7 @@ export function promotionProblems(p: PromotionDefinition): string[] {
   }
   if (p.budgetMinor !== null && p.budgetMinor !== undefined && (!isMoney(p.budgetMinor) || p.budgetMinor === 0)) add('Budget must be more than 0');
   if (p.couponCode !== null && p.couponCode !== undefined && !/^[A-Z0-9-]{3,32}$/.test(p.couponCode)) add('Coupon code: 3 to 32 capital letters, digits or -');
+  if (p.couponCode && p.uniqueCoupons) add('Choose one shared coupon code or unique codes, not both');
   if (p.maxPerCustomer && !needsCustomer(p)) add('A limit per customer needs a customer rule (customers, groups, first purchase or loyalty members)');
 
   const r = p.reward;

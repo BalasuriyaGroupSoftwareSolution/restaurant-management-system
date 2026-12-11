@@ -88,6 +88,11 @@ export class PromotionInputDto {
   @MaxLength(32)
   couponCode?: string | null;
 
+  /** Needs one of its own issued codes (Promotions, Coupons) instead of one shared code. */
+  @IsOptional()
+  @IsBoolean()
+  uniqueCoupons?: boolean;
+
   @IsOptional()
   @IsInt()
   @Min(1)

@@ -19,6 +19,7 @@ import { BackOfficeModule } from '../back-office/back-office.module.js';
 import { CustomerSyncService } from './customer-sync.service.js';
 import { PromotionsModule } from '../promotions/promotions.module.js';
 import { CustomersModule } from '../customers/customers.module.js';
+import { LoyaltyModule } from '../loyalty/loyalty.module.js';
 
 /** POS tills: the menu feed (/sync/pull, Stage 5) and order upload (/sync/push, Stage 7). */
 @Module({
@@ -29,6 +30,7 @@ import { CustomersModule } from '../customers/customers.module.js';
     BackOfficeModule,
     PromotionsModule,
     CustomersModule,
+    LoyaltyModule,
     TypeOrmModule.forFeature([
       TenantEntity,
       BranchEntity,

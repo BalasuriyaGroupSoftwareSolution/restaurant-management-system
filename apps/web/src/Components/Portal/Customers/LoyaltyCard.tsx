@@ -1,0 +1,119 @@
+import { useCallback, useEffect, useState } from 'react';
+import { Award } from 'lucide-react';
+import { dfApi } from '../../../API/dineflowApi';
+import { Badge, Drawer, ErrorBanner, Field, Panel } from '../UI/ui';
+import { dayTime, money } from '../UI/format';
+
+interface Account {
+  enabled: boolean;
+  member: boolean;
+  points: number;
+  valueMinor: number;
+  lifetimeEarned: number;
+  lifetimeRedeemed: number;
+  tier: { key: string; name: string } | null;
+  history: { id: string; at: string; kind: 'EARN' | 'REDEEM' | 'REVERSE' | 'ADJUST'; points: number; balanceAfter: number; receiptNo: string | null; note: string | null }[];
+}
+
+const KIND: Record<Account['history'][number]['kind'], string> = { EARN: 'Earned', REDEEM: 'Used', REVERSE: 'Refund', ADJUST: 'Changed by hand' };
+
+/** A customer's loyalty points on their profile: balance, tier, every change, and a manual change with a reason. */
+export function LoyaltyCard({ tenantId, customerId, currency }: { tenantId: string; customerId: string; currency: string }) {
+  const [a, setA] = useState<Account | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [open, setOpen] = useState(false);
+  const [points, setPoints] = useState('');
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(() => {
+    dfApi<Account>('get', `/customers/${customerId}/loyalty`, tenantId)
+      .then(setA)
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
+  }, [tenantId, customerId]);
+  useEffect(load, [load]);
+
+  const adjust = async () => {
+    setBusy(true);
+    try {
+      setA(await dfApi<Account>('post', `/customers/${customerId}/loyalty/adjust`, tenantId, { points: Number(points), reason }));
+      setOpen(false);
+      setPoints('');
+      setReason('');
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!a || (!a.enabled && !a.member)) return null;
+  const n = Number(points);
+  return (
+    <Panel
+      title={
+        <>
+          <Award size={16} /> Loyalty points {a.tier && <Badge tone="gold">{a.tier.name}</Badge>}
+        </>
+      }
+      description={a.member ? `${a.points.toLocaleString()} points, worth ${money(a.valueMinor, currency)}. Earned ${a.lifetimeEarned.toLocaleString()}, used ${a.lifetimeRedeemed.toLocaleString()} in all.` : 'No points yet. Points start with the first paid order.'}
+      actions={
+        <button type="button" className="btn btn-outline btn-sm" onClick={() => setOpen(true)}>
+          Change points
+        </button>
+      }
+      flush
+    >
+      <ErrorBanner error={error} onClose={() => setError(null)} />
+      {a.history.length > 0 && (
+        <table className="ui-table" data-testid="loyalty-history">
+          <thead>
+            <tr>
+              <th>When</th>
+              <th>What</th>
+              <th className="num">Points</th>
+              <th className="num">Balance</th>
+            </tr>
+          </thead>
+          <tbody>
+            {a.history.slice(0, 10).map((h) => (
+              <tr key={h.id}>
+                <td>{dayTime(h.at)}</td>
+                <td>
+                  {KIND[h.kind]}
+                  {h.receiptNo && <span className="cust-sub"> · {h.receiptNo}</span>}
+                  {h.note && <div className="cust-sub">{h.note}</div>}
+                </td>
+                <td className="num">{h.points > 0 ? `+${h.points}` : h.points}</td>
+                <td className="num">{h.balanceAfter}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <Drawer
+        open={open}
+        title="Change points by hand"
+        description="Add points (e.g. 50) or take them away (e.g. -50). The reason is kept with the change and in the audit log. Needs the loyalty manage right."
+        onClose={() => setOpen(false)}
+        footer={
+          <>
+            <button type="button" className="btn btn-outline" onClick={() => setOpen(false)}>
+              Cancel
+            </button>
+            <button type="button" className="btn btn-primary" disabled={busy || !Number.isInteger(n) || n === 0 || !reason.trim()} onClick={() => void adjust()}>
+              Save
+            </button>
+          </>
+        }
+      >
+        <Field label="Points">
+          <input aria-label="Points to add or take away" inputMode="numeric" value={points} onChange={(e) => setPoints(e.target.value.replace(/[^\d-]/g, ''))} />
+        </Field>
+        <Field label="Reason">
+          <input aria-label="Reason" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />
+        </Field>
+      </Drawer>
+    </Panel>
+  );
+}

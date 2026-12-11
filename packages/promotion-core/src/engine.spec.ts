@@ -453,6 +453,30 @@ describe('Every promotion type', () => {
       discountMinor: 2500,
     });
   });
+
+  it('unique coupon codes: each code has its own expiry, customer and use limit', () => {
+    const p = promo('unique', orderOff(1000), { type: 'COUPON', uniqueCoupons: true });
+    const tea = line(TEA);
+    const coupons = {
+      'TEA-AAAA': { promotionId: 'unique', customerId: null, expiresOn: null, maxUses: 1, uses: 0 },
+      'TEA-USED': { promotionId: 'unique', customerId: null, expiresOn: null, maxUses: 1, uses: 1 },
+      'TEA-OLD1': { promotionId: 'unique', customerId: null, expiresOn: '2026-12-03', maxUses: 1, uses: 0 },
+      'TEA-SAMN': { promotionId: 'unique', customerId: 'saman', expiresOn: null, maxUses: 2, uses: 1 },
+      'OTHER-01': { promotionId: 'another', customerId: null, expiresOn: null, maxUses: 1, uses: 0 },
+    };
+    const run = (codes: string[], customer: PromotionContext['customer'] = null) => evaluatePromotions([p], [tea], { ...CTX, couponCodes: codes, coupons, customer });
+    expect(run([]).skipped[0]?.reason).toBe('COUPON_NEEDED');
+    expect(run(['OTHER-01']).skipped[0]?.reason).toBe('COUPON_NEEDED'); // another promotion's code
+    expect(run(['NOPE']).skipped[0]?.reason).toBe('COUPON_NEEDED');
+    expect(run(['tea-used']).skipped[0]?.reason).toBe('COUPON_USED');
+    expect(run(['TEA-OLD1']).skipped[0]?.reason).toBe('COUPON_EXPIRED'); // CTX date is 2026-12-11
+    expect(run(['TEA-SAMN']).skipped[0]?.reason).toBe('CUSTOMER_NEEDED');
+    expect(run(['TEA-SAMN'], { id: 'kamal', segments: [], previousOrders: 0, loyaltyMember: false }).skipped[0]?.reason).toBe('NOT_THIS_CUSTOMER');
+    expect(run(['TEA-SAMN'], { id: 'saman', segments: [], previousOrders: 0, loyaltyMember: false }).applied[0]).toMatchObject({ couponCode: 'TEA-SAMN', discountMinor: 2500 });
+    // A used code next to a good one: the good one is used, and named on the order.
+    expect(run([' tea-aaaa', 'TEA-USED']).applied[0]).toMatchObject({ couponCode: 'TEA-AAAA', discountMinor: 2500 });
+    expect(promotionProblems({ ...p, couponCode: 'TEA' })).toContain('Choose one shared coupon code or unique codes, not both');
+  });
 });
 
 describe('Combining promotions', () => {

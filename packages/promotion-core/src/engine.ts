@@ -309,6 +309,10 @@ function eligibility(p: PromotionDefinition, ctx: PromotionContext, menuTotal: n
   if (schedule) return schedule;
   if (p.couponCode && !(ctx.couponCodes ?? []).some((c) => c.trim().toUpperCase() === p.couponCode)) return 'COUPON_NEEDED';
   const customer = ctx.customer ?? null;
+  if (p.uniqueCoupons) {
+    const coupon = uniqueCoupon(p, ctx);
+    if (typeof coupon === 'string') return coupon;
+  }
   if (needsCustomer(p) || p.maxPerCustomer) {
     if (!customer) return 'CUSTOMER_NEEDED';
     if (p.customerIds?.length && !p.customerIds.includes(customer.id)) return 'NOT_THIS_CUSTOMER';
@@ -322,6 +326,34 @@ function eligibility(p: PromotionDefinition, ctx: PromotionContext, menuTotal: n
   if (p.budgetMinor && (usage?.discountMinor ?? 0) >= p.budgetMinor) return 'BUDGET_USED';
   if (p.minOrderMinor && menuTotal < p.minOrderMinor) return 'BELOW_MINIMUM';
   return null;
+}
+
+/**
+ * The issued code on the order for this promotion, or why none can be used.
+ * With several codes for the same promotion, the first usable one (by code) is used.
+ */
+function uniqueCoupon(p: PromotionDefinition, ctx: PromotionContext): { code: string } | SkipReason {
+  const entered = [...new Set((ctx.couponCodes ?? []).map((c) => c.trim().toUpperCase()))].sort();
+  const mine = entered.filter((c) => ctx.coupons?.[c]?.promotionId === p.id);
+  if (mine.length === 0) return 'COUPON_NEEDED';
+  let reason: SkipReason = 'COUPON_NEEDED';
+  for (const code of mine) {
+    const c = ctx.coupons![code]!;
+    if (c.expiresOn && ctx.date > c.expiresOn) {
+      reason = 'COUPON_EXPIRED';
+      continue;
+    }
+    if (c.customerId && ctx.customer?.id !== c.customerId) {
+      reason = ctx.customer ? 'NOT_THIS_CUSTOMER' : 'CUSTOMER_NEEDED';
+      continue;
+    }
+    if (c.uses >= c.maxUses) {
+      reason = 'COUPON_USED';
+      continue;
+    }
+    return { code };
+  }
+  return reason;
 }
 
 const budgetLeft = (p: PromotionDefinition, ctx: PromotionContext) => (p.budgetMinor ? p.budgetMinor - (ctx.usage?.[p.id]?.discountMinor ?? 0) : Infinity);
@@ -421,7 +453,8 @@ export function evaluatePromotions(promotions: PromotionDefinition[], lines: Pro
   const rewardWanted = new Map<string, RewardLineChange>();
   let orderTotal = 0;
   for (const { p, outcome } of chosen) {
-    const couponCode = p.couponCode ?? null;
+    const unique = p.uniqueCoupons ? uniqueCoupon(p, ctx) : null;
+    const couponCode = p.couponCode ?? (unique && typeof unique !== 'string' ? unique.code : null);
     const head = {
       promotionId: p.id,
       version: p.version,

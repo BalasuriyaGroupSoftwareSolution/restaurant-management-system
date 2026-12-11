@@ -11,6 +11,8 @@ const SKIP_TEXT: Record<string, string> = {
   NOT_FIRST_PURCHASE: 'first purchase only',
   NOT_LOYALTY_MEMBER: 'loyalty members only',
   COUPON_NEEDED: 'needs a coupon',
+  COUPON_EXPIRED: 'coupon has expired',
+  COUPON_USED: 'coupon already used',
   LIMIT_REACHED: 'used up',
   CUSTOMER_LIMIT_REACHED: 'used up for this customer',
   BUDGET_USED: 'budget used up',

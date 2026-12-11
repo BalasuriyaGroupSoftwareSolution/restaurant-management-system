@@ -20,6 +20,8 @@ export interface PromotionInput {
   firstPurchaseOnly: boolean;
   loyaltyMembersOnly: boolean;
   couponCode: string | null;
+  /** Needs one of its own issued codes (Coupons on the promotion page). */
+  uniqueCoupons?: boolean;
   maxRedemptions: number | null;
   maxPerCustomer: number | null;
   budgetMinor: number | null;
@@ -111,6 +113,8 @@ export const SKIP_TEXT: Record<SkipReason, string> = {
   NOT_FIRST_PURCHASE: 'Only for a first purchase',
   NOT_LOYALTY_MEMBER: 'Only for loyalty members',
   COUPON_NEEDED: 'Needs the coupon code',
+  COUPON_EXPIRED: 'The coupon code has expired',
+  COUPON_USED: 'The coupon code was already used',
   LIMIT_REACHED: 'Used the maximum number of times',
   CUSTOMER_LIMIT_REACHED: 'This customer used it the maximum number of times',
   BUDGET_USED: 'Budget used up',
@@ -242,8 +246,8 @@ export function applyPreset(p: PromotionInput, type: PromotionType): PromotionIn
 
 /** The input part of a saved promotion, for editing. */
 export function inputOf(p: Promotion): PromotionInput {
-  const { name, description, type, priority, stacking, branchIds, startsOn, endsOn, startTime, endTime, days, minOrderMinor, customerIds, segments, firstPurchaseOnly, loyaltyMembersOnly, couponCode, maxRedemptions, maxPerCustomer, budgetMinor, reward } = p;
-  return { name, description, type, priority, stacking, branchIds, startsOn, endsOn, startTime, endTime, days, minOrderMinor, customerIds, segments, firstPurchaseOnly, loyaltyMembersOnly, couponCode, maxRedemptions, maxPerCustomer, budgetMinor, reward };
+  const { name, description, type, priority, stacking, branchIds, startsOn, endsOn, startTime, endTime, days, minOrderMinor, customerIds, segments, firstPurchaseOnly, loyaltyMembersOnly, couponCode, uniqueCoupons, maxRedemptions, maxPerCustomer, budgetMinor, reward } = p;
+  return { name, description, type, priority, stacking, branchIds, startsOn, endsOn, startTime, endTime, days, minOrderMinor, customerIds, segments, firstPurchaseOnly, loyaltyMembersOnly, couponCode, uniqueCoupons: uniqueCoupons ?? false, maxRedemptions, maxPerCustomer, budgetMinor, reward };
 }
 
 const pct = (bp: number) => `${(bp / 100).toLocaleString('en-LK', { maximumFractionDigits: 2 })}%`;
@@ -287,6 +291,7 @@ export function conditionTexts(p: PromotionInput, names: Partial<Names>, currenc
   if (p.firstPurchaseOnly) out.push('First purchase only');
   if (p.loyaltyMembersOnly) out.push('Loyalty members only');
   if (p.couponCode) out.push(`Coupon ${p.couponCode}`);
+  if (p.uniqueCoupons) out.push('Needs one of its own coupon codes');
   if (p.maxRedemptions) out.push(`Up to ${p.maxRedemptions} uses`);
   if (p.maxPerCustomer) out.push(`${p.maxPerCustomer} per customer`);
   if (p.budgetMinor) out.push(`Budget ${money(p.budgetMinor, currency)}`);

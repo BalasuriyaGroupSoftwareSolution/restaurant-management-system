@@ -121,8 +121,13 @@ export interface PromotionDefinition {
   segments?: string[] | null;
   firstPurchaseOnly?: boolean;
   loyaltyMembersOnly?: boolean;
-  /** Needs this coupon code on the order. */
+  /** Needs this coupon code on the order (one code shared by everyone). */
   couponCode?: string | null;
+  /**
+   * Needs one of the promotion's own issued codes (PromotionContext.coupons):
+   * each code has its own expiry, use limit and, optionally, customer.
+   */
+  uniqueCoupons?: boolean;
   maxRedemptions?: number | null;
   maxPerCustomer?: number | null;
   /** Total discount this promotion may give, across all orders. */
@@ -162,6 +167,18 @@ export interface PromotionUsage {
   discountMinor: number;
 }
 
+/** One issued coupon code (unique codes). */
+export interface IssuedCoupon {
+  promotionId: string;
+  /** Only this customer may use it. Null: anyone with the code. */
+  customerId: string | null;
+  /** Last day it can be used (YYYY-MM-DD). Null: until the promotion ends. */
+  expiresOn: string | null;
+  maxUses: number;
+  /** Uses so far, as far as this place knows. */
+  uses: number;
+}
+
 export interface PromotionContext {
   /** The branch's local date (YYYY-MM-DD), time (HH:MM) and weekday (0 = Sunday). */
   date: string;
@@ -171,6 +188,8 @@ export interface PromotionContext {
   customer?: PromotionCustomer | null;
   /** Coupon codes entered on the order. */
   couponCodes?: string[];
+  /** Issued unique coupon codes, by code (capital letters). */
+  coupons?: Record<string, IssuedCoupon>;
   usage?: Record<string, PromotionUsage>;
   /** Promotions a manager took off this order. */
   excludedPromotionIds?: string[];
@@ -214,6 +233,8 @@ export type SkipReason =
   | 'NOT_FIRST_PURCHASE'
   | 'NOT_LOYALTY_MEMBER'
   | 'COUPON_NEEDED'
+  | 'COUPON_EXPIRED'
+  | 'COUPON_USED'
   | 'LIMIT_REACHED'
   | 'CUSTOMER_LIMIT_REACHED'
   | 'BUDGET_USED'
@@ -276,6 +297,10 @@ export interface PromotionFeed {
   promotions: PromotionDefinition[];
   /** Counted by the cloud from synced orders. The till adds its own orders not yet sent. */
   usage: Record<string, { total: number; discountMinor: number }>;
+  /** Issued unique coupon codes of these promotions, by code (uses as the cloud counts them). */
+  coupons?: Record<string, IssuedCoupon>;
+  /** The loyalty programme, when it is switched on (same shape as shared-types LoyaltyRules). */
+  loyalty?: { enabled: boolean; spendPerPointMinor: number; pointValueMinor: number; minRedeemPoints: number; maxRedeemBp: number } | null;
   serverTime: string;
 }
 

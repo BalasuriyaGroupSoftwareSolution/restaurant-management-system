@@ -12,6 +12,7 @@ import {
 } from './scheduler.queue.js';
 import { CustomerIntelligenceService } from '../customers/customer-intelligence.service.js';
 import { RecommendationsService } from '../promotions/recommendations.service.js';
+import { LoyaltyService } from '../loyalty/loyalty.service.js';
 import { EmailService } from '../email/email.service.js';
 import { LifecycleService } from '../platform/lifecycle.service.js';
 import { BackupService } from '../platform/backup.service.js';
@@ -44,6 +45,7 @@ describe('SchedulerProcessor', () => {
         { provide: BackupService, useValue: mockBackups },
         { provide: CustomerIntelligenceService, useValue: mockCustomers },
         { provide: RecommendationsService, useValue: mockRecommendations },
+        { provide: LoyaltyService, useValue: { refreshAllTiers: vi.fn().mockResolvedValue(undefined) } },
       ],
     }).compile();
 

@@ -1,7 +1,7 @@
 import type { BranchMenu } from '@dineflow/shared-types';
 import type { KitchenTicketStatus, PosShift } from '@dineflow/shared-types';
 import type { KitchenTicketView } from './kitchen.js';
-import type { AddLineInput, Approval, InvoiceRequestInput, NewOrderInput, OrderDiscountInput, OrderResult, OrderSummary, PayInput, PosOrder } from './orders.js';
+import type { AddLineInput, Approval, InvoiceRequestInput, LoyaltyStatus, NewOrderInput, OrderDiscountInput, OrderResult, OrderSummary, PayInput, PosOrder } from './orders.js';
 import type { PrinterConfig } from './printer.js';
 import type { CustomerRecord, CustomerSummary } from '@dineflow/shared-types';
 
@@ -39,6 +39,8 @@ export const IpcChannel = {
   ORDER_REMOVE_PROMOTION: 'pos:order-remove-promotion',
   ORDER_RESTORE_PROMOTION: 'pos:order-restore-promotion',
   ORDER_COUPONS: 'pos:order-coupons',
+  ORDER_LOYALTY_STATUS: 'pos:order-loyalty-status',
+  ORDER_USE_POINTS: 'pos:order-use-points',
   PROMOTION_STATUS: 'pos:promotion-status',
   ORDER_SEND: 'pos:order-send',
   ORDER_VOID: 'pos:order-void',
@@ -229,6 +231,10 @@ export interface DineflowBridge {
     removePromotion(orderId: string, promotionId: string, approval?: Approval): Promise<OrderResult>;
     restorePromotion(orderId: string, promotionId: string): Promise<OrderResult>;
     setCouponCodes(orderId: string, codes: string[]): Promise<OrderResult>;
+    /** The order customer's loyalty points, and how many this order can take. */
+    loyaltyStatus(orderId: string): Promise<LoyaltyStatus>;
+    /** Use points as a discount on the order; 0 takes them off. */
+    usePoints(orderId: string, points: number): Promise<OrderResult>;
     /** How many promotions the till has, and whether they are paused (no fresh list for 24 hours). */
     promotionStatus(): Promise<{ count: number; paused: 'STALE' | 'NOT_LOADED' | null; pulledAt: string | null }>;
   };

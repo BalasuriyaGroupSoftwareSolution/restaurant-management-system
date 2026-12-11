@@ -21,7 +21,7 @@ Constants live in `scheduler.queue.ts`; the queue name is `scheduler-queue`.
 |----------|-------------------|---------|--------------|
 | `send-email-job` | On-demand background queue | `EmailService.sendDirect` | Processes transactional email deliveries with automatic exponential backoff. |
 | `cleanup-expired-data-job` | Daily midnight (`0 0 * * *` UTC) | `SchedulerProcessor.handleCleanupExpiredData` | Performs daily cleanup tasks for expired sessions, unverified accounts, or transient caches. |
-| `customer-intelligence-job` | Daily 02:00 Asia/Colombo | `CustomerIntelligenceService.refreshAll` | Works out every customer's purchase figures and groups (VIP, inactive...) again, then makes personal offer suggestions for managers to approve. |
+| `customer-intelligence-job` | Daily 02:00 Asia/Colombo | `CustomerIntelligenceService.refreshAll` | Works out every customer's purchase figures and groups (VIP, inactive...) again, puts loyalty members in their tier, then makes personal offer suggestions for managers to approve. |
 | `scheduler-heartbeat-job` | Hourly (`0 * * * *` UTC) | `SchedulerProcessor.handleHeartbeat` | Logs a heartbeat confirming worker queue health. |
 
 ## Architecture

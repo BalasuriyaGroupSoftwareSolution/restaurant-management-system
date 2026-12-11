@@ -77,6 +77,10 @@ export class PromotionEntity extends TenantOwnedEntity {
   @Column({ type: 'varchar', length: 32, nullable: true })
   couponCode!: string | null;
 
+  /** Needs one of its own issued coupon codes (coupon table) instead of one shared code. */
+  @Column({ type: 'boolean', default: false })
+  uniqueCoupons!: boolean;
+
   @Column({ type: 'int', nullable: true })
   maxRedemptions!: number | null;
 

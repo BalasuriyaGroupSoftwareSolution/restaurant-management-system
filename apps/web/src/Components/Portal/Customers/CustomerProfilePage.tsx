@@ -4,6 +4,7 @@ import { ArrowLeft, CalendarClock, Pencil, Receipt, ShoppingBag, TrendingUp, Wal
 import { dfApi } from '../../../API/dineflowApi';
 import { useTenantBranch } from '../BackOffice/useTenantBranch';
 import { Badge, DetailList, EmptyState, ErrorBanner, Loading, Notice, PageHeader, Panel, ShareBar, StatCard, StatGrid } from '../UI/ui';
+import { LoyaltyCard } from './LoyaltyCard';
 import { day, dayTime, money } from '../UI/format';
 import { CHANNEL_TEXT } from '../BackOffice/reports.types';
 import { statusText, ORDER_TONE } from '../Orders/orders.types';
@@ -180,6 +181,8 @@ export const CustomerProfilePage = () => {
           )}
         </Panel>
       </div>
+
+      {tenantId && <LoyaltyCard tenantId={tenantId} customerId={id} currency={currency} />}
 
       <Panel title="Purchase history" description="Voided, refunded and unpaid orders are listed but not counted as purchases." flush>
         <table className="ui-table">

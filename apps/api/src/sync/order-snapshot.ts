@@ -59,6 +59,14 @@ export function orderSnapshotProblem(p: unknown, aggregateId: string): string | 
       if (!isInt(a.discountMinor) || !isInt(a.freeUnits) || !isOptStr(a.couponCode ?? null, 32)) return `promotions.applied[${i}] amounts`;
     }
   }
+  // Loyalty points used on the order (customer intelligence, stage 10).
+  if (o.loyalty !== undefined && o.loyalty !== null) {
+    const l = o.loyalty as Record<string, unknown>;
+    if (typeof l !== 'object' || !isStr(l.customerId, 36)) return 'loyalty';
+    if (!isInt(l.points, 1) || !isInt(l.pointValueMinor, 1) || !isInt(l.amountMinor)) return 'loyalty amounts';
+    // Never more discount than the points are worth.
+    if ((l.amountMinor as number) > (l.points as number) * (l.pointValueMinor as number)) return 'loyalty.amountMinor';
+  }
   // Payments arrive from Stage 8 tills; older tills do not send them.
   if (o.payments !== undefined) {
     if (!Array.isArray(o.payments) || o.payments.length > 50) return 'payments';

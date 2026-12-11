@@ -127,6 +127,8 @@ export class CustomerDirectory {
     }
 
     const since = getMeta(this.db, SINCE_KEY);
+    // Taken before asking: orders the cloud had by now are in the balances it sends.
+    const pulledAt = new Date(this.now()).toISOString();
     const remote = await this.cloud.customers(creds, since);
     const upsert = this.db.prepare(
       `INSERT INTO customer_cache (tenant_id, id, name, phone, phone_normalized, delivery_address, updated_at, dirty, code, email, status, marketing_consent)
@@ -158,6 +160,8 @@ export class CustomerDirectory {
         upsert.run(tenantId, c.id, c.name, c.phone, c.phoneNormalized, c.deliveryAddress, c.updatedAt, c.code ?? null, c.email ?? null, c.status ?? 'ACTIVE', c.marketingConsent ? 1 : 0);
         // Customer groups and paid orders from the cloud, for group and first-purchase promotions offline.
         if (c.segments !== undefined) this.db.prepare('UPDATE customer_cache SET paid_orders = ?, segments = ? WHERE tenant_id = ? AND id = ?').run(c.paidOrders ?? 0, JSON.stringify(c.segments), tenantId, c.id);
+        // Loyalty points as the cloud has them now, and when this till heard (see OrderService.loyaltyAvailable).
+        if (c.loyaltyPoints !== undefined) this.db.prepare('UPDATE customer_cache SET loyalty_points = ?, loyalty_tier = ?, loyalty_pulled_at = ? WHERE tenant_id = ? AND id = ?').run(c.loyaltyPoints, c.loyaltyTier ?? null, pulledAt, tenantId, c.id);
       }
       if (newest) setMeta(this.db, SINCE_KEY, newest);
     })();

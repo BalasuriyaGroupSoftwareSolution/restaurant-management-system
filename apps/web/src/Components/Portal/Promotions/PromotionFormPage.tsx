@@ -432,9 +432,15 @@ export const PromotionFormPage = () => {
                 Loyalty members only
               </label>
             </div>
-            <Field label="Coupon code" hint="If set, the cashier must enter this code. Capital letters, digits or -.">
-              <input aria-label="Coupon code" maxLength={32} value={form.couponCode ?? ''} onChange={(e) => set({ couponCode: e.target.value.toUpperCase() || null })} />
-            </Field>
+            <label className="cust-check">
+              <input type="checkbox" checked={!!form.uniqueCoupons} onChange={(e) => set({ uniqueCoupons: e.target.checked, couponCode: e.target.checked ? null : form.couponCode })} />
+              Unique codes: each customer gets their own code (make them on the promotion page after saving)
+            </label>
+            {!form.uniqueCoupons && (
+              <Field label="Coupon code" hint="If set, the cashier must enter this code. Capital letters, digits or -.">
+                <input aria-label="Coupon code" maxLength={32} value={form.couponCode ?? ''} onChange={(e) => set({ couponCode: e.target.value.toUpperCase() || null })} />
+              </Field>
+            )}
           </Panel>
 
           <Panel title="4. Limits and combining">

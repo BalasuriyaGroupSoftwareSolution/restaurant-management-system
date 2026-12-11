@@ -10,6 +10,8 @@ import { PromotionEntity } from './entities/promotion.entity.js';
 import { PromotionRedemptionEntity, RedemptionStatus } from './entities/promotion-redemption.entity.js';
 import { PromotionRevisionEntity } from './entities/promotion-revision.entity.js';
 import { toDefinition } from './promotions.service.js';
+import { CouponsService } from './coupons.service.js';
+import { LoyaltyService } from '../loyalty/loyalty.service.js';
 
 /** Statuses whose promotions count as given. A refund or void gives them back. */
 const COUNTED = new Set(['PAID']);
@@ -31,6 +33,8 @@ export class PromotionCheckService {
   constructor(
     private readonly dataSource: DataSource,
     private readonly intelligence: CustomerIntelligenceService,
+    private readonly coupons: CouponsService,
+    private readonly loyalty: LoyaltyService,
   ) {}
 
   async feed(terminal: TerminalEntity): Promise<PromotionFeed> {
@@ -45,7 +49,9 @@ export class PromotionCheckService {
       );
       for (const c of counts) usage[c.promotionId] = { total: Number(c.n), discountMinor: Number(c.d) };
     }
-    return { promotions, usage, serverTime: new Date().toISOString() };
+    // Unique coupon codes of these promotions, and the loyalty rules, so the till works offline.
+    const coupons = await this.coupons.forTill(terminal.tenantId, promotions.filter((p) => p.uniqueCoupons).map((p) => p.id));
+    return { promotions, usage, coupons, loyalty: await this.loyalty.rulesForTill(terminal.tenantId), serverTime: new Date().toISOString() };
   }
 
   /** Runs inside the push transaction, after the order row is saved. Sets promoCheck on the row and writes redemptions. */
@@ -96,8 +102,9 @@ export class PromotionCheckService {
         weekday: promos.weekday,
         branchId: row.branchId,
         // The customer's groups as the cloud knows them now (before this order counts). A till with older groups shows up as "differs" for review.
-        customer: row.customerId ? { id: row.customerId, segments: await this.intelligence.segmentsOf(row.tenantId, row.customerId, m), previousOrders, loyaltyMember: false } : null,
+        customer: row.customerId ? { id: row.customerId, segments: await this.intelligence.segmentsOf(row.tenantId, row.customerId, m), previousOrders, loyaltyMember: await this.loyalty.isMember(row.tenantId, row.customerId, m) } : null,
         couponCodes: promos.couponCodes,
+        coupons: await this.coupons.forCheck(m, row.tenantId, promos.couponCodes ?? []),
       }, rewardPrices);
       const cloud = new Map(result.applied.map((a) => [a.promotionId, a.discountMinor]));
       const differs = promos.applied.filter((a) => cloud.get(a.promotionId) !== a.discountMinor).map((a) => ({ promotion: a.name, till: a.discountMinor, cloud: cloud.get(a.promotionId) ?? 0 }));
@@ -123,6 +130,10 @@ export class PromotionCheckService {
       if (p.maxRedemptions !== null && Number(used!.n) >= p.maxRedemptions) notes.push('Used more times than allowed (till was offline)');
       if (p.maxPerCustomer !== null && row.customerId && Number(used!.mine) >= p.maxPerCustomer) notes.push('Used more times by this customer than allowed');
       if (p.budgetMinor !== null && Number(used!.d) + a.discountMinor > p.budgetMinor) notes.push('Went over the budget (till was offline)');
+      if (p.uniqueCoupons && a.couponCode) {
+        const code = await this.coupons.overUsed(m, row.tenantId, a.couponCode, row.id);
+        if (code && code.uses >= code.maxUses) notes.push(`Coupon ${a.couponCode} used more times than allowed`);
+      }
       const values = {
         tenantId: row.tenantId,
         promotionId: p.id,

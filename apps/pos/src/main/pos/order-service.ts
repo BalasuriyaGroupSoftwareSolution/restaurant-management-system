@@ -16,6 +16,8 @@ import type {
   OrderDiscountInput,
   OrderSummary,
   OrderPromotions,
+  OrderLoyaltyRedemption,
+  LoyaltyStatus,
   PayInput,
   PosOrder,
   PosPayment,
@@ -82,7 +84,10 @@ interface OrderRow {
   promotions: string | null;
   coupon_codes: string;
   excluded_promotions: string;
+  loyalty: string | null;
 }
+
+
 
 interface TicketRow {
   id: string;
@@ -442,6 +447,77 @@ export class OrderService {
       this.db.prepare('UPDATE orders SET coupon_codes = ? WHERE id = ?').run(JSON.stringify(clean), order.id);
       audit(this.db, 'order.coupons_changed', staff, { orderId, codes: clean });
     });
+  }
+
+  // ---------- loyalty points (customer intelligence, Stage 10) ----------
+
+  /** The order customer's points: what they have and how many this order can take. */
+  loyaltyStatus(orderId: string): LoyaltyStatus {
+    const order = this.get(orderId);
+    const rules = this.ctx().promotions?.loyalty ?? null;
+    const none = (reason: string): LoyaltyStatus => ({ canUse: false, reason, points: 0, tier: null, pointValueMinor: rules?.pointValueMinor ?? 0, minRedeemPoints: rules?.minRedeemPoints ?? 0, maxPoints: 0 });
+    if (!rules) return none('Loyalty points are not switched on');
+    if (!order.customerId) return none('Add the customer first');
+    const c = this.db.prepare('SELECT loyalty_points, loyalty_tier FROM customer_cache WHERE id = ?').get(order.customerId) as { loyalty_points: number | null; loyalty_tier: string | null } | undefined;
+    if (c?.loyalty_points === null || c?.loyalty_points === undefined) return none('This customer has no points yet');
+    const points = this.loyaltyAvailable(order.customerId, order.id);
+    const used = order.loyalty?.points ?? 0;
+    const maxPoints = Math.max(0, Math.min(points, Math.floor(this.loyaltyCapMinor(order) / rules.pointValueMinor)));
+    const status = { points, tier: c.loyalty_tier, pointValueMinor: rules.pointValueMinor, minRedeemPoints: rules.minRedeemPoints, maxPoints };
+    if (this.ctx().promotions.paused) return { ...status, canUse: false, reason: 'Points cannot be used: this till has not reached the cloud for a day' };
+    if (maxPoints < rules.minRedeemPoints && used === 0) return { ...status, canUse: false, reason: `At least ${rules.minRedeemPoints} points are needed` };
+    return { ...status, canUse: true, reason: null };
+  }
+
+  /** Uses the customer's points as a discount on this order (0 takes them off). */
+  usePoints(orderId: string, points: number): PosOrder {
+    const staff = this.requireStaff(Permission.ORDER_TAKE);
+    this.sellable();
+    const order = this.editable(orderId);
+    if (!Number.isInteger(points) || points < 0) throw new OrderError('Enter a whole number of points');
+    if (points === 0) {
+      return this.write(order.id, 'order.points_changed', () => {
+        this.db.prepare('UPDATE orders SET loyalty = NULL WHERE id = ?').run(order.id);
+        audit(this.db, 'order.points_removed', staff, { orderId });
+      });
+    }
+    const status = this.loyaltyStatus(orderId);
+    if (!status.canUse && !order.loyalty) throw new OrderError(status.reason ?? 'Points cannot be used');
+    if (points < status.minRedeemPoints) throw new OrderError(`At least ${status.minRedeemPoints} points at a time`);
+    if (points > status.maxPoints) throw new OrderError(`At most ${status.maxPoints} points on this order`);
+    const loyalty = { customerId: order.customerId!, points, pointValueMinor: status.pointValueMinor, amountMinor: points * status.pointValueMinor };
+    return this.write(order.id, 'order.points_changed', () => {
+      this.db.prepare('UPDATE orders SET loyalty = ? WHERE id = ?').run(JSON.stringify(loyalty), order.id);
+      audit(this.db, 'order.points_used', staff, { orderId, customerId: order.customerId, points });
+    });
+  }
+
+  /**
+   * Points the customer can use on this till now: the cloud's balance, less
+   * points used on this till's paid orders the cloud had not counted when it
+   * sent that balance. Two tills offline could still both use the same points;
+   * the cloud then shows the balance below zero for a manager to see.
+   */
+  private loyaltyAvailable(customerId: string, orderId: string): number {
+    const c = this.db.prepare('SELECT loyalty_points, loyalty_pulled_at FROM customer_cache WHERE id = ?').get(customerId) as { loyalty_points: number | null; loyalty_pulled_at: string | null } | undefined;
+    const rows = this.db
+      .prepare(
+        `SELECT o.loyalty FROM orders o
+          WHERE o.customer_id = ? AND o.status = 'PAID' AND o.loyalty IS NOT NULL AND o.id <> ?
+            AND NOT EXISTS (SELECT 1 FROM outbox x WHERE x.aggregate_id = o.id AND x.status = 'SYNCED' AND x.synced_at < ? AND json_extract(x.payload, '$.status') = 'PAID')`,
+      )
+      .all(customerId, orderId, c?.loyalty_pulled_at ?? '') as { loyalty: string }[];
+    const pending = rows.reduce((s, r) => s + (JSON.parse(r.loyalty) as { points: number }).points, 0);
+    return Math.max(0, (c?.loyalty_points ?? 0) - pending);
+  }
+
+  /** The most an order can take off with points: the programme's share of what is left to pay. */
+  private loyaltyCapMinor(order: PosOrder): number {
+    const ctx = this.ctx();
+    const rules = ctx.promotions?.loyalty;
+    if (!rules) return 0;
+    const before = calculateOrder(ctx.pack, orderTaxInput({ ...order, loyalty: null }) as OrderInput).totalMinor;
+    return Math.floor((before * rules.maxRedeemBp) / 10000);
   }
 
   // ---------- kitchen (Stage 9) ----------
@@ -860,6 +936,7 @@ export class OrderService {
 
   private recalculate(orderId: string, pack: CountryTaxPack): void {
     this.applyPromotions(orderId);
+    this.fitPoints(orderId);
     const order = this.get(orderId);
     const input = orderTaxInput(order);
     const result = calculateOrder(pack, input as OrderInput);
@@ -903,6 +980,7 @@ export class OrderService {
         branchId: ctx.branchId,
         customer: this.promotionCustomer(row.customer_id, orderId),
         couponCodes,
+        coupons: this.couponUses(snap, orderId),
         usage: this.promotionUsage(snap, row.customer_id, orderId),
         excludedPromotionIds: excluded.map((e) => e.promotionId),
       };
@@ -933,6 +1011,26 @@ export class OrderService {
         ? null
         : { ...base, paused: snap?.paused ?? null };
     this.db.prepare('UPDATE orders SET promotions = ? WHERE id = ?').run(promotions ? JSON.stringify(promotions) : null, orderId);
+  }
+
+  /**
+   * Keeps the points on an order valid after a change: the customer changed
+   * or left, or the order got smaller than the points. Points come off or
+   * go down; they never go up by themselves.
+   */
+  private fitPoints(orderId: string): void {
+    const order = this.get(orderId);
+    const used = order.loyalty;
+    if (!used) return;
+    const rules = this.ctx().promotions?.loyalty;
+    if (!rules || order.customerId !== used.customerId) {
+      this.db.prepare('UPDATE orders SET loyalty = NULL WHERE id = ?').run(orderId);
+      return;
+    }
+    const most = Math.min(used.points, this.loyaltyAvailable(used.customerId, orderId), Math.floor(this.loyaltyCapMinor(order) / used.pointValueMinor));
+    const points = most >= rules.minRedeemPoints ? most : 0;
+    if (points === used.points) return;
+    this.db.prepare('UPDATE orders SET loyalty = ? WHERE id = ?').run(points ? JSON.stringify({ ...used, points, amountMinor: points * used.pointValueMinor }) : null, orderId);
   }
 
   /** Makes the order's free promotion items match the engine. Returns true when it changed anything. */
@@ -994,7 +1092,17 @@ export class OrderService {
     if (!customerId) return null;
     const c = this.db.prepare('SELECT paid_orders, segments FROM customer_cache WHERE id = ?').get(customerId) as { paid_orders: number | null; segments: string } | undefined;
     const local = (this.db.prepare(`SELECT count(*) AS n FROM orders WHERE customer_id = ? AND status = 'PAID' AND id <> ?`).get(customerId, orderId) as { n: number }).n;
-    return { id: customerId, segments: JSON.parse(c?.segments ?? '[]') as string[], previousOrders: Math.max(c?.paid_orders ?? 0, local), loyaltyMember: false };
+    const member = (this.db.prepare('SELECT loyalty_points FROM customer_cache WHERE id = ?').get(customerId) as { loyalty_points: number | null } | undefined)?.loyalty_points;
+    return { id: customerId, segments: JSON.parse(c?.segments ?? '[]') as string[], previousOrders: Math.max(c?.paid_orders ?? 0, local), loyaltyMember: member !== null && member !== undefined };
+  }
+
+  /** Issued coupon codes with their uses: the cloud's count, plus this till's paid orders since the list came. */
+  private couponUses(snap: PromotionSnapshot, orderId: string) {
+    const coupons = Object.fromEntries(Object.entries(snap.coupons ?? {}).map(([k, v]) => [k, { ...v }]));
+    if (!Object.keys(coupons).length || !snap.pulledAt) return coupons;
+    const rows = this.db.prepare(`SELECT promotions FROM orders WHERE status = 'PAID' AND promotions IS NOT NULL AND paid_at >= ? AND id <> ?`).all(snap.pulledAt, orderId) as { promotions: string }[];
+    for (const r of rows) for (const a of (JSON.parse(r.promotions) as OrderPromotions).applied) if (a.couponCode && coupons[a.couponCode]) coupons[a.couponCode]!.uses++;
+    return coupons;
   }
 
   /**
@@ -1076,6 +1184,7 @@ function toOrder(r: OrderRow, lines: LineRow[], payments: PaymentRow[], tickets:
     kitchenTickets: tickets.map(toTicket),
     invoiceRequest: r.invoice_request ? (JSON.parse(r.invoice_request) as InvoiceRequest) : null,
     promotions: r.promotions ? (JSON.parse(r.promotions) as OrderPromotions) : null,
+    loyalty: r.loyalty ? (JSON.parse(r.loyalty) as OrderLoyaltyRedemption) : null,
     payments: payments.map((p) => ({
       id: p.id,
       method: p.method,

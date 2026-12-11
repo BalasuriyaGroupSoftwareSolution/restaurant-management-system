@@ -151,7 +151,7 @@ describe('Automatic promotions on the till', () => {
     expect(order.totalMinor).toBe(63000);
 
     // Left the group in the cloud: the next pull takes the offer away.
-    cloud.mode = 'online';
+    cloud.mode = 'ok';
     cloud.editCustomer('0771234567', { paidOrders: 3, segments: [] });
     await pos.pullMenu();
     order = pos.orders.addLine(order.id, { productId: 'p-tea', variantId: 'v-tea-large', quantity: 1 });

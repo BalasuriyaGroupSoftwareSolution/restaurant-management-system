@@ -124,6 +124,9 @@ export class FakeCloud {
   /** Approved promotions the fake cloud sends to tills, and their usage. */
   promotions: PromotionDefinition[] = [];
   promotionUsage: PromotionFeed['usage'] = {};
+  /** Issued unique coupon codes and the loyalty programme sent with the promotions (Stage 10). */
+  coupons: NonNullable<PromotionFeed['coupons']> = {};
+  loyalty: PromotionFeed['loyalty'] = null;
   /** Purchase summaries the fake cloud answers with, by customer id. */
   summaries = new Map<string, CustomerSummary>();
   private clock = Date.parse('2026-12-01T00:00:00.000Z');
@@ -160,7 +163,7 @@ export class FakeCloud {
         return json(401, { message: 'Invalid device credentials' });
       }
       if (u.endsWith('/terminals/me/staff')) return json(200, this.snapshot);
-      if (u.endsWith('/sync/promotions')) return json(200, { promotions: this.promotions, usage: this.promotionUsage, serverTime: new Date().toISOString() } satisfies PromotionFeed);
+      if (u.endsWith('/sync/promotions')) return json(200, { promotions: this.promotions, usage: this.promotionUsage, coupons: this.coupons, loyalty: this.loyalty, serverTime: new Date().toISOString() } satisfies PromotionFeed);
       const summary = /\/sync\/customers\/([^/?]+)\/summary$/.exec(u);
       if (summary) {
         const id = decodeURIComponent(summary[1]!);

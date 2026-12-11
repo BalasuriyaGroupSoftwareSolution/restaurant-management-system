@@ -304,4 +304,16 @@ export const POS_MIGRATIONS: readonly PosMigration[] = [
       ALTER TABLE customer_cache ADD COLUMN segments TEXT NOT NULL DEFAULT '[]';
     `,
   },
+  {
+    id: 10,
+    name: 'loyalty-and-coupons',
+    sql: `
+      -- Loyalty points: the customer's balance as the cloud last sent it (null:
+      -- not a member) and when, and the points used on an order.
+      ALTER TABLE customer_cache ADD COLUMN loyalty_points INTEGER;
+      ALTER TABLE customer_cache ADD COLUMN loyalty_tier TEXT;
+      ALTER TABLE customer_cache ADD COLUMN loyalty_pulled_at TEXT;
+      ALTER TABLE orders ADD COLUMN loyalty TEXT;
+    `,
+  },
 ];

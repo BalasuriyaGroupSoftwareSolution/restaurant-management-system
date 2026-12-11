@@ -9,6 +9,7 @@ import { EmailModule } from '../email/email.module.js';
 import { PlatformModule } from '../platform/platform.module.js';
 import { CustomersModule } from '../customers/customers.module.js';
 import { PromotionsModule } from '../promotions/promotions.module.js';
+import { LoyaltyModule } from '../loyalty/loyalty.module.js';
 
 @Module({
   imports: [
@@ -24,6 +25,7 @@ import { PromotionsModule } from '../promotions/promotions.module.js';
     PlatformModule,
     CustomersModule,
     PromotionsModule,
+    LoyaltyModule,
   ],
   providers: [SchedulerService, SchedulerProcessor],
   exports: [SchedulerService],

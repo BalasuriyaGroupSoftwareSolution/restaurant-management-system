@@ -41,6 +41,9 @@ export interface CustomerRecord {
   paidOrders?: number;
   /** Customer group keys (e.g. VIP, REGULAR) the customer is in now. */
   segments?: string[];
+  /** Loyalty points balance (Stage 10); null when the customer has no loyalty account. */
+  loyaltyPoints?: number | null;
+  loyaltyTier?: string | null;
 }
 
 /** Makes partial phone searches match locally or internationally formatted input. */

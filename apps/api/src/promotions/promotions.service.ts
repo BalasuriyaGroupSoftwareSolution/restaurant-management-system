@@ -1,4 +1,7 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { CouponEntity } from './entities/coupon.entity.js';
+import { CouponsService } from './coupons.service.js';
+import { LoyaltyAccountEntity } from '../loyalty/entities/loyalty.entities.js';
 import { CustomerIntelligenceService } from '../customers/customer-intelligence.service.js';
 import { DataSource, In, IsNull, type EntityManager } from 'typeorm';
 import {
@@ -52,6 +55,7 @@ const RULE_FIELDS = [
   'firstPurchaseOnly',
   'loyaltyMembersOnly',
   'couponCode',
+  'uniqueCoupons',
   'maxRedemptions',
   'maxPerCustomer',
   'budgetMinor',
@@ -79,6 +83,7 @@ export function toDefinition(p: PromotionEntity): PromotionDefinition {
     firstPurchaseOnly: p.firstPurchaseOnly,
     loyaltyMembersOnly: p.loyaltyMembersOnly,
     couponCode: p.couponCode,
+    uniqueCoupons: p.uniqueCoupons,
     maxRedemptions: p.maxRedemptions,
     maxPerCustomer: p.maxPerCustomer,
     budgetMinor: p.budgetMinor,
@@ -106,6 +111,7 @@ function cleanInput(dto: PromotionInputDto) {
     firstPurchaseOnly: dto.firstPurchaseOnly,
     loyaltyMembersOnly: dto.loyaltyMembersOnly,
     couponCode: blankToNull(dto.couponCode)?.toUpperCase() ?? null,
+    uniqueCoupons: dto.uniqueCoupons ?? false,
     maxRedemptions: dto.maxRedemptions ?? null,
     maxPerCustomer: dto.maxPerCustomer ?? null,
     budgetMinor: dto.budgetMinor ?? null,
@@ -179,6 +185,7 @@ export class PromotionsService {
     private readonly audit: AuditService,
     private readonly packs: TaxPackService,
     private readonly intelligence: CustomerIntelligenceService,
+    private readonly coupons: CouponsService,
   ) {}
 
   private repo(m: EntityManager = this.dataSource.manager) {
@@ -423,7 +430,7 @@ export class PromotionsService {
     const others = dto.withActive ? (await this.repo().find({ where: { tenantId, status: PromotionStatus.Active, archivedAt: IsNull() } })).filter((p) => p.id !== draft.id).map(toDefinition) : [];
     const ids = [draft.id, ...others.map((o) => o.id)];
     const usage = await this.engineUsage(tenantId, ids, customer?.id ?? null);
-    const ctxt = { ...moment, branchId: branch.id, customer: customer ? { id: customer.id, segments: await this.intelligence.segmentsOf(tenantId, customer.id), previousOrders, loyaltyMember: false } : null, couponCodes: dto.couponCodes ?? [], usage };
+    const ctxt = { ...moment, branchId: branch.id, customer: customer ? { id: customer.id, segments: await this.intelligence.segmentsOf(tenantId, customer.id), previousOrders, loyaltyMember: await this.dataSource.getRepository(LoyaltyAccountEntity).exists({ where: { tenantId, customerId: customer.id } }) } : null, couponCodes: dto.couponCodes ?? [], coupons: await this.coupons.forCheck(this.dataSource.manager, tenantId, dto.couponCodes ?? []), usage };
 
     // Like the till: add the free items the engine asks for, then work it out again.
     let result = evaluatePromotions([draft, ...others], lines, ctxt, rewardPrices);
@@ -515,6 +522,7 @@ export class PromotionsService {
     if (!code) return;
     const other = await this.repo(m).findOne({ where: { tenantId, couponCode: code, archivedAt: IsNull() } });
     if (other && other.id !== exceptId) throw new ConflictException(`Coupon code ${code} is already used by "${other.name}"`);
+    if (await m.getRepository(CouponEntity).exists({ where: { tenantId, code } })) throw new ConflictException(`Coupon code ${code} is already an issued coupon`);
   }
 
   /** Names of what the promotion refers to, for showing it. */
