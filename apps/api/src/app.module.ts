@@ -20,6 +20,7 @@ import { SeedModule } from './seed/seed.module.js';
 import { UserModule } from './user-domain/user/user.module.js';
 import { TenancyModule } from './tenancy/tenancy.module.js';
 import { CatalogModule } from './catalog/catalog.module.js';
+import { MenuImageModule } from './catalog/images/menu-image.module.js';
 import { SyncModule } from './sync/sync.module.js';
 import { TaxDocumentsModule } from './tax-documents/tax-documents.module.js';
 import { BackOfficeModule } from './back-office/back-office.module.js';
@@ -53,6 +54,7 @@ import { HealthModule } from './health/health.module.js';
     UserModule,
     TenancyModule,
     CatalogModule,
+    MenuImageModule,
     SyncModule,
     TaxDocumentsModule,
     BackOfficeModule,

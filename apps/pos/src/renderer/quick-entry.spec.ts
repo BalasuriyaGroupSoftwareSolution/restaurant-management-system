@@ -4,7 +4,7 @@ import { matchProducts, parseQuickEntry } from './quick-entry';
 
 const product = (id: string, name: string, sku: string | null = null): BranchMenuProduct => ({
   id, name, sku, categoryId: 'c', description: null, barcode: null, taxCategory: 'STANDARD', priceMode: 'INCLUSIVE',
-  unitCode: 'PLATE', priceMinor: 100, kitchenStation: null, variants: [], options: [], modifierGroupIds: [],
+  unitCode: 'PLATE', priceMinor: 100, kitchenStation: null, imagePath: null, variants: [], options: [], modifierGroupIds: [],
 });
 
 describe('Quick entry box', () => {

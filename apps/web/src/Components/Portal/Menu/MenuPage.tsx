@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { formatMinor, parseToMinor } from '@dineflow/tax-core';
-import { Archive, BookOpen, FolderPlus, Layers, Plus, RotateCcw, Search, Tag } from 'lucide-react';
+import { Archive, BookOpen, FolderPlus, ImageIcon, Layers, Plus, RotateCcw, Search, Tag } from 'lucide-react';
 import { dfApi } from '../../../API/dineflowApi';
 import type { BranchOverride, Category, Product, TaxPack } from './menu.types';
 import { useWorkspace } from '../Workspace/workspace-context';
 import { Badge, Drawer, EmptyState, ErrorBanner, Field, FieldRow, PageHeader, Panel, RowMenu, StatCard, StatGrid, Tabs, Toolbar } from '../UI/ui';
 import { buildVariants, cellKey, readOptions, splitValues } from './menu-options';
+import { MenuThumb, PhotoPicker } from './menu-photo';
+import { removePhoto, uploadPhoto } from './menu-photo-api';
 import './Menu.scss';
 
 const ALL = 'all';
@@ -27,6 +29,7 @@ export const MenuPage = () => {
   const [drawer, setDrawer] = useState<null | 'item' | 'categories'>(null);
   const [priceFor, setPriceFor] = useState<Product | null>(null);
   const [optionsFor, setOptionsFor] = useState<Product | null>(null);
+  const [photoFor, setPhotoFor] = useState<Product | null>(null);
 
   const showError = useCallback((e: unknown) => setError(e instanceof Error ? e.message : String(e)), []);
 
@@ -190,7 +193,7 @@ export const MenuPage = () => {
                 <tr key={p.id}>
                   <td>
                     <div className="menu-item">
-                      <span className="menu-thumb">{p.name.slice(0, 1).toUpperCase()}</span>
+                      <MenuThumb name={p.name} imagePath={p.imagePath} onClick={() => setPhotoFor(p)} />
                       <div>
                         <span className="strong">{p.name}</span>
                         <span className="ui-sub">{variantSummary(p)}</span>
@@ -219,6 +222,7 @@ export const MenuPage = () => {
                     <RowMenu
                       label={`Actions for ${p.name}`}
                       items={[
+                        { label: p.imagePath ? 'Change photo' : 'Add photo', icon: ImageIcon, onClick: () => setPhotoFor(p) },
                         { label: 'Types & portions', icon: Layers, onClick: () => setOptionsFor(p) },
                         { label: `Price at ${branchName}`, icon: Tag, onClick: () => setPriceFor(p) },
                         { label: 'Use the default price', icon: RotateCcw, onClick: () => void setBranch(p, null, available), hidden: o?.priceMinor == null },
@@ -261,10 +265,14 @@ export const MenuPage = () => {
           defaultCategory={tab === ALL ? '' : tab}
           pack={pack}
           onClose={() => setDrawer(null)}
-          onAdd={(body) =>
+          onAdd={(body, photo) =>
             run(async () => {
-              await dfApi('post', '/menu/products', tenantId, body);
-              await reload();
+              const created = await dfApi<Product>('post', '/menu/products', tenantId, body);
+              try {
+                if (photo) await uploadPhoto(tenantId, created.id, photo);
+              } finally {
+                await reload();
+              }
             })
           }
         />
@@ -300,6 +308,19 @@ export const MenuPage = () => {
           })
         }
       />
+      <PhotoDrawer
+        key={photoFor ? `photo-${photoFor.id}` : 'photo-none'}
+        product={photoFor}
+        onClose={() => setPhotoFor(null)}
+        onSave={(photo) =>
+          run(async () => {
+            if (!photoFor) return;
+            if (photo) await uploadPhoto(tenantId, photoFor.id, photo);
+            else await removePhoto(tenantId, photoFor.id);
+            await reload();
+          })
+        }
+      />
       <OptionsDrawer
         key={optionsFor ? `options-${optionsFor.id}` : 'options-none'}
         product={optionsFor}
@@ -316,6 +337,53 @@ export const MenuPage = () => {
     </div>
   );
 };
+
+/** Add, replace or remove one item's photo. Tills pick up the change with the menu, within a minute. */
+function PhotoDrawer({ product, onClose, onSave }: { product: Product | null; onClose: () => void; onSave: (photo: Blob | null) => Promise<boolean> }) {
+  const [picked, setPicked] = useState<Blob | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [formError, setFormError] = useState<string | null>(null);
+  const save = async (photo: Blob | null) => {
+    setBusy(true);
+    const ok = await onSave(photo);
+    setBusy(false);
+    if (ok) onClose();
+  };
+  return (
+    <Drawer
+      open={product !== null}
+      title={product ? `Photo: ${product.name}` : 'Photo'}
+      description="Shown on the till's menu tiles. Tills keep a copy, so it shows offline too."
+      onClose={onClose}
+      footer={
+        <>
+          <button type="button" className="btn btn-outline" onClick={onClose}>
+            Cancel
+          </button>
+          <button type="button" className="btn btn-primary" disabled={!picked || busy} onClick={() => void save(picked)}>
+            {busy ? 'Saving…' : 'Save photo'}
+          </button>
+        </>
+      }
+    >
+      {formError && <div className="ui-alert ui-alert-error">{formError}</div>}
+      {product && (
+        <PhotoPicker
+          current={product.imagePath}
+          picked={picked}
+          busy={busy}
+          onPick={(photo, error) => {
+            setFormError(error ?? null);
+            setPicked(photo);
+          }}
+          onRemove={() => {
+            if (window.confirm(`Remove the photo of ${product.name}? The till shows a coloured tile instead.`)) void save(null);
+          }}
+        />
+      )}
+    </Drawer>
+  );
+}
 
 /** "Type · Portion: 9 choices", "3 sizes: Small, Medium, Large", or the SKU. */
 function variantSummary(p: Product) {
@@ -512,9 +580,10 @@ function ItemDrawer({
   defaultCategory: string;
   pack: TaxPack;
   onClose: () => void;
-  onAdd: (body: object) => Promise<boolean>;
+  onAdd: (body: object, photo: Blob | null) => Promise<boolean>;
 }) {
   const [name, setName] = useState('');
+  const [photo, setPhoto] = useState<Blob | null>(null);
   const [categoryId, setCategoryId] = useState(defaultCategory || categories[0]?.id || '');
   const [price, setPrice] = useState('');
   const [sku, setSku] = useState('');
@@ -534,10 +603,11 @@ function ItemDrawer({
     }
     const body: Record<string, unknown> = { name, categoryId: categoryId || categories[0]?.id, priceMinor, taxCategory, priceMode, unitCode };
     if (sku.trim()) body.sku = sku.trim();
-    if (await onAdd(body)) {
+    if (await onAdd(body, photo)) {
       setName('');
       setPrice('');
       setSku('');
+      setPhoto(null);
       onClose();
     }
   };
@@ -560,6 +630,14 @@ function ItemDrawer({
       }
     >
       {formError && <div className="ui-alert ui-alert-error">{formError}</div>}
+      <PhotoPicker
+        current={null}
+        picked={photo}
+        onPick={(p, error) => {
+          setFormError(error ?? null);
+          setPhoto(p);
+        }}
+      />
       <Field label="Name">
         <input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Seafood Kottu" maxLength={120} />
       </Field>

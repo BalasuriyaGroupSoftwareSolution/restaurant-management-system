@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState, type ComponentType } from 'react';
-import { Armchair, Bike, ChefHat, CreditCard, Minus, Pencil, Plus, Printer, ReceiptText, Search, ShoppingBag, Trash2, UtensilsCrossed } from 'lucide-react';
+import { Armchair, Bike, ChefHat, CreditCard, Minus, Pencil, Plus, Printer, ReceiptText, Search, ShoppingBag, Trash2 } from 'lucide-react';
 import { findVariant, type BranchMenu, type BranchMenuProduct, type BranchMenuVariant } from '@dineflow/shared-types';
 import { formatMinor } from '@dineflow/tax-core';
 import type { InvoiceOutcome, PayResult, StaffTile } from '../../shared/ipc-contract';
 import { PayDialog } from './PayDialog';
 import { Dialog, Notice, cn } from '../ui';
 import { matchProducts, parseQuickEntry } from '../quick-entry';
+import { popularProducts, recordSale } from '../popularity';
+import { ALL_ITEMS, CategoryRail, POPULAR, ProductTile, categoryColours } from './MenuTiles';
 import type { Approval, NewOrderInput, OrderChannel, OrderResult, OrderSummary, PosOrder } from '../../shared/orders';
 
 const CHANNEL_TEXT: Record<OrderChannel, string> = { DINE_IN: 'Dine in', TAKEAWAY: 'Takeaway', DELIVERY: 'Delivery' };
@@ -142,6 +144,7 @@ export function OrderScreen({ menuVersion, online, cardProvider }: { menuVersion
 
   const addLine = (productId: string, quantity: number, variantId: string | null = null, modifierIds: string[] = []) =>
     void withOrder((o) => {
+      recordSale(productId, quantity);
       void apply('Add item', () => window.dineflow.orders.addLine(o.id, { productId, variantId, modifierIds, quantity }));
       focusEntry();
     });
@@ -171,32 +174,34 @@ export function OrderScreen({ menuVersion, online, cardProvider }: { menuVersion
 
   const { quantity, text } = parseQuickEntry(search);
   const matches = text ? matchProducts(menu.products, text) : [];
-  const products = text ? matches : menu.products.filter((p) => p.categoryId === current);
+  const colours = categoryColours(menu);
+  const popular = popularProducts(menu.products);
+  const popularIds = new Set(popular.slice(0, 6).map((p) => p.id));
+  const products = text
+    ? matches
+    : current === ALL_ITEMS
+      ? menu.products
+      : current === POPULAR
+        ? popular
+        : menu.products.filter((p) => p.categoryId === current);
+  /** The tile's price tag: the price, or the lowest one for an item with types or sizes. */
+  const tilePrice = (p: BranchMenuProduct) => (p.variants.length === 0 ? money(p.priceMinor) : `from ${money(Math.min(...p.variants.map((v) => v.priceMinor)))}`);
   const list = showPaid ? recent : open;
   const shownMode = isEditable(order) ? order.channel : mode;
 
   return (
     <section className="flex min-h-0 flex-1 gap-3">
-      {/* Categories */}
-      <nav className="df-card flex w-24 shrink-0 flex-col gap-2 overflow-y-auto p-2 xl:w-40 xl:p-3">
-        {menu.categories.map((c) => (
-          <button
-            key={c.id}
-            type="button"
-            onClick={() => {
-              setCategoryId(c.id);
-              setSearch('');
-            }}
-            className={cn(
-              'flex flex-col items-center gap-1 rounded-2xl px-2 py-3 text-center text-xs font-semibold transition',
-              c.id === current && !text ? 'bg-ink text-white shadow-lg' : 'bg-gray-50 text-gray-600 hover:bg-gray-100',
-            )}
-          >
-            <UtensilsCrossed size={20} />
-            {c.name}
-          </button>
-        ))}
-      </nav>
+      {/* Categories, each with its colour */}
+      <CategoryRail
+        menu={menu}
+        current={text ? null : current}
+        colours={colours}
+        hasPopular={popular.length > 0}
+        onPick={(id) => {
+          setCategoryId(id);
+          setSearch('');
+        }}
+      />
 
       {/* Order type, quick entry, queue, menu */}
       <div className="flex min-w-0 flex-1 flex-col gap-2">
@@ -275,30 +280,23 @@ export function OrderScreen({ menuVersion, online, cardProvider }: { menuVersion
           </div>
         </div>
 
-        <div className="grid min-h-0 flex-1 auto-rows-max content-start gap-2.5 overflow-y-auto pb-2" style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(132px, 1fr))' }}>
+        {/* Photo tiles. While typing, the best match (what Enter adds) is outlined in gold. */}
+        <div
+          className="grid min-h-0 flex-1 auto-rows-max content-start gap-2.5 overflow-y-auto pb-2"
+          style={{
+            gridTemplateColumns: 'repeat(auto-fill, minmax(124px, 1fr))',
+          }}
+        >
           {products.map((p, i) => (
-            <button
+            <ProductTile
               key={p.id}
-              type="button"
-              data-testid="menu-item"
-              className={cn(
-                'flex min-h-24 flex-col justify-between rounded-2xl border bg-white p-3 text-left shadow-sm transition hover:shadow-lg active:scale-95',
-                text && i === 0 ? 'border-gold ring-2 ring-gold' : 'border-gray-200/70',
-              )}
-              onClick={() => addProduct(p, text ? quantity : 1)}
-            >
-              <div className="text-sm leading-tight font-semibold">{p.name}</div>
-              <div className="mt-1">
-                {p.variants.length === 0 ? (
-                  <div className="font-bold text-gold">{money(p.priceMinor)}</div>
-                ) : (
-                  <>
-                    <div className="text-xs text-gray-500">{p.options.length > 0 ? p.options.map((o) => o.name).join(' · ') : `${p.variants.length} sizes`}</div>
-                    <div className="text-sm font-bold text-gold">from {money(Math.min(...p.variants.map((v) => v.priceMinor)))}</div>
-                  </>
-                )}
-              </div>
-            </button>
+              product={p}
+              colour={colours.get(p.categoryId) ?? '#C8913A'}
+              price={tilePrice(p)}
+              highlight={!!text && i === 0}
+              popular={popularIds.has(p.id)}
+              onPick={() => addProduct(p, text ? quantity : 1)}
+            />
           ))}
           {products.length === 0 && <p className="text-gray-400">{text ? 'Nothing matches that.' : 'No items in this category.'}</p>}
         </div>

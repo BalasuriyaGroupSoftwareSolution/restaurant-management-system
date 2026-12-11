@@ -34,6 +34,12 @@ export interface ProductRow {
    */
   option1Name?: string | null;
   option2Name?: string | null;
+  /**
+   * The item's photo, as a path on the cloud API (MENU_IMAGE_ROUTE), or null for none.
+   * The file name changes on every upload, so a copy never goes stale.
+   * Optional because a till may still hold rows pulled before photos existed.
+   */
+  imagePath?: string | null;
   archivedAt: string | null;
   /** In the order the dashboard set. */
   modifierGroupIds: string[];
@@ -101,6 +107,8 @@ export interface BranchMenuProduct {
   unitCode: string;
   priceMinor: number;
   kitchenStation: string | null;
+  /** Path of the item's photo on the cloud API, or null. The till shows its offline copy. */
+  imagePath: string | null;
   /** Every sellable variant, each one combination of option values with its own full price. */
   variants: BranchMenuVariant[];
   /**
@@ -210,6 +218,7 @@ export function resolveBranchMenu(rows: MenuRows, branchId: string, currencyCode
       unitCode: p.unitCode,
       priceMinor: own?.priceMinor ?? p.priceMinor,
       kitchenStation: p.kitchenStation,
+      imagePath: p.imagePath ?? null,
       variants: sizes,
       options: optionRows(p, sizes),
       modifierGroupIds: p.modifierGroupIds.filter((id) => groupIds.has(id)),
@@ -233,6 +242,20 @@ export function resolveBranchMenu(rows: MenuRows, branchId: string, currencyCode
         modifiers: modifiers.filter((m) => m.groupId === g.id).map((m) => ({ id: m.id, name: m.name, priceMinor: m.priceMinor })),
       })),
   };
+}
+
+// ---- Menu item photos ----
+
+/** Public route that serves menu photos: GET /menu-images/<tenantId>/<file>. */
+export const MENU_IMAGE_ROUTE = '/menu-images';
+
+/** A photo file name: a random id and .jpg, .png or .webp. Anything else is refused. */
+export const MENU_IMAGE_FILE = /^[a-f0-9-]{36}\.(jpg|png|webp)$/;
+
+/** The file name at the end of a photo path, if it is a valid one (the till caches photos by it). */
+export function menuImageFile(imagePath: string | null | undefined): string | null {
+  const file = imagePath?.split('/').pop() ?? '';
+  return MENU_IMAGE_FILE.test(file) ? file : null;
 }
 
 // ---- Sync: GET /sync/pull ----

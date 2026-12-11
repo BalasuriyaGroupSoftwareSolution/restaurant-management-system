@@ -66,4 +66,12 @@ export class ProductEntity extends CatalogEntity {
 
   @Column({ type: 'varchar', length: 30, nullable: true })
   option2Name!: string | null;
+
+  /**
+   * Where the item's photo is kept in file storage (S3 / Garage), or null for no photo.
+   * The file name is new on every upload, so tills and browsers can cache it for ever.
+   * Set only through the photo routes (POST/DELETE /menu/products/:id/image).
+   */
+  @Column({ type: 'varchar', length: 300, nullable: true })
+  imageKey!: string | null;
 }

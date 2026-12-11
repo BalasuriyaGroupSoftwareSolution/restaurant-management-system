@@ -34,6 +34,8 @@ export interface Product {
   unitCode: string;
   priceMinor: number;
   sku: string | null;
+  /** The item's photo on the API (/menu-images/...), or null. See menu-photo.tsx. */
+  imagePath: string | null;
   /** Titles of the option rows on the till, e.g. "Type" and "Portion". null = none. */
   option1Name: string | null;
   option2Name: string | null;

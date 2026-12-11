@@ -4,7 +4,7 @@
 import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { createServer as createTcpServer } from 'node:net';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -28,15 +28,20 @@ const snapshot = {
   generatedAt: new Date().toISOString(),
 };
 
-const product = (id, name, priceMinor, sortOrder) => ({
+// Menu photos: two items have one (a sample photo from the API's seed), the rest show coloured tiles.
+const PHOTO = readFileSync(new URL('../../api/src/seed/menu-images/fried-rice.jpg', import.meta.url));
+const photoPath = (n) => `/menu-images/${PAIRED.tenantId}/0b7c6c4e-1f6e-4c39-9d2f-6a1d1c1b2a3${n}.jpg`;
+const photoRequests = [];
+
+const product = (id, name, priceMinor, sortOrder, imagePath = null) => ({
   entity: 'product',
-  row: { id, categoryId: 'cat-rice', name, description: null, sku: null, barcode: null, taxCategory: 'STANDARD', priceMode: 'INCLUSIVE', unitCode: 'PLATE', priceMinor, sortOrder, kitchenStation: null, archivedAt: null, modifierGroupIds: [] },
+  row: { id, categoryId: 'cat-rice', name, description: null, sku: null, barcode: null, taxCategory: 'STANDARD', priceMode: 'INCLUSIVE', unitCode: 'PLATE', priceMinor, sortOrder, kitchenStation: null, imagePath, archivedAt: null, modifierGroupIds: [] },
 });
 // The cloud's change log; the cursor is how many entries the till has seen.
 const menuLog = [
   { entity: 'menu_category', row: { id: 'cat-rice', name: 'Rice', sortOrder: 0, color: null, archivedAt: null } },
-  product('p-fried-rice', 'Fried rice', 120000, 0),
-  product('p-biryani', 'Biryani', 180000, 1),
+  product('p-fried-rice', 'Fried rice', 120000, 0, photoPath(1)),
+  product('p-biryani', 'Biryani', 180000, 1, photoPath(2)),
   // Types and portions: each combination is its own variant with a full price.
   { entity: 'product', row: { ...product('p-kottu', 'Kottu', 90000, 2).row, option1Name: 'Type', option2Name: 'Portion' } },
   ...[
@@ -60,6 +65,12 @@ const cloud = createServer(async (req, res) => {
     res.end(JSON.stringify(body));
   };
   if (req.url === '/terminals/pair') return send(200, PAIRED);
+  // Menu photos are public, like the real cloud's.
+  if (req.url.startsWith('/menu-images/')) {
+    photoRequests.push(req.url);
+    res.writeHead(200, { 'Content-Type': 'image/jpeg' });
+    return res.end(PHOTO);
+  }
   if (req.headers.authorization !== `Device ${PAIRED.terminalId}.${PAIRED.deviceSecret}`) return send(401, { message: 'no' });
   if (req.url === '/terminals/me/staff') return send(200, snapshot);
   if (req.url === '/sync/push') {
@@ -201,9 +212,15 @@ try {
 
   // A price change in the cloud reaches the till within a minute, with nobody touching it.
   const changedAt = Date.now();
-  menuLog.push(product('p-biryani', 'Biryani', 195000, 1));
+  menuLog.push(product('p-biryani', 'Biryani', 195000, 1, photoPath(2)));
   await page.getByText('LKR 1,950.00').waitFor({ timeout: 60_000 });
   check(true, `Price change reached the till in ${Math.round((Date.now() - changedAt) / 1000)} s (limit 60 s)`);
+
+  // Photos are downloaded once by the main process, kept on this PC and shown on the tiles.
+  const photoShown = (p) =>
+    p.waitForFunction(() => [...document.querySelectorAll('[data-testid="menu-item"] img')].filter((i) => i.complete && i.naturalWidth > 0).length === 2, null, { timeout: 30_000 });
+  await photoShown(page);
+  check(photoRequests.length === 2, `Menu photos downloaded once each and shown on the tiles (${photoRequests.length} downloads)`);
 
   await page.getByRole('button', { name: 'Back up now' }).click();
   await page.getByText('Backup made').waitFor();
@@ -353,6 +370,8 @@ try {
   for (const k of '2580') await again.getByRole('button', { name: k, exact: true }).click();
   await again.getByText('LKR 1,950.00').waitFor();
   check(await again.getByText('Offline').isVisible(), 'Restarted offline: shows Offline');
+  await photoShown(again);
+  check(true, 'Restarted offline: the menu photos still show, from the copy on this PC');
   check(true, 'Restarted offline: staff sign in and the menu loads from the local database');
   const survived = await again.evaluate(async () => (await window.dineflow.orders.listOpen()).length);
   check(survived === 50, `After the app was killed, all 50 open orders are still there (got ${survived})`);
@@ -376,6 +395,7 @@ try {
   await again.waitForTimeout(500);
   const shots = process.env.SMOKE_SHOTS;
   await again.getByRole('button', { name: 'New', exact: true }).click();
+  if (shots) await again.screenshot({ path: join(shots, 'till-1024-menu.png') });
   await again.getByTestId('menu-item').filter({ hasText: 'Kottu' }).click();
   const picker = again.getByRole('dialog', { name: 'Kottu' });
   await picker.getByRole('button', { name: /^Chicken/ }).click();

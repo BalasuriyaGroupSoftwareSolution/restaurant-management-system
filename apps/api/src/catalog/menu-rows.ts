@@ -13,6 +13,7 @@ import type { ModifierEntity } from './entities/modifier.entity.js';
 import type { ProductModifierGroupEntity } from './entities/product-modifier-group.entity.js';
 import type { ProductEntity } from './entities/product.entity.js';
 import type { ProductVariantEntity } from './entities/product-variant.entity.js';
+import { menuImagePath } from './images/menu-image.service.js';
 
 /** Turns database rows into the shapes the dashboard and the POS share (packages/shared-types/src/menu.ts). */
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
@@ -41,6 +42,7 @@ export const toProductRow = (p: ProductEntity, links: ProductModifierGroupEntity
   kitchenStation: p.kitchenStation,
   option1Name: p.option1Name,
   option2Name: p.option2Name,
+  imagePath: menuImagePath(p.imageKey),
   archivedAt: iso(p.archivedAt),
   modifierGroupIds: links
     .filter((l) => l.productId === p.id)

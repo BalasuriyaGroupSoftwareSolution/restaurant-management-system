@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Inject, Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DataSource } from 'typeorm';
 import type { EntityManager } from 'typeorm';
@@ -14,6 +14,8 @@ import {
 import { calculateOrder, type OrderInput } from '@dineflow/tax-core';
 import { SRI_LANKA_PACK } from '@dineflow/tax-country-lk';
 import { randomUUID } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+import { MENU_IMAGE_STORE, type MenuImageStore } from '../catalog/images/menu-image.service.js';
 import { ENV_KEYS } from '../config/env.keys.js';
 import { CryptoService } from '../crypto/crypto.service.js';
 import { UserEntity } from '../user-domain/user/entities/user.entity.js';
@@ -42,7 +44,28 @@ export class SeedService {
     private readonly dataSource: DataSource,
     private readonly cryptoService: CryptoService,
     private readonly configService: ConfigService,
+    /** Where sample photos go. Absent in unit tests: the demo items then have no photo. */
+    @Optional() @Inject(MENU_IMAGE_STORE) private readonly menuImages?: MenuImageStore,
   ) {}
+
+  /**
+   * Puts one of the sample food photos (src/seed/menu-images, see CREDITS.md
+   * there for each photo's source and licence) in file storage and returns
+   * its key, or null if there is no storage or the upload fails: a missing
+   * photo never stops the seed, the till just shows the coloured tile.
+   */
+  private async seedPhoto(tenantId: string, file: string | null): Promise<string | null> {
+    if (!file || !this.menuImages) return null;
+    try {
+      const data = await readFile(new URL(`./menu-images/${file}`, import.meta.url));
+      const key = `uploads/menu-images/${tenantId}/${randomUUID()}.jpg`;
+      await this.menuImages.put(key, data, 'image/jpeg');
+      return key;
+    } catch (error) {
+      this.logger.warn(`Sample photo ${file} was not uploaded: ${String(error)}`);
+      return null;
+    }
+  }
 
   private validateEnvironment(environment?: string): void {
     const nodeEnv = this.configService?.get<string>(ENV_KEYS.NODE_ENV);
@@ -257,6 +280,22 @@ export class SeedService {
     drinks.color = '#0F766E';
     await categoryRepo.save(drinks);
 
+    const shortEats = new MenuCategoryEntity();
+    shortEats.tenantId = restaurant.id;
+    shortEats.archivedAt = null;
+    shortEats.name = 'Short Eats';
+    shortEats.sortOrder = 2;
+    shortEats.color = '#DC2626';
+    await categoryRepo.save(shortEats);
+
+    const desserts = new MenuCategoryEntity();
+    desserts.tenantId = restaurant.id;
+    desserts.archivedAt = null;
+    desserts.name = 'Desserts';
+    desserts.sortOrder = 3;
+    desserts.color = '#DB2777';
+    await categoryRepo.save(desserts);
+
     const productRepo = manager.getRepository(ProductEntity);
     const productData = [
       {
@@ -267,6 +306,7 @@ export class SeedService {
         unitCode: 'PLATE',
         priceMinor: 180000,
         kitchenStation: 'MAIN',
+        photo: 'chicken-kottu.jpg',
       },
       {
         categoryId: mains.id,
@@ -276,6 +316,7 @@ export class SeedService {
         unitCode: 'PLATE',
         priceMinor: 150000,
         kitchenStation: 'MAIN',
+        photo: 'rice-and-curry.jpg',
       },
       {
         categoryId: drinks.id,
@@ -285,6 +326,7 @@ export class SeedService {
         unitCode: 'CUP',
         priceMinor: 35000,
         kitchenStation: 'BAR',
+        photo: 'ceylon-tea.jpg',
       },
     ];
     const products: ProductEntity[] = [];
@@ -303,6 +345,7 @@ export class SeedService {
       product.priceMinor = data.priceMinor;
       product.sortOrder = index;
       product.kitchenStation = data.kitchenStation;
+      product.imageKey = await this.seedPhoto(restaurant.id, data.photo);
       await productRepo.save(product);
       products.push(product);
     }
@@ -440,6 +483,7 @@ export class SeedService {
         name: 'Fried Rice',
         description: 'Fried rice with vegetables',
         sku: 'DEMO-004',
+        photo: 'fried-rice.jpg',
         option1Name: 'Type',
         option2Name: 'Portion',
         portions: ['Normal', 'Full'],
@@ -449,6 +493,7 @@ export class SeedService {
         name: 'Kottu',
         description: 'Chopped godamba roti with vegetables',
         sku: 'DEMO-005',
+        photo: 'kottu.jpg',
         option1Name: 'Type',
         option2Name: 'Portion',
         portions: ['1 portion', '2 portions', '4 portions'],
@@ -474,6 +519,7 @@ export class SeedService {
       product.kitchenStation = 'MAIN';
       product.option1Name = data.option1Name;
       product.option2Name = data.option2Name;
+      product.imageKey = await this.seedPhoto(restaurant.id, data.photo);
       await productRepo.save(product);
       let sortOrder = 0;
       for (const [type, prices] of Object.entries(data.prices)) {
@@ -490,6 +536,44 @@ export class SeedService {
           await variantRepo.save(variant);
         }
       }
+      products.push(product);
+    }
+
+    // A fuller menu with photos, so the till looks like a real restaurant's.
+    // Bottled Water has no photo on purpose: it shows the coloured tile a new item gets.
+    const moreItems: { category: MenuCategoryEntity; name: string; description: string; unitCode: string; price: number; station: string; photo: string | null }[] = [
+      { category: mains, name: 'Chicken Biryani', description: 'Spiced basmati rice with chicken', unitCode: 'PLATE', price: 165000, station: 'MAIN', photo: 'chicken-biryani.jpg' },
+      { category: mains, name: 'Devilled Chicken', description: 'Chicken tossed with onion, capsicum and chilli', unitCode: 'PLATE', price: 145000, station: 'MAIN', photo: 'devilled-chicken.jpg' },
+      { category: mains, name: 'Chicken Burger', description: 'Crispy chicken burger with cheese', unitCode: 'EACH', price: 120000, station: 'MAIN', photo: 'chicken-burger.jpg' },
+      { category: shortEats, name: 'Spring Rolls', description: 'Crispy vegetable spring rolls', unitCode: 'EACH', price: 25000, station: 'MAIN', photo: 'spring-rolls.jpg' },
+      { category: shortEats, name: 'Vegetable Samosa', description: 'Spiced potato and pea samosa', unitCode: 'EACH', price: 20000, station: 'MAIN', photo: 'vegetable-samosa.jpg' },
+      { category: shortEats, name: 'French Fries', description: 'Salted potato fries', unitCode: 'PORTION', price: 60000, station: 'MAIN', photo: 'french-fries.jpg' },
+      { category: desserts, name: 'Caramel Pudding', description: 'Baked caramel custard', unitCode: 'EACH', price: 45000, station: 'BAR', photo: 'caramel-pudding.jpg' },
+      { category: desserts, name: 'Ice Cream', description: 'Vanilla ice cream with berry sauce', unitCode: 'EACH', price: 40000, station: 'BAR', photo: 'ice-cream.jpg' },
+      { category: desserts, name: 'Chocolate Cake', description: 'A slice of chocolate layer cake', unitCode: 'EACH', price: 55000, station: 'BAR', photo: 'chocolate-cake.jpg' },
+      { category: drinks, name: 'Iced Coffee', description: 'Cold coffee with milk and ice', unitCode: 'GLASS', price: 60000, station: 'BAR', photo: 'iced-coffee.jpg' },
+      { category: drinks, name: 'Mango Smoothie', description: 'Fresh mango blended with milk', unitCode: 'GLASS', price: 70000, station: 'BAR', photo: 'mango-smoothie.jpg' },
+      { category: drinks, name: 'Bottled Water', description: '500 ml mineral water', unitCode: 'BOTTLE', price: 15000, station: 'BAR', photo: null },
+    ];
+    for (const [index, data] of moreItems.entries()) {
+      const product = new ProductEntity();
+      product.tenantId = restaurant.id;
+      product.archivedAt = null;
+      product.categoryId = data.category.id;
+      product.name = data.name;
+      product.description = data.description;
+      product.sku = `DEMO-${String(6 + index).padStart(3, '0')}`;
+      product.barcode = null;
+      product.taxCategory = 'STANDARD';
+      product.priceMode = 'INCLUSIVE';
+      product.unitCode = data.unitCode;
+      product.priceMinor = data.price;
+      product.sortOrder = 10 + index;
+      product.kitchenStation = data.station;
+      product.option1Name = null;
+      product.option2Name = null;
+      product.imageKey = await this.seedPhoto(restaurant.id, data.photo);
+      await productRepo.save(product);
       products.push(product);
     }
 

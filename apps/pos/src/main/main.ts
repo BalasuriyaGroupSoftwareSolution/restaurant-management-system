@@ -1,10 +1,11 @@
-import { app, BrowserWindow, dialog, ipcMain, safeStorage, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, protocol, safeStorage, session, shell } from 'electron';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { MENU_PULL_INTERVAL_MS, OUTBOX_PUSH_INTERVAL_MS } from '@dineflow/shared-types';
 import { KeyStore } from './secrets.js';
 import { PosService } from './pos/pos-service.js';
 import { registerIpc } from './ipc.js';
+import { MENU_IMAGE_SCHEME, MenuImageCache, useMenuImageCache } from './cloud/menu-images.js';
 import {
   contentSecurityPolicy,
   FORBIDDEN_SWITCHES,
@@ -43,6 +44,9 @@ if (!(process.platform === 'linux' && app.commandLine.hasSwitch('no-sandbox'))) 
 if (!app.isPackaged && process.platform === 'linux') {
   app.commandLine.appendSwitch('password-store', 'basic');
 }
+
+// Menu photos kept on this PC are shown as dfimg://menu/<file>. Must be declared before the app is ready.
+protocol.registerSchemesAsPrivileged([{ scheme: MENU_IMAGE_SCHEME, privileges: { standard: true, secure: true } }]);
 
 let pos: PosService | null = null;
 let win: BrowserWindow | null = null;
@@ -153,6 +157,18 @@ void app.whenReady().then(() => {
   session.defaultSession.setPermissionRequestHandler((_wc, permission, callback) => callback(permissionAllowed(permission)));
   session.defaultSession.setPermissionCheckHandler((_wc, permission) => permissionAllowed(permission));
   session.defaultSession.setDevicePermissionHandler(() => false);
+
+  const images = new MenuImageCache(join(app.getPath('userData'), 'menu-images'));
+  useMenuImageCache(images);
+  // Only files from the photo folder, only by a valid photo name; anything else is "not found".
+  protocol.handle(MENU_IMAGE_SCHEME, (request) => {
+    const url = new URL(request.url);
+    const found = url.hostname === 'menu' ? images.read(decodeURIComponent(url.pathname.slice(1))) : null;
+    if (!found) return new Response(null, { status: 404 });
+    return new Response(new Uint8Array(found.body), {
+      headers: { 'Content-Type': found.contentType, 'Cache-Control': 'max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' },
+    });
+  });
 
   try {
     pos = startPos();

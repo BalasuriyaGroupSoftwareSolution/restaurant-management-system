@@ -36,7 +36,8 @@ export function contentSecurityPolicy(devServerOrigin: string | null): string {
     `script-src ${self}`,
     // Tailwind and React inject style attributes; styles cannot run code.
     `style-src ${self} 'unsafe-inline'`,
-    `img-src ${self} data:`,
+    // dfimg: menu photos the main process keeps on this PC (cloud/menu-images.ts).
+    `img-src ${self} data: dfimg:`,
     `font-src ${self} data:`,
     `connect-src ${connect}`,
     `object-src 'none'`,

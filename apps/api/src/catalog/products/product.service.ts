@@ -12,10 +12,13 @@ import { TaxPackService } from '../tax/tax-pack.service.js';
 import { isUniqueViolation } from '../../tenancy/db-errors.js';
 import type { TenantContext } from '../../tenancy/context/tenant-context.js';
 import type { CreateProductDto, UpdateProductDto, VariantInputDto } from '../catalog.dto.js';
+import { menuImagePath } from '../images/menu-image.service.js';
 
 export interface ProductView extends Omit<ProductEntity, 'generateId'> {
   variants: ProductVariantEntity[];
   modifierGroupIds: string[];
+  /** Public path of the item's photo (GET /menu-images/...), or null. */
+  imagePath: string | null;
 }
 
 @Injectable()
@@ -215,6 +218,7 @@ export class ProductService {
     ]);
     return products.map((p) => ({
       ...p,
+      imagePath: menuImagePath(p.imageKey),
       variants: variants.filter((v) => v.productId === p.id),
       modifierGroupIds: links.filter((l) => l.productId === p.id).map((l) => l.groupId),
     }));

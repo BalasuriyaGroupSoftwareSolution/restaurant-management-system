@@ -1,5 +1,5 @@
 import { useEffect, useState, type ComponentType } from 'react';
-import { ChefHat, Clock, Database, LogOut, RefreshCw, Settings, ShoppingCart } from 'lucide-react';
+import { ChefHat, Clock, Database, LogOut, RefreshCw, Settings, ShoppingCart, UtensilsCrossed } from 'lucide-react';
 import type { BackupInfo, PosState, SellBlock } from '../../shared/ipc-contract';
 import { usePos } from '../store';
 import { Logo, Notice, cn, initials, useNow } from '../ui';
@@ -42,20 +42,27 @@ export function HomeScreen({ state }: { state: PosState }) {
 
   return (
     <div className="flex h-screen bg-canvas">
-      {/* Sidebar */}
-      <aside className="flex w-60 shrink-0 flex-col bg-ink text-gray-300">
-        <div className="flex h-16 items-center border-b border-white/10 px-5">
-          <Logo sub={`Till ${state.terminal?.terminalCode ?? ''} · v${state.appVersion}`} />
+      {/* Sidebar: icons only on a small till (under 1280 px wide), so the menu gets the room. */}
+      <aside className="flex w-[72px] shrink-0 flex-col bg-ink text-gray-300 xl:w-60">
+        <div className="flex h-16 items-center justify-center border-b border-white/10 xl:justify-start xl:px-5">
+          <div className="hidden xl:block">
+            <Logo sub={`Till ${state.terminal?.terminalCode ?? ''} · v${state.appVersion}`} />
+          </div>
+          <div className="grid h-9 w-9 place-items-center rounded-xl bg-gold text-ink xl:hidden" title={`Till ${state.terminal?.terminalCode ?? ''} · v${state.appVersion}`}>
+            <UtensilsCrossed size={20} />
+          </div>
         </div>
-        <nav className="flex-1 space-y-1 overflow-y-auto p-3">
+        <nav className="flex-1 space-y-1 overflow-y-auto p-2 xl:p-3">
           <NavButton page={page} setPage={setPage} to="orders" label="Orders" icon={ShoppingCart} />
           <NavButton page={page} setPage={setPage} to="kitchen" label="Kitchen" icon={ChefHat} />
           <NavButton page={page} setPage={setPage} label="Shift" icon={Clock} onClick={() => setShiftOpen(true)} />
           <NavButton page={page} setPage={setPage} to="settings" label="Till settings" icon={Settings} />
         </nav>
-        <div className="flex items-center gap-3 border-t border-white/10 p-4">
-          <div className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-gold/90 font-bold text-ink">{initials(session.displayName)}</div>
-          <div className="min-w-0">
+        <div className="flex flex-col items-center gap-2 border-t border-white/10 p-3 xl:flex-row xl:gap-3 xl:p-4">
+          <div className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-gold/90 font-bold text-ink" title={`${session.displayName} · ${session.role}`}>
+            {initials(session.displayName)}
+          </div>
+          <div className="hidden min-w-0 xl:block">
             <div className="truncate text-sm font-semibold text-white">{session.displayName}</div>
             <div className="text-xs text-gray-500">{session.role}</div>
           </div>
@@ -63,7 +70,7 @@ export function HomeScreen({ state }: { state: PosState }) {
             type="button"
             title="Sign out"
             aria-label="Sign out"
-            className="ml-auto rounded-lg p-2 hover:bg-white/10"
+            className="rounded-lg p-2 hover:bg-white/10 xl:ml-auto"
             onClick={() =>
               void act(async () => {
                 await window.dineflow.signOut();
@@ -171,11 +178,15 @@ function NavButton({
     <button
       type="button"
       onClick={onClick ?? (() => to && setPage(to))}
-      className={cn('relative flex h-12 w-full items-center gap-3 rounded-xl px-4 text-sm font-medium transition', active ? 'bg-white/10 text-white' : 'hover:bg-white/5')}
+      title={label}
+      className={cn(
+        'relative flex h-14 w-full flex-col items-center justify-center gap-0.5 rounded-xl text-[10px] font-medium transition xl:h-12 xl:flex-row xl:justify-start xl:gap-3 xl:px-4 xl:text-sm',
+        active ? 'bg-white/10 text-white' : 'hover:bg-white/5',
+      )}
     >
       {active && <span className="absolute top-2 bottom-2 left-0 w-1 rounded-r bg-gold" />}
       <Icon size={19} />
-      {label}
+      <span className="leading-tight">{label}</span>
     </button>
   );
 }
