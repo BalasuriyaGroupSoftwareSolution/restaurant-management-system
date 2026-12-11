@@ -7,6 +7,7 @@ export const PORTAL_ROUTES = {
   CUSTOMERS: 'customers',
   CUSTOMERS_ALL: 'customers/all',
   CUSTOMER: 'customers/all/:id',
+  CUSTOMER_GROUPS: 'customers/groups',
   PROMOTIONS: 'promotions',
   PROMOTIONS_ALL: 'promotions/all',
   PROMOTION_NEW: 'promotions/new',

@@ -14,6 +14,7 @@ import { BillingPage } from '../Billing/BillingPage';
 import { CustomerDashboardPage } from '../Customers/CustomerDashboardPage';
 import { CustomerListPage } from '../Customers/CustomerListPage';
 import { CustomerProfilePage } from '../Customers/CustomerProfilePage';
+import { CustomerSegmentsPage } from '../Customers/CustomerSegmentsPage';
 import { PromotionDashboardPage } from '../Promotions/PromotionDashboardPage';
 import { PromotionListPage } from '../Promotions/PromotionListPage';
 import { PromotionFormPage } from '../Promotions/PromotionFormPage';
@@ -47,6 +48,7 @@ export function AllRoutes() {
         <Route path={PORTAL_ROUTES.CUSTOMERS} element={<CustomerDashboardPage />} />
         <Route path={PORTAL_ROUTES.CUSTOMERS_ALL} element={<CustomerListPage />} />
         <Route path={PORTAL_ROUTES.CUSTOMER} element={<CustomerProfilePage />} />
+        <Route path={PORTAL_ROUTES.CUSTOMER_GROUPS} element={<CustomerSegmentsPage />} />
         <Route path={PORTAL_ROUTES.PROMOTIONS} element={<PromotionDashboardPage />} />
         <Route path={PORTAL_ROUTES.PROMOTIONS_ALL} element={<PromotionListPage />} />
         <Route path={PORTAL_ROUTES.PROMOTION_NEW} element={<PromotionFormPage />} />

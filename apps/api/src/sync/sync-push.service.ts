@@ -25,6 +25,7 @@ import { TillShiftEntity } from './entities/till-shift.entity.js';
 import type { SyncPushEventDto } from './sync-push.dto.js';
 import { TaxDocumentService } from '../tax-documents/tax-document.service.js';
 import { StockService } from '../back-office/stock.service.js';
+import { CustomerIntelligenceService } from '../customers/customer-intelligence.service.js';
 import { findCustomerForOrder } from '../customers/customer-records.js';
 import { PromotionCheckService } from '../promotions/promotion-check.service.js';
 
@@ -51,6 +52,7 @@ export class SyncPushService {
     private readonly taxDocs: TaxDocumentService,
     private readonly stock: StockService,
     private readonly promotions: PromotionCheckService,
+    private readonly customers: CustomerIntelligenceService,
   ) {}
 
   async push(terminal: TerminalEntity, events: SyncPushEventDto[]): Promise<SyncPushResponse> {
@@ -68,6 +70,7 @@ export class SyncPushService {
     for (const posOrderId of synced) {
       await this.taxDocs.afterOrderSynced(terminal.tenantId, posOrderId);
       await this.stock.afterOrderSynced(terminal.tenantId, posOrderId); // Stage 11: recipes use up stock
+      await this.customers.afterOrderSynced(terminal.tenantId, posOrderId); // customer figures and groups
     }
     return { results, serverTime: new Date().toISOString() };
   }

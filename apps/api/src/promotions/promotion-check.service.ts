@@ -1,4 +1,5 @@
 import { Injectable } from '@nestjs/common';
+import { CustomerIntelligenceService } from '../customers/customer-intelligence.service.js';
 import { DataSource, In, IsNull, type EntityManager } from 'typeorm';
 import { evaluatePromotions, PromoCheck, PromotionStatus, promotionLinesOf, rewardPriceKey, type PromotionDefinition, type PromotionFeed } from '@dineflow/promotion-core';
 import type { PosOrder } from '@dineflow/shared-types';
@@ -27,7 +28,10 @@ const GIVEN_BACK = new Set(['REFUNDED', 'VOIDED']);
  */
 @Injectable()
 export class PromotionCheckService {
-  constructor(private readonly dataSource: DataSource) {}
+  constructor(
+    private readonly dataSource: DataSource,
+    private readonly intelligence: CustomerIntelligenceService,
+  ) {}
 
   async feed(terminal: TerminalEntity): Promise<PromotionFeed> {
     const rows = await this.dataSource.getRepository(PromotionEntity).find({ where: { tenantId: terminal.tenantId, status: PromotionStatus.Active, archivedAt: IsNull() }, order: { priority: 'DESC', id: 'ASC' } });
@@ -91,7 +95,8 @@ export class PromotionCheckService {
         time: promos.time,
         weekday: promos.weekday,
         branchId: row.branchId,
-        customer: row.customerId ? { id: row.customerId, segments: [], previousOrders, loyaltyMember: false } : null,
+        // The customer's groups as the cloud knows them now (before this order counts). A till with older groups shows up as "differs" for review.
+        customer: row.customerId ? { id: row.customerId, segments: await this.intelligence.segmentsOf(row.tenantId, row.customerId, m), previousOrders, loyaltyMember: false } : null,
         couponCodes: promos.couponCodes,
       }, rewardPrices);
       const cloud = new Map(result.applied.map((a) => [a.promotionId, a.discountMinor]));

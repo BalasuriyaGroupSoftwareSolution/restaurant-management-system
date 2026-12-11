@@ -30,3 +30,10 @@ export const SUBSCRIPTION_DAILY_CHECK_JOB = 'subscription-daily-check-job';
  * Runs at 01:00 Sri Lanka time, after service and subscription checks.
  */
 export const DATABASE_BACKUP_JOB = 'database-backup-job';
+
+/**
+ * Customer intelligence: every customer's purchase figures and groups (VIP,
+ * inactive...) worked out again, so time-based groups move on even when
+ * nobody buys. Runs at 02:00 Sri Lanka time, after the backup.
+ */
+export const CUSTOMER_INTELLIGENCE_JOB = 'customer-intelligence-job';

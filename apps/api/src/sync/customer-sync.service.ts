@@ -1,5 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
-import { DataSource } from 'typeorm';
+import { CustomerIntelligenceService } from '../customers/customer-intelligence.service.js';
+import { CustomerStatsEntity } from '../customers/entities/customer-stats.entity.js';
+import { DataSource, In } from 'typeorm';
 import { CustomerStatus, type CustomerRecord, type CustomerSummary } from '@dineflow/shared-types';
 import { SalesOrderEntity } from './entities/sales-order.entity.js';
 import { localHourAndWeekday, purchaseStats } from '../customers/customer-stats.js';
@@ -28,7 +30,10 @@ export interface CustomerInput {
  */
 @Injectable()
 export class CustomerSyncService {
-  constructor(private readonly dataSource: DataSource) {}
+  constructor(
+    private readonly dataSource: DataSource,
+    private readonly intelligence: CustomerIntelligenceService,
+  ) {}
 
   /** Every customer, or only those changed after `since` (ISO time), oldest change first. */
   async list(terminal: TerminalEntity, since?: string): Promise<CustomerRecord[]> {
@@ -37,7 +42,12 @@ export class CustomerSyncService {
     // Tills send back the updatedAt they were given, which has millisecond precision only.
     if (after) qb.andWhere(`date_trunc('milliseconds', c."updatedAt") > :after`, { after }).orderBy('c."updatedAt"', 'ASC').addOrderBy('c.id', 'ASC');
     else qb.orderBy('c.name', 'ASC').addOrderBy('c."phoneNormalized"', 'ASC');
-    return (await qb.getMany()).map(toCustomerRecord);
+    const rows = await qb.getMany();
+    // Groups and paid order count, so a till can apply group promotions offline.
+    const stats = rows.length
+      ? new Map((await this.dataSource.getRepository(CustomerStatsEntity).find({ where: { tenantId: terminal.tenantId, customerId: In(rows.map((r) => r.id)) }, select: { customerId: true, orders: true, segments: true } })).map((s) => [s.customerId, s]))
+      : new Map<string, CustomerStatsEntity>();
+    return rows.map((r) => ({ ...toCustomerRecord(r), paidOrders: stats.get(r.id)?.orders ?? 0, segments: stats.get(r.id)?.segments ?? [] }));
   }
 
   /**
@@ -64,7 +74,7 @@ export class CustomerSyncService {
       firstPurchaseAt: stats.firstPurchaseAt,
       lastPurchaseAt: stats.lastPurchaseAt,
       favouriteProducts: stats.favouriteProducts.slice(0, 3).map((p) => ({ id: p.id, name: p.name, orders: p.orders })),
-      segments: [],
+      segments: await this.intelligence.segmentsOf(terminal.tenantId, customerId),
     };
   }
 

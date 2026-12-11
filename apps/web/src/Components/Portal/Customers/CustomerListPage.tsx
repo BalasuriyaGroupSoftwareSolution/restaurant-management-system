@@ -1,12 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, Plus, Search, UserRound } from 'lucide-react';
 import { dfApi } from '../../../API/dineflowApi';
 import { useTenantBranch } from '../BackOffice/useTenantBranch';
 import { Badge, EmptyState, ErrorBanner, Notice, PageHeader, Panel, Tabs, Toolbar } from '../UI/ui';
 import { day, money } from '../UI/format';
 import { CustomerForm } from './CustomerForm';
-import { STATUS_TEXT, STATUS_TONE, type Customer, type CustomerRow, type Page } from './customers.types';
+import { STATUS_TEXT, STATUS_TONE, type Customer, type CustomerRow, type Page, type Segment } from './customers.types';
 import './Customers.scss';
 
 type StatusFilter = 'ACTIVE' | 'INACTIVE' | 'ALL';
@@ -31,6 +31,9 @@ export const CustomerListPage = () => {
   const [repeatOnly, setRepeatOnly] = useState(false);
   const [consentOnly, setConsentOnly] = useState(false);
   const [page, setPage] = useState(1);
+  const [urlParams, setUrlParams] = useSearchParams();
+  const segment = urlParams.get('segment') ?? '';
+  const [groups, setGroups] = useState<Segment[]>([]);
   const [result, setResult] = useState<Page<CustomerRow> | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
@@ -47,11 +50,19 @@ export const CustomerListPage = () => {
 
   useEffect(() => {
     if (!tenantId) return;
+    void dfApi<Segment[]>('get', '/customer-segments', tenantId)
+      .then(setGroups)
+      .catch(() => setGroups([]));
+  }, [tenantId]);
+
+  useEffect(() => {
+    if (!tenantId) return;
     let live = true;
     const params = new URLSearchParams({ status, sort, page: String(page), limit: '25' });
     if (query) params.set('search', query);
     if (repeatOnly) params.set('minOrders', '2');
     if (consentOnly) params.set('marketingConsent', 'true');
+    if (segment) params.set('segment', segment);
     dfApi<Page<CustomerRow>>('get', `/customers?${params}`, tenantId)
       .then((r) => {
         if (!live) return;
@@ -62,7 +73,7 @@ export const CustomerListPage = () => {
     return () => {
       live = false;
     };
-  }, [tenantId, status, sort, page, query, repeatOnly, consentOnly]);
+  }, [tenantId, status, sort, page, query, repeatOnly, consentOnly, segment]);
 
   const rows = result?.data ?? [];
   const resetPage = <T,>(fn: (v: T) => void) => (v: T) => {
@@ -107,6 +118,23 @@ export const CustomerListPage = () => {
             <input type="checkbox" checked={consentOnly} onChange={(e) => resetPage(setConsentOnly)(e.target.checked)} />
             Agreed to offers
           </label>
+          <select
+            aria-label="Customer group"
+            value={segment}
+            onChange={(e) => {
+              setUrlParams(e.target.value ? { segment: e.target.value } : {});
+              setPage(1);
+            }}
+          >
+            <option value="">All groups</option>
+            {groups
+              .filter((g) => g.active)
+              .map((g) => (
+                <option key={g.key} value={g.key}>
+                  {g.name} ({g.members})
+                </option>
+              ))}
+          </select>
           <select aria-label="Sort by" value={sort} onChange={(e) => resetPage(setSort)(e.target.value as Sort)}>
             {SORTS.map((s) => (
               <option key={s.id} value={s.id}>
@@ -141,6 +169,11 @@ export const CustomerListPage = () => {
                   <div className="cust-sub">
                     {c.code}
                     {c.marketingConsent && <Badge tone="info">Offers OK</Badge>}
+                    {c.segments.map((k) => (
+                      <Badge key={k} tone="gold">
+                        {groups.find((g) => g.key === k)?.name ?? k}
+                      </Badge>
+                    ))}
                   </div>
                 </td>
                 <td>{c.phone}</td>
@@ -158,8 +191,8 @@ export const CustomerListPage = () => {
                 <td colSpan={7} className="ui-table-empty">
                   <EmptyState
                     icon={UserRound}
-                    title={query || repeatOnly || consentOnly ? 'No customers match' : 'No customers yet'}
-                    text={query || repeatOnly || consentOnly ? 'Try another search or filter.' : 'Add a customer here, or on the till with Customer / details.'}
+                    title={query || repeatOnly || consentOnly || segment ? 'No customers match' : 'No customers yet'}
+                    text={query || repeatOnly || consentOnly || segment ? 'Try another search or filter.' : 'Add a customer here, or on the till with Customer / details.'}
                   />
                 </td>
               </tr>

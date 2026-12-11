@@ -37,6 +37,10 @@ export interface CustomerRecord {
   email?: string | null;
   status?: CustomerStatus;
   marketingConsent?: boolean;
+  /** Paid orders the cloud knows of (for "first purchase" offers offline). */
+  paidOrders?: number;
+  /** Customer group keys (e.g. VIP, REGULAR) the customer is in now. */
+  segments?: string[];
 }
 
 /** Makes partial phone searches match locally or internationally formatted input. */
@@ -92,6 +96,6 @@ export interface CustomerSummary {
   firstPurchaseAt: string | null;
   lastPurchaseAt: string | null;
   favouriteProducts: { id: string; name: string; orders: number }[];
-  /** Segment names the customer is in (Stage 8). */
+  /** Customer group keys the customer is in (e.g. VIP, REGULAR). */
   segments: string[];
 }

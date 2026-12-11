@@ -10,7 +10,9 @@ import {
   SCHEDULER_HEARTBEAT_JOB,
   SUBSCRIPTION_DAILY_CHECK_JOB,
   DATABASE_BACKUP_JOB,
+  CUSTOMER_INTELLIGENCE_JOB,
 } from './scheduler.queue.js';
+import { CustomerIntelligenceService } from '../customers/customer-intelligence.service.js';
 import { LifecycleService } from '../platform/lifecycle.service.js';
 import { BackupService } from '../platform/backup.service.js';
 
@@ -29,6 +31,7 @@ export class SchedulerProcessor extends WorkerHost {
     private readonly emailService: EmailService,
     private readonly lifecycle: LifecycleService,
     private readonly backups: BackupService,
+    private readonly customers: CustomerIntelligenceService,
   ) {
     super();
   }
@@ -66,6 +69,11 @@ export class SchedulerProcessor extends WorkerHost {
         case DATABASE_BACKUP_JOB:
           await this.backups.runScheduledBackup();
           break;
+        case CUSTOMER_INTELLIGENCE_JOB: {
+          const done = await this.customers.refreshAll();
+          this.logger.log(`Customer figures refreshed: ${done.customers} customers in ${done.tenants} tenants`);
+          break;
+        }
         default:
           this.logger.warn(`Unknown job name: ${job.name}`);
       }

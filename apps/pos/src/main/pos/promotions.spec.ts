@@ -136,6 +136,29 @@ describe('Automatic promotions on the till', () => {
     pos.close();
   });
 
+  it('applies a customer-group promotion offline, using the groups the cloud sent with the customer', async () => {
+    const { pos, cloud } = await tillWith(promo({ id: 'promo-regulars', name: 'Regulars 10% off', type: 'SEGMENT', segments: ['REGULAR'], reward: { kind: 'DISCOUNT', scope: 'ORDER', targets: [], percentBp: 1000 } }));
+    const { customer } = await pos.saveCustomer({ name: 'Saman Perera', phone: '077 123 4567' });
+    // The cloud works out the groups from paid orders and sends them with the customer.
+    cloud.editCustomer('0771234567', { paidOrders: 3, segments: ['REGULAR'] });
+    await pos.pullMenu();
+    cloud.mode = 'offline';
+    let order = pos.orders.create({ channel: 'TAKEAWAY' });
+    order = pos.orders.addLine(order.id, { productId: 'p-tea', variantId: 'v-tea-large', quantity: 2 });
+    expect(order.promotions?.applied).toHaveLength(0); // walk-in: not in the group
+    order = pos.orders.updateDetails(order.id, { channel: 'TAKEAWAY', customerId: customer.id });
+    expect(order.promotions?.applied[0]).toMatchObject({ promotionId: 'promo-regulars', discountMinor: 7000 });
+    expect(order.totalMinor).toBe(63000);
+
+    // Left the group in the cloud: the next pull takes the offer away.
+    cloud.mode = 'online';
+    cloud.editCustomer('0771234567', { paidOrders: 3, segments: [] });
+    await pos.pullMenu();
+    order = pos.orders.addLine(order.id, { productId: 'p-tea', variantId: 'v-tea-large', quantity: 1 });
+    expect(order.promotions?.applied).toHaveLength(0);
+    pos.close();
+  });
+
   it('counts its own uses since the last pull against a promotion limit', async () => {
     const limited = { ...TEN_OFF, maxRedemptions: 2 };
     const { pos, cloud } = await tillWith(limited);

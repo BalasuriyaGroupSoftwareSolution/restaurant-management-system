@@ -30,7 +30,7 @@ describe('CustomerSyncService', () => {
     const dataSource = {
       getRepository: vi.fn(() => customerRepo),
     } as unknown as DataSource;
-    const service = new CustomerSyncService(dataSource);
+    const service = new CustomerSyncService(dataSource, {} as never);
 
     await expect(
       service.upsert({ tenantId: 'tenant00001' } as TerminalEntity, {

@@ -25,6 +25,33 @@ export interface CustomerRow extends Customer {
   orders: number;
   totalSpendMinor: number;
   lastPurchaseAt: string | null;
+  /** Group keys, e.g. VIP. */
+  segments: string[];
+}
+
+/** The conditions of a customer group. Money in minor units. Empty = not used. */
+export interface SegmentRule {
+  minOrders?: number | null;
+  maxOrders?: number | null;
+  minSpendMinor?: number | null;
+  periodDays?: 30 | 90 | 365 | null;
+  minAverageOrderMinor?: number | null;
+  lastVisitWithinDays?: number | null;
+  noVisitForDays?: number | null;
+  minDiscountedShareBp?: number | null;
+  productIds?: string[] | null;
+}
+
+/** A customer group (GET /customer-segments). */
+export interface Segment {
+  id: string;
+  key: string;
+  name: string;
+  description: string | null;
+  rule: SegmentRule;
+  builtIn: boolean;
+  active: boolean;
+  members: number;
 }
 
 export interface Page<T> {

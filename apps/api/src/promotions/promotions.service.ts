@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { CustomerIntelligenceService } from '../customers/customer-intelligence.service.js';
 import { DataSource, In, IsNull, type EntityManager } from 'typeorm';
 import {
   evaluatePromotions,
@@ -177,6 +178,7 @@ export class PromotionsService {
     private readonly dataSource: DataSource,
     private readonly audit: AuditService,
     private readonly packs: TaxPackService,
+    private readonly intelligence: CustomerIntelligenceService,
   ) {}
 
   private repo(m: EntityManager = this.dataSource.manager) {
@@ -421,7 +423,7 @@ export class PromotionsService {
     const others = dto.withActive ? (await this.repo().find({ where: { tenantId, status: PromotionStatus.Active, archivedAt: IsNull() } })).filter((p) => p.id !== draft.id).map(toDefinition) : [];
     const ids = [draft.id, ...others.map((o) => o.id)];
     const usage = await this.engineUsage(tenantId, ids, customer?.id ?? null);
-    const ctxt = { ...moment, branchId: branch.id, customer: customer ? { id: customer.id, segments: [], previousOrders, loyaltyMember: false } : null, couponCodes: dto.couponCodes ?? [], usage };
+    const ctxt = { ...moment, branchId: branch.id, customer: customer ? { id: customer.id, segments: await this.intelligence.segmentsOf(tenantId, customer.id), previousOrders, loyaltyMember: false } : null, couponCodes: dto.couponCodes ?? [], usage };
 
     // Like the till: add the free items the engine asks for, then work it out again.
     let result = evaluatePromotions([draft, ...others], lines, ctxt, rewardPrices);

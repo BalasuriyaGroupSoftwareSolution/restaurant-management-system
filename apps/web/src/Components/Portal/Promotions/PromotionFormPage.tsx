@@ -6,6 +6,7 @@ import { dfApi } from '../../../API/dineflowApi';
 import { useTenantBranch } from '../BackOffice/useTenantBranch';
 import { ErrorBanner, Field, FieldRow, Loading, PageHeader, Panel } from '../UI/ui';
 import { toMinor } from '../UI/format';
+import type { Segment } from '../Customers/customers.types';
 import { namesOf, useCatalog, type Catalog } from './catalog';
 import { PreviewPanel } from './PreviewPanel';
 import { applyPreset, conditionTexts, DAY_NAMES, emptyPromotion, inputOf, rewardText, STACKING_TEXT, TYPE_PRESETS, type PromotionDetail, type PromotionInput } from './promotions.types';
@@ -273,7 +274,7 @@ export const PromotionFormPage = () => {
   const catalog = useCatalog(tenantId);
   const [form, setForm] = useState<PromotionInput | null>(id ? null : emptyPromotion('PERCENTAGE'));
   const [customerNames, setCustomerNames] = useState<Record<string, string>>({});
-  const [segmentText, setSegmentText] = useState('');
+  const [customerGroups, setCustomerGroups] = useState<Segment[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [touched, setTouched] = useState(false);
@@ -284,10 +285,16 @@ export const PromotionFormPage = () => {
       .then((p) => {
         setForm(inputOf(p));
         setCustomerNames(p.names.customers);
-        setSegmentText(p.segments.join(', '));
       })
       .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
   }, [id, tenantId]);
+
+  useEffect(() => {
+    if (!tenantId) return;
+    void dfApi<Segment[]>('get', '/customer-segments', tenantId)
+      .then(setCustomerGroups)
+      .catch(() => setCustomerGroups([]));
+  }, [tenantId]);
 
   const problems = useMemo(() => (form ? promotionProblems({ id: 'form', version: 0, ...form }) : []), [form]);
   if (!form || !catalog) return <Loading />;
@@ -401,15 +408,19 @@ export const PromotionFormPage = () => {
                 }}
               />
             </Field>
-            <Field label="Only for customer groups" hint="Comma separated, e.g. VIP, REGULAR. Groups are worked out from purchases.">
-              <input
-                aria-label="Customer groups"
-                value={segmentText}
-                onChange={(e) => {
-                  setSegmentText(e.target.value);
-                  set({ segments: e.target.value.split(',').map((s) => s.trim().toUpperCase()).filter(Boolean) });
-                }}
-              />
+            <Field label="Only for customer groups" hint="A customer in any ticked group gets it. Groups are worked out from paid orders; see Customers, Customer groups.">
+              <span className="promo-days" role="group" aria-label="Customer groups">
+                {[...customerGroups.filter((g) => g.active || form.segments.includes(g.key)), ...form.segments.filter((k) => !customerGroups.some((g) => g.key === k)).map((k) => ({ key: k, name: `${k} (no such group)`, members: 0 }))].map((g) => (
+                  <label key={g.key} className="cust-check">
+                    <input
+                      type="checkbox"
+                      checked={form.segments.includes(g.key)}
+                      onChange={(e) => set({ segments: e.target.checked ? [...form.segments, g.key].sort() : form.segments.filter((k) => k !== g.key) })}
+                    />
+                    {g.name} ({g.members})
+                  </label>
+                ))}
+              </span>
             </Field>
             <div className="promo-days">
               <label className="cust-check">

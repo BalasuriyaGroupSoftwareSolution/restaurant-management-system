@@ -26,8 +26,7 @@ import {
   TicketPercent,
   Users,
   UtensilsCrossed,
-  type LucideIcon,
-} from 'lucide-react';
+  type LucideIcon, UsersRound } from 'lucide-react';
 import { useAuth } from '../../../Context/useAuth';
 import { Avatar } from '../../Common/Avatar/Avatar';
 import { PORTAL_ROUTES } from '../Routes/definitions/portal-routes.def';
@@ -56,6 +55,7 @@ const NAV: NavGroup[] = [
     items: [
       { to: PORTAL_ROUTES.CUSTOMERS, label: 'Customer dashboard', icon: HeartHandshake },
       { to: PORTAL_ROUTES.CUSTOMERS_ALL, label: 'All customers', icon: Contact },
+      { to: PORTAL_ROUTES.CUSTOMER_GROUPS, label: 'Customer groups', icon: UsersRound },
     ],
   },
   {

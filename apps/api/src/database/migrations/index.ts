@@ -13,6 +13,7 @@ import { AddProductImage1796960000000 } from './1796960000000-AddProductImage.js
 import { AddMenuOptionPresets1796970000000 } from './1796970000000-AddMenuOptionPresets.js';
 import { AddCustomerProfiles1796980000000 } from './1796980000000-AddCustomerProfiles.js';
 import { AddPromotions1796990000000 } from './1796990000000-AddPromotions.js';
+import { AddCustomerIntelligence1797000000000 } from './1797000000000-AddCustomerIntelligence.js';
 
 /**
  * Every migration, oldest first. When you generate a migration, add it here.
@@ -35,4 +36,5 @@ export const MIGRATIONS = [
   AddMenuOptionPresets1796970000000,
   AddCustomerProfiles1796980000000,
   AddPromotions1796990000000,
+  AddCustomerIntelligence1797000000000,
 ];

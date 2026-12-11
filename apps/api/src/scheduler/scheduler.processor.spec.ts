@@ -8,7 +8,9 @@ import {
   SCHEDULER_HEARTBEAT_JOB,
   SUBSCRIPTION_DAILY_CHECK_JOB,
   DATABASE_BACKUP_JOB,
+  CUSTOMER_INTELLIGENCE_JOB,
 } from './scheduler.queue.js';
+import { CustomerIntelligenceService } from '../customers/customer-intelligence.service.js';
 import { EmailService } from '../email/email.service.js';
 import { LifecycleService } from '../platform/lifecycle.service.js';
 import { BackupService } from '../platform/backup.service.js';
@@ -21,6 +23,7 @@ describe('SchedulerProcessor', () => {
   };
   let mockLifecycle: { runDailyCheck: ReturnType<typeof vi.fn> };
   let mockBackups: { runScheduledBackup: ReturnType<typeof vi.fn> };
+  let mockCustomers: { refreshAll: ReturnType<typeof vi.fn> };
 
   beforeEach(async () => {
     mockEmailService = {
@@ -28,6 +31,7 @@ describe('SchedulerProcessor', () => {
     };
     mockLifecycle = { runDailyCheck: vi.fn().mockResolvedValue({ checked: 0, changes: [], reminders: [] }) };
     mockBackups = { runScheduledBackup: vi.fn().mockResolvedValue(null) };
+    mockCustomers = { refreshAll: vi.fn().mockResolvedValue({ tenants: 1, customers: 3 }) };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -35,6 +39,7 @@ describe('SchedulerProcessor', () => {
         { provide: EmailService, useValue: mockEmailService },
         { provide: LifecycleService, useValue: mockLifecycle },
         { provide: BackupService, useValue: mockBackups },
+        { provide: CustomerIntelligenceService, useValue: mockCustomers },
       ],
     }).compile();
 
@@ -48,6 +53,11 @@ describe('SchedulerProcessor', () => {
   it('runs the subscription daily check', async () => {
     await processor.process({ name: SUBSCRIPTION_DAILY_CHECK_JOB, id: '9', data: {} } as Job);
     expect(mockLifecycle.runDailyCheck).toHaveBeenCalledTimes(1);
+  });
+
+  it('refreshes customer figures and groups every night', async () => {
+    await processor.process({ name: CUSTOMER_INTELLIGENCE_JOB, id: '11', data: {} } as Job);
+    expect(mockCustomers.refreshAll).toHaveBeenCalledTimes(1);
   });
 
   it('runs the automated cloud backup job', async () => {

@@ -14,6 +14,8 @@ import './Customers.scss';
 interface Profile {
   customer: Customer;
   stats: CustomerStats;
+  /** Groups from the last refresh (after each order and every night). */
+  segments: { key: string; name: string }[];
 }
 
 /** One customer: details, purchase figures, favourites and purchase history. */
@@ -88,6 +90,11 @@ export const CustomerProfilePage = () => {
           <span className="cust-chips">
             <Badge tone={STATUS_TONE[c.status]}>{STATUS_TEXT[c.status]}</Badge>
             {c.marketingConsent ? <Badge tone="info">Agreed to offers</Badge> : <Badge>No offers</Badge>}
+            {profile.segments.map((g) => (
+              <Badge key={g.key} tone="gold">
+                {g.name}
+              </Badge>
+            ))}
             <span>Customer since {day(c.createdAt)}</span>
           </span>
         }

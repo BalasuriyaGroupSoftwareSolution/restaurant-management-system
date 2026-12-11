@@ -1,5 +1,5 @@
 import { Type } from 'class-transformer';
-import { IsBoolean, IsIn, IsInt, IsISO8601, IsOptional, IsString, Length, Max, MaxLength, Min, ValidateIf } from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsISO8601, IsOptional, IsString, Length, Max, MaxLength, Min, ValidateIf, Matches } from 'class-validator';
 import { ContactChannel, CustomerStatus } from '@dineflow/shared-types';
 
 export const CUSTOMER_SORTS = ['name', 'code', 'createdAt', 'lastPurchaseAt', 'totalSpendMinor', 'orders'] as const;
@@ -26,6 +26,11 @@ export class ListCustomersQueryDto {
   @IsOptional()
   @IsIn(['true', 'false'])
   marketingConsent?: 'true' | 'false';
+
+  /** Only customers in this group (key, e.g. VIP). */
+  @IsOptional()
+  @Matches(/^[A-Za-z][A-Za-z0-9_]{1,23}$/)
+  segment?: string;
 
   @IsOptional()
   @IsIn(CUSTOMER_SORTS)

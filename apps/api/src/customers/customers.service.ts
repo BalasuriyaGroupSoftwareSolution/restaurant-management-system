@@ -10,6 +10,8 @@ import { SalesOrderEntity } from '../sync/entities/sales-order.entity.js';
 import { ProductEntity } from '../catalog/entities/product.entity.js';
 import { MenuCategoryEntity } from '../catalog/entities/menu-category.entity.js';
 import { AuditService } from '../audit/audit.service.js';
+import { CustomerStatsEntity } from './entities/customer-stats.entity.js';
+import { CustomerSegmentEntity } from './entities/customer-segment.entity.js';
 import { cleanEmail, nextCustomerSeq, normalisePhoneOrThrow } from './customer-records.js';
 import { localHourAndWeekday, purchaseStats, rankItems, type PurchaseOrder } from './customer-stats.js';
 import type { CreateCustomerDto, CustomerOrdersQueryDto, CustomerSort, ListCustomersQueryDto, UpdateCustomerDto } from './customers.dto.js';
@@ -39,6 +41,8 @@ export interface CustomerListRow extends CustomerView {
   orders: number;
   totalSpendMinor: number;
   lastPurchaseAt: string | null;
+  /** Group keys from the last refresh (customer_stats). */
+  segments: string[];
 }
 
 const SORT_SQL: Record<CustomerSort, string> = {
@@ -102,6 +106,7 @@ export class CustomersService {
     else where.push(`c."status" <> 'ERASED'`);
     if (q.marketingConsent) where.push(`c."marketingConsent" = ${p(q.marketingConsent === 'true')}`);
     if (q.minOrders) where.push(`coalesce(s."orders", 0) >= ${p(q.minOrders)}`);
+    if (q.segment) where.push(`${p(q.segment.toUpperCase())} = ANY(coalesce(g.segments, '{}'))`);
     const search = q.search?.trim();
     if (search) {
       const ors = [`lower(c."name") LIKE ${p(`%${search.toLowerCase()}%`)}`, `lower(coalesce(c."email", '')) LIKE ${p(`%${search.toLowerCase()}%`)}`];
@@ -119,13 +124,13 @@ export class CustomersService {
            FROM sales_order
           WHERE "tenantId" = $1 AND "status" = 'PAID' AND "customerId" IS NOT NULL${branchFilter}
           GROUP BY "customerId")
-       SELECT c.*, coalesce(s."orders", 0) AS "orders", coalesce(s."spend", 0) AS "spend", s."lastAt", count(*) OVER () AS "total"
-         FROM customer c LEFT JOIN s ON s."customerId" = c.id
+       SELECT c.*, coalesce(s."orders", 0) AS "orders", coalesce(s."spend", 0) AS "spend", s."lastAt", coalesce(g.segments, '{}') AS "segments", count(*) OVER () AS "total"
+         FROM customer c LEFT JOIN s ON s."customerId" = c.id LEFT JOIN customer_stats g ON g."customerId" = c.id
         WHERE ${where.join(' AND ')}
         ORDER BY ${sort} ${dir} NULLS LAST, c."seq" ASC
         LIMIT ${p(limit)} OFFSET ${p((page - 1) * limit)}`,
       params,
-    )) as (Record<string, unknown> & { orders: number; spend: string; lastAt: Date | null; total: string })[];
+    )) as (Record<string, unknown> & { orders: number; spend: string; lastAt: Date | null; segments: string[]; total: string })[];
     const total = Number(rows[0]?.total ?? 0);
     const repo = this.dataSource.getRepository(CustomerEntity);
     const data: CustomerListRow[] = rows.map((r) => ({
@@ -133,6 +138,7 @@ export class CustomersService {
       orders: Number(r.orders),
       totalSpendMinor: Number(r.spend),
       lastPurchaseAt: r.lastAt ? new Date(r.lastAt).toISOString() : null,
+      segments: r.segments ?? [],
     }));
     return { data, total, page, limit, totalPages: total > 0 ? Math.ceil(total / limit) : 0 };
   }
@@ -217,7 +223,12 @@ export class CustomersService {
     const paid = purchases.filter((o) => o.status === 'PAID');
     const categoryOf = await this.categoriesFor(ctx, paid);
     const favouriteCategories = rankItems(paid, (l) => categoryOf.get(l.productId) ?? null);
-    return { customer: toCustomerView(customer), stats: { ...stats, favouriteCategories } };
+    // Groups come from the last refresh (after each order and nightly), with their names for display.
+    const g = await this.dataSource.getRepository(CustomerStatsEntity).findOne({ where: { tenantId: ctx.tenantId, customerId: id }, select: { segments: true, computedAt: true } });
+    const keys = g?.segments ?? [];
+    const named = keys.length ? await this.dataSource.getRepository(CustomerSegmentEntity).find({ where: { tenantId: ctx.tenantId, key: In(keys) } }) : [];
+    const segments = keys.map((k) => ({ key: k, name: named.find((s) => s.key === k)?.name ?? k }));
+    return { customer: toCustomerView(customer), stats: { ...stats, favouriteCategories }, segments, segmentsComputedAt: g?.computedAt?.toISOString() ?? null };
   }
 
   /** Purchase history, newest first. Every status is listed, so a manager sees refunds and voids too. */
