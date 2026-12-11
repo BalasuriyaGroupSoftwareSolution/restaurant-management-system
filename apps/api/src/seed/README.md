@@ -29,7 +29,7 @@ Each nonproduction seed creates 2 active users and one controlled restaurant own
 | **Regular User** | `dineflow.user@gmail.com`                                        | `user@Template.123`                                  | First: `John`, Last: `Doe`, Status: `Active`, Provider: `local`            |
 | **Sample Users** | `dineflow.sample1@gmail.com`, `dineflow.sample2@gmail.com`, etc. | `sample1@Template.123`, `sample2@Template.123`, etc. | Created only when enabled; first: `Sample`, last: `User 1`, `User 2`, etc. |
 
-The development restaurant is **DineFlow Demo Cafe** (`dineflow-demo-cafe`); staging uses **DineFlow Staging Cafe** (`dineflow-staging-cafe`). Both use the same fixed menu of Chicken Kottu, Rice and Curry, and Ceylon Tea, with three sample dine-in orders for the current business date.
+The development restaurant is **DineFlow Demo Cafe** (`dineflow-demo-cafe`); staging uses **DineFlow Staging Cafe** (`dineflow-staging-cafe`). Both use the same fixed menu of 17 items in 4 categories (Mains, Drinks, Short Eats, Desserts), including Fried Rice and Kottu with types and portions, and three sample dine-in orders for the current business date. 16 items get a sample photo from `menu-images/` (sources and licences in `menu-images/CREDITS.md`), uploaded to file storage; if storage is not reachable the seed carries on without photos.
 
 _Note: Generated email addresses use the domain `@gmail.com`._
 

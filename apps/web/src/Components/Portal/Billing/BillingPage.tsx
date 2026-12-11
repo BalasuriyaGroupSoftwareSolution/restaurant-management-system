@@ -5,7 +5,10 @@ import { useTenantBranch } from '../BackOffice/useTenantBranch';
 import { day, errorText, limit, money } from '../Platform/platform';
 import { StatusBadge } from '../Platform/StatusBadge';
 import { SubscriptionInvoiceModal } from './SubscriptionInvoiceModal';
+import { Building, CalendarClock, CheckCircle2, CreditCard, Monitor } from 'lucide-react';
+import { Badge, EmptyState, ErrorBanner, Notice, PageHeader, Panel, StatCard, StatGrid, type Tone } from '../UI/ui';
 import '../Menu/Menu.scss';
+import '../BackOffice/BackOffice.scss';
 
 /**
  * Billing: the restaurant owner's view of their DineFlow subscription with
@@ -13,7 +16,7 @@ import '../Menu/Menu.scss';
  */
 export const BillingPage = () => {
   const [error, setError] = useState<string | null>(null);
-  const { memberships, tenantId, setTenantId } = useTenantBranch((e) => setError(errorText(e)));
+  const { tenantId } = useTenantBranch();
   const [b, setB] = useState<TenantBilling | null>(null);
   const [selectedInvoice, setSelectedInvoice] = useState<SubscriptionInvoiceSummary | null>(null);
 
@@ -32,77 +35,54 @@ export const BillingPage = () => {
   const next =
     b?.status === 'TRIAL' ? b.trialEndsAt : b?.status === 'ACTIVE' ? b.currentPeriodEnd : b?.status === 'PAST_DUE' ? b.graceEndsAt : null;
 
+  const INVOICE_TONE: Record<string, Tone> = { PAID: 'success', OPEN: 'info', VOID: 'neutral' };
+
   return (
-    <main className="container menu-page">
-      {memberships.length > 1 && (
-        <div className="card menu-toolbar">
-          <label>
-            Restaurant
-            <select value={tenantId ?? ''} onChange={(e) => setTenantId(e.target.value)}>
-              {memberships.map((m) => (
-                <option key={m.tenant.id} value={m.tenant.id}>
-                  {m.tenant.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-      )}
-      {error && (
-        <div className="menu-error" role="alert">
-          {error}
-        </div>
-      )}
+    <div className="ui-page">
+      <PageHeader title="Billing" description="Your DineFlow subscription with Balasuriya Group: plan, invoices and payments." actions={b && <StatusBadge status={b.status} />} />
+      <ErrorBanner error={error} onClose={() => setError(null)} />
       {b && (
         <>
-          <div className="card">
-            <h3>
-              Your DineFlow plan <StatusBadge status={b.status} />
-            </h3>
-            {b.plan ? (
-              <table className="menu-table">
-                <tbody>
-                  <tr>
-                    <th>Plan</th>
-                    <td>
-                      {b.plan.name}: {money(price, b.plan.currencyCode)} {b.billingPeriod === 'YEARLY' ? 'a year' : 'a month'}
-                    </td>
-                  </tr>
-                  <tr>
-                    <th>Included</th>
-                    <td>{b.plan.features.join(', ')}</td>
-                  </tr>
-                  <tr>
-                    <th>You are using</th>
-                    <td>
-                      {b.usage.branches} of {limit(b.plan.maxBranches)} branches, {b.usage.terminals} of {limit(b.plan.maxTerminals)} tills
-                    </td>
-                  </tr>
-                  {next && (
-                    <tr>
-                      <th>{b.status === 'TRIAL' ? 'Trial ends' : b.status === 'PAST_DUE' ? 'Pay by' : 'Next payment due'}</th>
-                      <td>{day(next)}</td>
-                    </tr>
-                  )}
-                </tbody>
-              </table>
-            ) : (
-              <p>No plan is set for this restaurant yet. Please contact Balasuriya Group.</p>
-            )}
-            {(b.status === 'SUSPENDED' || b.status === 'CANCELLED') && (
-              <div className="alert alert-error">
-                The back office is blocked and your tills are not uploading. Your tills keep selling and saving offline and nothing is
-                deleted. Once Balasuriya Group records your payment, everything starts again and the tills upload what they saved.
-              </div>
-            )}
-          </div>
+          {(b.status === 'SUSPENDED' || b.status === 'CANCELLED') && (
+            <div className="ui-alert ui-alert-error" role="alert">
+              <span>
+                The back office is blocked and your tills are not uploading. Your tills keep selling and saving offline and nothing is deleted. Once Balasuriya Group
+                records your payment, everything starts again and the tills upload what they saved.
+              </span>
+            </div>
+          )}
+          {b.plan ? (
+            <StatGrid>
+              <StatCard label="Plan" value={b.plan.name} hint={`${money(price, b.plan.currencyCode)} ${b.billingPeriod === 'YEARLY' ? 'a year' : 'a month'}`} icon={CreditCard} />
+              <StatCard label="Branches" value={`${b.usage.branches} of ${limit(b.plan.maxBranches)}`} icon={Building} tone="info" />
+              <StatCard label="Tills" value={`${b.usage.terminals} of ${limit(b.plan.maxTerminals)}`} icon={Monitor} tone="info" />
+              <StatCard
+                label={b.status === 'TRIAL' ? 'Trial ends' : b.status === 'PAST_DUE' ? 'Pay by' : 'Next payment due'}
+                value={next ? day(next) : '–'}
+                icon={CalendarClock}
+                tone={b.status === 'PAST_DUE' ? 'danger' : 'success'}
+              />
+            </StatGrid>
+          ) : (
+            <Notice tone="warning">No plan is set for this restaurant yet. Please contact Balasuriya Group.</Notice>
+          )}
 
-          <div className="card">
-            <h3>How to pay</h3>
-            <p style={{ whiteSpace: 'pre-line' }}>
-              {b.paymentInstructions ?? 'Please contact Balasuriya Group for payment details.'}
-            </p>
-            <p>Balasuriya Group issues a subscription invoice and payment receipt for your account below.</p>
+          <div className="ui-grid-2">
+            {b.plan && (
+              <Panel title="Included in your plan">
+                <ul className="billing-features">
+                  {b.plan.features.map((f) => (
+                    <li key={f}>
+                      <CheckCircle2 size={16} />
+                      {f}
+                    </li>
+                  ))}
+                </ul>
+              </Panel>
+            )}
+            <Panel title="How to pay" description="Balasuriya Group issues a subscription invoice and payment receipt for your account below.">
+              <p style={{ whiteSpace: 'pre-line' }}>{b.paymentInstructions ?? 'Please contact Balasuriya Group for payment details.'}</p>
+            </Panel>
           </div>
 
           {selectedInvoice && (
@@ -115,14 +95,13 @@ export const BillingPage = () => {
             />
           )}
 
-          <div className="card">
-            <h3>Invoices</h3>
-            <table className="menu-table">
+          <Panel title="Invoices" flush>
+            <table className="ui-table">
               <thead>
                 <tr>
                   <th>Invoice no.</th>
                   <th>Status</th>
-                  <th>Amount</th>
+                  <th className="num">Amount</th>
                   <th>Due date</th>
                   <th>Covers</th>
                   <th />
@@ -132,17 +111,19 @@ export const BillingPage = () => {
                 {b.invoices.map((inv) => (
                   <tr key={inv.id}>
                     <td>
-                      <strong>{inv.invoiceNo}</strong>
-                      {inv.vendorInvoiceNo ? <div className="muted">Ref: {inv.vendorInvoiceNo}</div> : null}
+                      <span className="strong">{inv.invoiceNo}</span>
+                      {inv.vendorInvoiceNo ? <span className="ui-sub">Ref: {inv.vendorInvoiceNo}</span> : null}
                     </td>
-                    <td>{inv.status}</td>
-                    <td>{money(inv.amountMinor, inv.currencyCode)}</td>
-                    <td>{inv.dueDate}</td>
+                    <td>
+                      <Badge tone={INVOICE_TONE[inv.status] ?? 'neutral'}>{inv.status.charAt(0) + inv.status.slice(1).toLowerCase()}</Badge>
+                    </td>
+                    <td className="num strong">{money(inv.amountMinor, inv.currencyCode)}</td>
+                    <td>{day(inv.dueDate)}</td>
                     <td>
                       {day(inv.periodStart)} to {day(inv.periodEnd)}
                     </td>
-                    <td>
-                      <button type="button" className="btn btn-outline" onClick={() => setSelectedInvoice(inv)}>
+                    <td className="actions">
+                      <button type="button" className="btn btn-outline btn-sm" onClick={() => setSelectedInvoice(inv)}>
                         View / Print
                       </button>
                     </td>
@@ -150,30 +131,31 @@ export const BillingPage = () => {
                 ))}
                 {b.invoices.length === 0 && (
                   <tr>
-                    <td colSpan={6}>No invoices yet.</td>
+                    <td colSpan={6} className="ui-table-empty">
+                      <EmptyState title="No invoices yet" />
+                    </td>
                   </tr>
                 )}
               </tbody>
             </table>
-          </div>
+          </Panel>
 
-          <div className="card">
-            <h3>Payments</h3>
-            <table className="menu-table">
+          <Panel title="Payments" flush>
+            <table className="ui-table">
               <thead>
                 <tr>
                   <th>Paid on</th>
-                  <th>Amount</th>
-                  <th>Invoice</th>
+                  <th className="num">Amount</th>
+                  <th>Reference</th>
                   <th>Covers</th>
                 </tr>
               </thead>
               <tbody>
                 {b.payments.map((p) => (
                   <tr key={p.id}>
-                    <td>{p.paidOn}</td>
-                    <td>{money(p.amountMinor, p.currencyCode)}</td>
-                    <td>{p.vendorInvoiceNo ?? ''}</td>
+                    <td>{day(p.paidOn)}</td>
+                    <td className="num strong">{money(p.amountMinor, p.currencyCode)}</td>
+                    <td>{p.vendorInvoiceNo ?? p.reference ?? ''}</td>
                     <td>
                       {day(p.periodStart)} to {day(p.periodEnd)}
                     </td>
@@ -181,15 +163,17 @@ export const BillingPage = () => {
                 ))}
                 {b.payments.length === 0 && (
                   <tr>
-                    <td colSpan={4}>No payments yet.</td>
+                    <td colSpan={4} className="ui-table-empty">
+                      <EmptyState title="No payments yet" />
+                    </td>
                   </tr>
                 )}
               </tbody>
             </table>
-          </div>
+          </Panel>
         </>
       )}
-    </main>
+    </div>
   );
 };
 

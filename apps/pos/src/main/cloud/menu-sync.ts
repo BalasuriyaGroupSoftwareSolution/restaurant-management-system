@@ -7,6 +7,7 @@ import {
 } from '@dineflow/shared-types';
 import { getMeta, setMeta, type PosDatabase } from '../db/database.js';
 import type { CloudClient, DeviceCredentials } from './cloud-client.js';
+import { menuImageCache } from './menu-images.js';
 
 export type MenuSettings = SyncPullResponse['settings'];
 
@@ -38,7 +39,11 @@ export class MenuSync {
         if (!response.hasMore) setMeta(this.db, 'menu_pulled_at', now.toISOString());
       })();
       total += response.changes.length;
-      if (!response.hasMore) return { changes: total };
+      if (!response.hasMore) {
+        // Fetch new menu photos in the background: the menu is usable straight away, photos follow.
+        void menuImageCache()?.sync(this.db, creds.apiUrl);
+        return { changes: total };
+      }
     }
     throw new Error('The menu feed did not finish');
   }

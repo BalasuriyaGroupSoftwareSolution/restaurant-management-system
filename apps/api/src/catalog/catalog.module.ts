@@ -8,6 +8,8 @@ import { CategoryService } from './categories/category.service.js';
 import { ProductService } from './products/product.service.js';
 import { ModifierGroupService } from './modifiers/modifier-group.service.js';
 import { BranchMenuService } from './pricing/branch-menu.service.js';
+import { OptionPresetService } from './option-presets/option-preset.service.js';
+import { OptionPresetController } from './option-presets/option-preset.controller.js';
 import {
   BranchMenuController,
   CategoryController,
@@ -22,8 +24,8 @@ import {
  */
 @Module({
   imports: [TenancyModule, TypeOrmModule.forFeature([...CATALOG_ENTITIES])],
-  controllers: [TaxController, CategoryController, ProductController, ModifierGroupController, BranchMenuController],
-  providers: [TaxPackService, CategoryService, ProductService, ModifierGroupService, BranchMenuService],
+  controllers: [TaxController, CategoryController, ProductController, ModifierGroupController, BranchMenuController, OptionPresetController],
+  providers: [TaxPackService, CategoryService, ProductService, ModifierGroupService, BranchMenuService, OptionPresetService],
   exports: [TaxPackService, BranchMenuService],
 })
 export class CatalogModule {}

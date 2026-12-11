@@ -3,17 +3,15 @@ import { createRoot } from 'react-dom/client';
 import { BrowserRouter } from 'react-router-dom';
 import { WebsiteRoutes } from '../Components/Website/Routes/WebsiteRoutes';
 import { AuthProvider } from '../Context/AuthContext';
-import { PasswordResetProvider } from '../Context/PasswordResetContext';
 import '../Styles/common.scss';
 import '../Styles/website.scss';
 
+/** The public DineFlow website. AuthProvider is only used to show "Open back office" to signed-in visitors. */
 function Website() {
   return (
-    <PasswordResetProvider>
-      <AuthProvider>
-        <WebsiteRoutes />
-      </AuthProvider>
-    </PasswordResetProvider>
+    <AuthProvider>
+      <WebsiteRoutes />
+    </AuthProvider>
   );
 }
 
@@ -21,11 +19,7 @@ const rootElement = document.getElementById('root');
 if (rootElement) {
   createRoot(rootElement).render(
     <StrictMode>
-      <BrowserRouter
-        basename={
-          import.meta.env.VITE_DEV_MODE === 'true' ? '/_Pages/Website' : undefined
-        }
-      >
+      <BrowserRouter basename={import.meta.env.VITE_DEV_MODE === 'true' ? '/_Pages/Website' : undefined}>
         <Website />
       </BrowserRouter>
     </StrictMode>,

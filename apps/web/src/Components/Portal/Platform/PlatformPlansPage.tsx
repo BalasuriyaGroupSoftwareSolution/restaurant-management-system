@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { PlatformRole, type PlanSummary } from '@dineflow/shared-types';
 import { dfApi } from '../../../API/dineflowApi';
 import { errorText, limit, money, toMinor, usePlatformMe } from './platform';
+import { PageHeader } from '../UI/ui';
 import '../Menu/Menu.scss';
 
 interface Draft {
@@ -89,6 +90,7 @@ export const PlatformPlansPage = () => {
 
   return (
     <main className="container menu-page">
+      <PageHeader eyebrow="Balasuriya Group" title="Plans" description="The subscription plans restaurants can buy, with prices and limits." />
       {error && (
         <div className="menu-error" role="alert">
           {error}

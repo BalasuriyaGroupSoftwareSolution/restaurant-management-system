@@ -69,6 +69,18 @@ export class VariantInputDto extends PriceField {
   @IsOptional()
   @IsInt()
   sortOrder?: number;
+
+  /** This variant's value in the product's first option row, e.g. "Chicken". */
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  option1?: string | null;
+
+  /** Its value in the second option row, e.g. "Full". */
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  option2?: string | null;
 }
 
 export class CreateProductDto extends PriceField {
@@ -111,6 +123,18 @@ export class CreateProductDto extends PriceField {
   @MaxLength(40)
   kitchenStation?: string | null;
 
+  /** Title of the first option row on the till, e.g. "Type". Leave out for plain sizes. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  option1Name?: string | null;
+
+  /** Title of the second option row, e.g. "Portion". */
+  @IsOptional()
+  @IsString()
+  @MaxLength(30)
+  option2Name?: string | null;
+
   /** The full list of variants. Variants left out of an update are archived. */
   @IsOptional()
   @IsArray()
@@ -140,6 +164,8 @@ export class UpdateProductDto {
   @IsOptional() @IsInt() @Min(0) @Max(MAX_PRICE_MINOR) priceMinor?: number;
   @IsOptional() @IsInt() sortOrder?: number;
   @IsOptional() @IsString() @MaxLength(40) kitchenStation?: string | null;
+  @IsOptional() @IsString() @MaxLength(30) option1Name?: string | null;
+  @IsOptional() @IsString() @MaxLength(30) option2Name?: string | null;
 
   @IsOptional()
   @IsArray()

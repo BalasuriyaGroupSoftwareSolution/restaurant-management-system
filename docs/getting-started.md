@@ -24,6 +24,8 @@ Start **Docker Desktop** and wait for "Engine running".
 1. PowerShell window 1: `pnpm dev:api`. Wait for "Application started on port 4010".
    (Docker runs PostgreSQL, Redis and storage; the API itself runs on the PC.)
 2. Window 2: `pnpm dev:web`. Open `http://localhost:4000/_Pages/Portal/`.
+   That is the back office, where you sign in. `http://localhost:4000` itself is only a
+   development page with two buttons: **Back office** and **Public website** (the DineFlow front page).
 
 ## A sign-in for testing
 
@@ -38,14 +40,16 @@ Sign in with `dineflow.admin@balasuriya-software.com` / `admin@Template.123`.
 
 ## Set up a restaurant and sell
 
-1. Dashboard, **Restaurant setup**: create the restaurant, save the tax details, add a branch,
-   add staff with a PIN (also set your own PIN on the OWNER row).
-2. **Manage the menu**: add a category and products.
-3. **Tills**: Add till, then keep the page open; it shows the cloud address and an 8-character code.
-4. Open DineFlow POS. On "Set up this till": cloud address `http://localhost:4010`, and the code.
+Pick the restaurant and branch once, in the top bar. Every page uses that choice.
+
+1. **Restaurant setup**: create the restaurant, add the tax details, add a branch.
+2. **Staff & PINs**: add staff, each with a PIN. Give yourself a PIN too (Change PIN on your row).
+3. **Menu**: Categories, then Add item.
+4. **Tills**: Add till. The page then shows the cloud address and an 8-character code.
+5. Open DineFlow POS. On "Set up this till": cloud address `http://localhost:4010`, and the code.
    (`http://` works only for this PC; a real server needs `https://`.)
-5. Choose a staff member, type the PIN, and sell.
-6. Back in the dashboard: **Orders from tills**, **Reports**, **Stock**, **Tax invoices**.
+6. Choose a staff member, type the PIN, and sell.
+7. Back in the back office: **Dashboard**, **Orders**, **Sales reports**, **Stock**, **Tax invoices**.
 
 Balasuriya Group's Platform area (plans, trials, suspending, payments): [`platform-admin.md`](platform-admin.md).
 

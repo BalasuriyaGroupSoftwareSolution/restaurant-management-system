@@ -201,6 +201,55 @@ run('Stage 3: menu and catalog (e2e)', () => {
     expect(k1.variants.map((v: { name: string }) => v.name)).toEqual(['Regular']);
     expect(menu1.body.modifierGroups[0].modifiers).toHaveLength(2);
 
+    // Types and portions: each combination is a variant with its own full price.
+    const rice = await request(server)
+      .post('/menu/products')
+      .set(as(owner, tenantId))
+      .send({
+        ...base,
+        categoryId: cats[1],
+        name: 'Fried rice',
+        priceMinor: 75000,
+        option1Name: 'Type',
+        option2Name: 'Portion',
+        variants: [
+          { name: 'Chicken · Normal', priceMinor: 95000, option1: 'Chicken', option2: 'Normal' },
+          { name: 'Chicken · Full', priceMinor: 145000, option1: 'Chicken', option2: 'Full' },
+          { name: 'Egg · Normal', priceMinor: 75000, option1: 'Egg', option2: 'Normal' },
+        ],
+      })
+      .expect(201);
+    expect(rice.body).toMatchObject({ option1Name: 'Type', option2Name: 'Portion' });
+    const riceMenu = (await request(server).get(`/branches/${branchId}/menu`).set(as(owner, tenantId)).expect(200)).body.products.find(
+      (p: { id: string }) => p.id === rice.body.id,
+    );
+    expect(riceMenu.options).toEqual([
+      { name: 'Type', values: ['Chicken', 'Egg'] },
+      { name: 'Portion', values: ['Normal', 'Full'] },
+    ]);
+    expect(riceMenu.variants[1]).toMatchObject({ option1: 'Chicken', option2: 'Full', priceMinor: 145000 });
+    // Every variant must say its type and portion, and no combination may appear twice.
+    const missing = await request(server)
+      .patch(`/menu/products/${rice.body.id}`)
+      .set(as(owner, tenantId))
+      .send({ variants: [{ name: 'Mix', priceMinor: 1, option1: 'Mix' }] })
+      .expect(400);
+    expect(missing.body.message).toMatch(/needs a Portion/);
+    await request(server)
+      .patch(`/menu/products/${rice.body.id}`)
+      .set(as(owner, tenantId))
+      .send({ variants: [{ name: 'A', priceMinor: 1, option1: 'Egg', option2: 'Full' }, { name: 'B', priceMinor: 2, option1: 'egg', option2: 'full' }] })
+      .expect(400);
+    // Saving the grid again keeps the variant ids, so branch prices and price history stay.
+    const chickenFull = rice.body.variants[1].id as string;
+    const again = await request(server)
+      .patch(`/menu/products/${rice.body.id}`)
+      .set(as(owner, tenantId))
+      .send({ variants: [{ id: chickenFull, name: 'Chicken · Full', priceMinor: 150000, option1: 'Chicken', option2: 'Full' }] })
+      .expect(200);
+    expect(again.body.variants).toEqual([expect.objectContaining({ id: chickenFull, priceMinor: 150000 })]);
+    await request(server).delete(`/menu/products/${rice.body.id}`).set(as(owner, tenantId)).expect(200);
+
     // Branch 2 is untouched: default prices, all 51 items.
     const menu2 = await request(server).get(`/branches/${branch2}/menu`).set(as(owner, tenantId)).expect(200);
     expect(menu2.body.products).toHaveLength(51);
@@ -262,5 +311,28 @@ run('Stage 3: menu and catalog (e2e)', () => {
       .send({ ...base, categoryId: cats[0], name: 'Steal category', priceMinor: 100 })
       .expect(400);
     await request(server).get(`/branches/${branchId}/menu`).set(as(rival, tenantId)).expect(403);
+  });
+
+  it('keeps a portions and types list per restaurant: standard at first, then edited', async () => {
+    const server = app.getHttpServer();
+    const { tenantId } = await setUpTenant(owner, 'Portion House', 'PH01');
+    const first = await request(server).get('/menu/option-presets').set(as(owner, tenantId)).expect(200);
+    const portions = (rows: { kind: string; name: string }[]) => rows.filter((r) => r.kind === 'PORTION').map((r) => r.name);
+    expect(portions(first.body)).toEqual(['Small', 'Regular', 'Large', 'Normal', 'Full', 'Half']);
+
+    const added = await request(server).post('/menu/option-presets').set(as(owner, tenantId)).send({ kind: 'PORTION', name: '4 portions' }).expect(201);
+    await request(server).post('/menu/option-presets').set(as(owner, tenantId)).send({ kind: 'PORTION', name: 'full' }).expect(409);
+    await request(server).post('/menu/option-presets').set(as(owner, tenantId)).send({ kind: 'SIZE', name: 'X' }).expect(400);
+    await request(server).patch(`/menu/option-presets/${added.body.id}`).set(as(owner, tenantId)).send({ name: 'Family', sortOrder: 0 }).expect(200);
+    const small = first.body.find((r: { name: string }) => r.name === 'Small');
+    await request(server).delete(`/menu/option-presets/${small.id}`).set(as(owner, tenantId)).expect(200);
+    const after = await request(server).get('/menu/option-presets').set(as(owner, tenantId)).expect(200);
+    expect(portions(after.body)).toEqual(['Family', 'Regular', 'Large', 'Normal', 'Full', 'Half']);
+
+    // Another restaurant has its own list and cannot touch this one.
+    const rivalSide = await setUpTenant(rival, 'Rival Portions', 'RP01');
+    const theirs = await request(server).get('/menu/option-presets').set(as(rival, rivalSide.tenantId)).expect(200);
+    expect(portions(theirs.body)).toContain('Small');
+    await request(server).delete(`/menu/option-presets/${added.body.id}`).set(as(rival, rivalSide.tenantId)).expect(404);
   });
 });

@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { pathToFileURL } from 'node:url';
-import { keyStore, setUpSellingTill } from '../test-helpers.js';
+import { keyStore, PRODUCT_BASE, setUpSellingTill } from '../test-helpers.js';
 import { openPosDatabase } from '../db/database.js';
 
 const KUMARI = 'staff0000002'; // MANAGER
@@ -14,7 +14,6 @@ const setUp = () => setUpSellingTill();
 describe('Order taking', () => {
   it('takes a dine-in order with sizes and extras, priced by the shared tax engine', async () => {
     const { pos } = await setUp();
-    expect(() => pos.orders.create({ channel: 'DINE_IN' })).toThrow(/table/);
     let order = pos.orders.create({ channel: 'DINE_IN', tableLabel: 'T5', guests: 2 });
     expect(order.receiptNo).toBe('T1-000001');
     expect(order.businessDate).toBe('2026-12-04');
@@ -30,6 +29,32 @@ describe('Order taking', () => {
     // 2 x 1,350.00 + 350.00 = 3,050.00 incl. 18% VAT: tax = 3,050 x 18/118 = 465.2542 -> 465.25
     expect(order).toMatchObject({ totalMinor: 305000, taxMinor: 46525, netMinor: 258475, packVersion: 'lk-2026.12.1' });
     expect(pos.orders.listOpen()).toHaveLength(1);
+    pos.close();
+  });
+
+  it('starts walk-in orders with no customer or table, so the cashier can sell straight away', async () => {
+    const { pos } = await setUp();
+    const takeaway = pos.orders.create({ channel: 'TAKEAWAY' });
+    const dineIn = pos.orders.create({ channel: 'DINE_IN' });
+    expect(takeaway).toMatchObject({ customerName: null, tableLabel: null, status: 'OPEN' });
+    expect(dineIn).toMatchObject({ channel: 'DINE_IN', tableLabel: null });
+    expect(() => pos.orders.create({ channel: 'DELIVERY' })).toThrow(/phone/);
+    // Details can still be added later, e.g. a table once the guests sit down.
+    expect(pos.orders.updateDetails(dineIn.id, { channel: 'DINE_IN', tableLabel: 'T2' }).tableLabel).toBe('T2');
+    pos.close();
+  });
+
+  it('sells a type and portion combination at its own price', async () => {
+    const { pos, cloud } = await setUp();
+    cloud.change({ entity: 'product', row: { ...PRODUCT_BASE, id: 'p-kottu', categoryId: 'cat-rice', name: 'Kottu', priceMinor: 0, sortOrder: 3, option1Name: 'Type', option2Name: 'Portion' } });
+    cloud.change({ entity: 'product_variant', row: { id: 'v-k-cn', productId: 'p-kottu', name: 'Chicken · Normal', priceMinor: 90000, sortOrder: 0, option1: 'Chicken', option2: 'Normal', archivedAt: null } });
+    cloud.change({ entity: 'product_variant', row: { id: 'v-k-cf', productId: 'p-kottu', name: 'Chicken · Full', priceMinor: 145000, sortOrder: 1, option1: 'Chicken', option2: 'Full', archivedAt: null } });
+    await pos.pullMenu();
+    let order = pos.orders.create({ channel: 'TAKEAWAY' });
+    order = pos.orders.addLine(order.id, { productId: 'p-kottu', variantId: 'v-k-cf', quantity: 2 });
+    expect(order.lines[0]).toMatchObject({ name: 'Kottu', variantName: 'Chicken · Full', unitPriceMinor: 145000 });
+    // 2 x 1,450.00 = 2,900.00 incl. 18% VAT: tax = 2,900 x 18/118 = 442.37
+    expect(order).toMatchObject({ totalMinor: 290000, taxMinor: 44237 });
     pos.close();
   });
 

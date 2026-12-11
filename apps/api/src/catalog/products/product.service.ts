@@ -12,10 +12,13 @@ import { TaxPackService } from '../tax/tax-pack.service.js';
 import { isUniqueViolation } from '../../tenancy/db-errors.js';
 import type { TenantContext } from '../../tenancy/context/tenant-context.js';
 import type { CreateProductDto, UpdateProductDto, VariantInputDto } from '../catalog.dto.js';
+import { menuImagePath } from '../images/menu-image.service.js';
 
 export interface ProductView extends Omit<ProductEntity, 'generateId'> {
   variants: ProductVariantEntity[];
   modifierGroupIds: string[];
+  /** Public path of the item's photo (GET /menu-images/...), or null. */
+  imagePath: string | null;
 }
 
 @Injectable()
@@ -67,11 +70,13 @@ export class ProductService {
           priceMinor: dto.priceMinor,
           sortOrder: dto.sortOrder ?? 0,
           kitchenStation: dto.kitchenStation ?? null,
+          option1Name: cleanOption(dto.option1Name),
+          option2Name: cleanOption(dto.option2Name),
           archivedAt: null,
         }),
       );
       await recordPriceChange(manager, ctx, { productId: product.id, oldPriceMinor: null, newPriceMinor: product.priceMinor });
-      await this.syncVariants(manager, ctx, product.id, dto.variants ?? []);
+      await this.syncVariants(manager, ctx, product.id, dto.variants ?? [], product);
       await this.syncModifierGroups(manager, ctx.tenantId, product.id, dto.modifierGroupIds ?? []);
       return product.id;
     });
@@ -94,9 +99,11 @@ export class ProductService {
         if (dto[field] !== undefined) (product as unknown as Record<string, unknown>)[field] = dto[field];
       }
       if (dto.name !== undefined) product.name = dto.name.trim();
+      if (dto.option1Name !== undefined) product.option1Name = cleanOption(dto.option1Name);
+      if (dto.option2Name !== undefined) product.option2Name = cleanOption(dto.option2Name);
       await manager.save(product);
       await recordPriceChange(manager, ctx, { productId: id, oldPriceMinor: oldPrice, newPriceMinor: product.priceMinor });
-      if (dto.variants) await this.syncVariants(manager, ctx, id, dto.variants);
+      if (dto.variants) await this.syncVariants(manager, ctx, id, dto.variants, product);
       if (dto.modifierGroupIds) {
         await this.syncModifierGroups(manager, ctx.tenantId, id, dto.modifierGroupIds);
         // The links are part of the product as the POS sees it: touch the row so the menu feed sends it again.
@@ -144,8 +151,10 @@ export class ProductService {
     ctx: TenantContext,
     productId: string,
     inputs: VariantInputDto[],
+    product: Pick<ProductEntity, 'option1Name' | 'option2Name'>,
   ): Promise<void> {
     const { tenantId } = ctx;
+    assertOptions(product, inputs);
     const repo = manager.getRepository(ProductVariantEntity);
     const existing = await repo.find({ where: { tenantId, productId } });
     const byId = new Map(existing.map((v) => [v.id, v]));
@@ -158,6 +167,8 @@ export class ProductService {
         name: input.name.trim(),
         priceMinor: input.priceMinor,
         sortOrder: input.sortOrder ?? index,
+        option1: product.option1Name ? cleanOption(input.option1) : null,
+        option2: product.option2Name ? cleanOption(input.option2) : null,
         archivedAt: null,
       });
       const saved = await repo.save(row);
@@ -207,8 +218,38 @@ export class ProductService {
     ]);
     return products.map((p) => ({
       ...p,
+      imagePath: menuImagePath(p.imageKey),
       variants: variants.filter((v) => v.productId === p.id),
       modifierGroupIds: links.filter((l) => l.productId === p.id).map((l) => l.groupId),
     }));
+  }
+}
+
+/** Trims an option name or value; blank becomes null (no option). */
+function cleanOption(value: string | null | undefined): string | null {
+  const v = value?.trim();
+  return v ? v : null;
+}
+
+/**
+ * When a product has option rows, every variant must name its value in each
+ * row, and no two variants may be the same combination (the till could not
+ * tell them apart). Products without option rows are not checked.
+ */
+export function assertOptions(
+  product: { option1Name: string | null; option2Name: string | null },
+  inputs: { name: string; option1?: string | null; option2?: string | null }[],
+): void {
+  if (!product.option1Name && product.option2Name) throw new BadRequestException('Fill in the first option name before the second');
+  if (!product.option1Name) return;
+  const seen = new Set<string>();
+  for (const input of inputs) {
+    const a = cleanOption(input.option1);
+    const b = cleanOption(input.option2);
+    if (!a) throw new BadRequestException(`Variant "${input.name}" needs a ${product.option1Name}`);
+    if (product.option2Name && !b) throw new BadRequestException(`Variant "${input.name}" needs a ${product.option2Name}`);
+    const key = `${a.toLowerCase()}|${(product.option2Name ? b : '')?.toLowerCase()}`;
+    if (seen.has(key)) throw new BadRequestException(`Two variants are both ${product.option2Name ? `${a} + ${b}` : a}`);
+    seen.add(key);
   }
 }

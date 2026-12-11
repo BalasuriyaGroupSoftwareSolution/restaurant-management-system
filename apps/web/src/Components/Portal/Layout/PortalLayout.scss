@@ -3,18 +3,21 @@
 .portal-shell {
   display: flex;
   min-height: 100vh;
+  background: $color-bg;
 }
 
+/* ---------- Sidebar ---------- */
 .portal-sidebar {
   position: sticky;
   top: 0;
+  z-index: 40;
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
   width: 248px;
   height: 100vh;
   background: $color-ink;
-  color: #d1d5db;
+  color: #c9ccd1;
 }
 
 .portal-logo {
@@ -23,19 +26,19 @@
   gap: 12px;
   height: 64px;
   padding: 0 20px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+  color: inherit;
+  text-decoration: none;
 }
-
 .portal-logo-mark {
   display: grid;
   place-items: center;
-  width: 36px;
-  height: 36px;
-  border-radius: 12px;
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
   background: $color-gold;
   color: $color-ink;
 }
-
 .portal-logo-name {
   color: #fff;
   font-weight: 700;
@@ -45,41 +48,70 @@
     color: $color-gold;
   }
 }
-
 .portal-logo-sub {
   font-size: 11px;
-  color: #6b7280;
+  color: #6b7078;
 }
 
 .portal-nav {
   flex: 1;
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
   padding: 12px;
   overflow-y: auto;
 }
+.portal-nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.portal-nav-section {
+  margin: 14px 10px 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #6b7078;
+}
+.portal-nav-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  border: 0;
+  background: none;
+  font-family: inherit;
+  cursor: pointer;
+  text-align: left;
 
+  svg {
+    transition: transform 0.15s;
+    transform: rotate(-90deg);
+  }
+  svg.open {
+    transform: none;
+  }
+}
 .portal-nav-link {
   position: relative;
   display: flex;
   align-items: center;
-  gap: 12px;
-  height: 44px;
-  padding: 0 16px;
-  border-radius: $radius-md;
+  gap: 11px;
+  height: 38px;
+  padding: 0 12px;
+  border-radius: 9px;
   color: inherit;
-  font-size: 14px;
+  font-size: 13.5px;
   font-weight: 500;
   text-decoration: none;
   transition: background-color 0.15s;
 
   &:hover {
     background: rgba(255, 255, 255, 0.05);
+    color: #fff;
   }
-
   &.active {
-    background: rgba(255, 255, 255, 0.1);
+    background: rgba(255, 255, 255, 0.08);
     color: #fff;
 
     &::before {
@@ -88,53 +120,14 @@
       left: 0;
       top: 8px;
       bottom: 8px;
-      width: 4px;
-      border-radius: 0 4px 4px 0;
+      width: 3px;
+      border-radius: 0 3px 3px 0;
       background: $color-gold;
     }
   }
 }
 
-.portal-user {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 16px;
-  border-top: 1px solid rgba(255, 255, 255, 0.1);
-}
-
-.portal-user-text {
-  min-width: 0;
-}
-
-.portal-user-name {
-  color: #fff;
-  font-size: 14px;
-  font-weight: 600;
-}
-
-.portal-user-mail {
-  overflow: hidden;
-  font-size: 12px;
-  color: #6b7280;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.portal-logout {
-  margin-left: auto;
-  padding: 8px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
-  color: inherit;
-  cursor: pointer;
-
-  &:hover {
-    background: rgba(255, 255, 255, 0.1);
-  }
-}
-
+/* ---------- Main area ---------- */
 .portal-main {
   display: flex;
   flex: 1;
@@ -143,47 +136,188 @@
 }
 
 .portal-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 20;
   display: flex;
   align-items: center;
+  gap: 12px;
   height: 64px;
   padding: 0 24px;
   background: $color-card;
   border-bottom: 1px solid $color-border;
 }
-
-.portal-topbar-title {
-  font-size: 18px;
-  font-weight: 700;
+.portal-burger {
+  display: none;
+  border: 0;
+  background: none;
+  padding: 6px;
+  border-radius: 8px;
+  cursor: pointer;
 }
 
-.portal-topbar-date {
-  font-size: 12px;
-  color: $color-text-muted;
+.portal-switchers {
+  display: flex;
+  gap: 8px;
+  min-width: 0;
 }
+.portal-switch {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  height: 42px;
+  min-width: 150px;
+  padding: 0 12px;
+  border: 1px solid $color-border;
+  border-radius: 10px;
+  cursor: pointer;
 
-/* Pages keep their own <main className="container ...">; inside the frame they use the full width. */
-.portal-content {
-  flex: 1;
-
-  .container {
-    max-width: 1200px;
-    margin: 0;
-    padding: 24px;
+  &:hover {
+    border-color: #c9ccd1;
+  }
+  span {
+    font-size: 10px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+    color: #8a8f98;
+    line-height: 1.1;
+  }
+  select {
+    min-height: 0 !important;
+    height: auto;
+    padding: 0 18px 0 0 !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    background: transparent !important;
+    font-weight: 600;
+    max-width: 240px;
+    cursor: pointer;
   }
 }
 
-// Stage 13: heading over the Balasuriya Group (platform admin) menu entries.
-.portal-nav-section {
-  margin: 16px 16px 4px;
-  font-size: 11px;
+.portal-topbar-right {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-left: auto;
+}
+.portal-topbar-date {
+  font-size: 13px;
+  color: $color-text-muted;
+  white-space: nowrap;
+}
+.portal-tills {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: #6b7280;
+  text-decoration: none;
+  white-space: nowrap;
+
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+  &.ok {
+    background: #ecfdf3;
+    color: #067647;
+  }
+  &.warn {
+    background: #fffaeb;
+    color: #b54708;
+  }
+}
+
+.portal-user {
+  position: relative;
+}
+.portal-user-btn {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px 4px 4px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: none;
+  font: inherit;
+  font-weight: 600;
+  color: $color-text;
+  cursor: pointer;
+
+  &:hover {
+    background: #f4f5f7;
+  }
+}
+.portal-user-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  z-index: 30;
+  min-width: 240px;
+  padding: 6px;
+  background: #fff;
+  border: 1px solid #eceef1;
+  border-radius: 12px;
+  box-shadow: 0 12px 32px rgba(16, 24, 40, 0.14);
+
+  .portal-user-head {
+    display: flex;
+    flex-direction: column;
+    padding: 8px 10px 10px;
+    margin-bottom: 4px;
+    border-bottom: 1px solid #eceef1;
+
+    span {
+      font-size: 12.5px;
+      color: $color-text-muted;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+  }
+  a,
+  button {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: 100%;
+    padding: 8px 10px;
+    border: 0;
+    border-radius: 8px;
+    background: none;
+    font: inherit;
+    font-size: 13.5px;
+    color: $color-text;
+    text-decoration: none;
+    cursor: pointer;
+
+    &:hover {
+      background: #f4f5f7;
+    }
+  }
+}
+
+.portal-content {
+  flex: 1;
+  padding: 24px 28px 40px;
+
+  /* Older pages still wrapped in <main className="container">: use the full width. */
+  .container {
+    max-width: 1280px;
+    margin: 0;
+    padding: 0;
+  }
 }
 
 .subscription-banner {
-  margin: 24px 24px 0;
+  margin-bottom: 20px;
+  max-width: 1280px;
 
   .subscription-banner-link {
     margin-left: 8px;
@@ -195,4 +329,44 @@
 .portal-content .muted {
   font-size: 12px;
   color: #6b7280;
+}
+
+.portal-scrim {
+  display: none;
+}
+
+/* ---------- Small screens: sidebar slides in ---------- */
+@media (max-width: 960px) {
+  .portal-sidebar {
+    position: fixed;
+    left: 0;
+    transform: translateX(-100%);
+    transition: transform 0.2s;
+  }
+  .portal-shell.nav-open {
+    .portal-sidebar {
+      transform: none;
+    }
+    .portal-scrim {
+      display: block;
+      position: fixed;
+      inset: 0;
+      z-index: 35;
+      border: 0;
+      background: rgba(28, 31, 36, 0.4);
+    }
+  }
+  .portal-burger {
+    display: block;
+  }
+  .portal-topbar-date,
+  .portal-user-name {
+    display: none;
+  }
+  .portal-switch {
+    min-width: 0;
+  }
+  .portal-content {
+    padding: 16px;
+  }
 }

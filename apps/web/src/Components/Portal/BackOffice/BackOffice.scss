@@ -1,0 +1,116 @@
+@use '../../../Styles/variables' as *;
+
+/* Page-specific bits for the back-office pages. Shared pieces are in ../UI/ui.scss. */
+
+.tills-pairing {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 32px;
+
+  strong {
+    display: block;
+    font-size: 16px;
+  }
+  .tills-code {
+    font-size: 32px;
+    letter-spacing: 0.2em;
+  }
+  p {
+    flex-basis: 100%;
+  }
+}
+
+.setup-layout {
+  display: grid;
+  grid-template-columns: 300px 1fr;
+  gap: 20px;
+  align-items: start;
+
+  @media (max-width: 1100px) {
+    grid-template-columns: 1fr;
+  }
+}
+.setup-main {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  min-width: 0;
+}
+.setup-steps {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 40px;
+    color: #475467;
+
+    svg {
+      flex-shrink: 0;
+      color: #c9ccd1;
+    }
+    span {
+      flex: 1;
+    }
+    &.ok {
+      color: #067647;
+
+      svg {
+        color: #12b76a;
+      }
+    }
+  }
+}
+.setup-restaurant {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+
+  .ui-stat-icon {
+    display: grid;
+    place-items: center;
+    width: 42px;
+    height: 42px;
+    border-radius: 12px;
+  }
+  strong {
+    font-size: 16px;
+  }
+}
+
+.staff-name {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.staff-avatar {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: #fbf3e6;
+  color: #8a5a17;
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.billing-features {
+  list-style: none;
+  display: grid;
+  gap: 8px;
+
+  li {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  svg {
+    color: #12b76a;
+  }
+}

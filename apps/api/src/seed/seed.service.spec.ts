@@ -131,7 +131,25 @@ describe('SeedService', () => {
       'Chicken Kottu',
       'Rice and Curry',
       'Ceylon Tea',
+      'Fried Rice',
+      'Kottu',
+      'Chicken Biryani',
+      'Devilled Chicken',
+      'Chicken Burger',
+      'Spring Rolls',
+      'Vegetable Samosa',
+      'French Fries',
+      'Caramel Pudding',
+      'Ice Cream',
+      'Chocolate Cake',
+      'Iced Coffee',
+      'Mango Smoothie',
+      'Bottled Water',
     ]);
+    // No photo store in this test: the items simply have no photo.
+    expect(result.sampleMenuItems.every((product) => product.imageKey === null)).toBe(true);
+    const friedRice = result.sampleMenuItems[3]!;
+    expect(friedRice).toMatchObject({ option1Name: 'Type', option2Name: 'Portion' });
     expect(result.sampleOrders).toHaveLength(3);
     expect(result.sampleOrders[0]?.snapshot.lines[0]?.productId).toBe(
       result.sampleMenuItems[0]?.id,
@@ -170,8 +188,32 @@ describe('SeedService', () => {
     expect(result.regularUser.email).toBe('dineflow.staging.user@gmail.com');
     expect(result.sampleRestaurant.name).toBe('DineFlow Staging Cafe');
     expect(result.sampleRestaurant.slug).toBe('dineflow-staging-cafe');
-    expect(result.sampleMenuItems).toHaveLength(3);
+    expect(result.sampleMenuItems).toHaveLength(17);
     expect(result.sampleOrders).toHaveLength(3);
     expect(result.sampleUsers).toEqual([]);
+  });
+
+  it('uploads a sample photo for every demo item except Bottled Water', async () => {
+    const put = vi.fn().mockResolvedValue(undefined);
+    const withPhotos = new SeedService(
+      mockDataSource as unknown as DataSource,
+      mockCryptoService as unknown as CryptoService,
+      mockConfigService as unknown as ConfigService,
+      { put, get: vi.fn(), delete: vi.fn() },
+    );
+
+    const result = await withPhotos.run(extractOptions([]));
+
+    const water = result.sampleMenuItems.find((product) => product.name === 'Bottled Water')!;
+    const withPhoto = result.sampleMenuItems.filter((product) => product.imageKey);
+    expect(water.imageKey).toBeNull();
+    expect(withPhoto).toHaveLength(16);
+    expect(put).toHaveBeenCalledTimes(16);
+    for (const product of withPhoto) {
+      expect(product.imageKey).toMatch(new RegExp(`^uploads/menu-images/${result.sampleRestaurant.id}/[a-f0-9-]{36}\\.jpg$`));
+    }
+    const [, body, contentType] = put.mock.calls[0]!;
+    expect(contentType).toBe('image/jpeg');
+    expect((body as Buffer).subarray(0, 3)).toEqual(Buffer.from([0xff, 0xd8, 0xff]));
   });
 });

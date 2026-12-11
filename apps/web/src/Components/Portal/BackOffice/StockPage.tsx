@@ -3,6 +3,7 @@ import { formatMinor, parseToMinor } from '@dineflow/tax-core';
 import { dfApi } from '../../../API/dineflowApi';
 import type { Product } from '../Menu/menu.types';
 import { useTenantBranch } from './useTenantBranch';
+import { PageHeader } from '../UI/ui';
 import '../Menu/Menu.scss';
 
 interface Level {
@@ -49,7 +50,7 @@ const UNITS = ['KG', 'G', 'L', 'ML', 'EACH', 'BOTTLE', 'PORTION'];
 export const StockPage = () => {
   const [error, setError] = useState<string | null>(null);
   const fail = (e: unknown) => setError(String(e instanceof Error ? e.message : e));
-  const { memberships, tenantId, setTenantId, branches, branchId, setBranchId, currency } = useTenantBranch(fail);
+  const { tenantId, branchId, currency } = useTenantBranch();
   const [levels, setLevels] = useState<Level[]>([]);
   const [counts, setCounts] = useState<StockCount[]>([]);
   const [products, setProducts] = useState<Product[]>([]);
@@ -154,28 +155,7 @@ export const StockPage = () => {
   return (
     <div>
       <main className="container menu-page">
-        <div className="card menu-toolbar">
-          <label>
-            Restaurant
-            <select value={tenantId ?? ''} onChange={(e) => setTenantId(e.target.value)}>
-              {memberships.map((m) => (
-                <option key={m.tenant.id} value={m.tenant.id}>
-                  {m.tenant.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Branch
-            <select value={branchId} onChange={(e) => setBranchId(e.target.value)}>
-              {branches.map((b) => (
-                <option key={b.id} value={b.id}>
-                  {b.code}: {b.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
+        <PageHeader title="Stock" description="Ingredients and their quantities at this branch. Paid sales use stock up automatically from each dish's recipe." />
 
         {error && (
           <div className="menu-error" role="alert">

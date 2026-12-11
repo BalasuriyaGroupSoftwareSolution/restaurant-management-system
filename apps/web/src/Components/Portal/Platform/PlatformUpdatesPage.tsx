@@ -3,6 +3,7 @@ import { PlatformRole, type PosReleaseSummary } from '@dineflow/shared-types';
 import { API_URL } from '../../../constants';
 import { dfApi } from '../../../API/dineflowApi';
 import { dayTime, errorText, usePlatformMe } from './platform';
+import { PageHeader } from '../UI/ui';
 import '../Menu/Menu.scss';
 
 interface FleetTill {
@@ -88,13 +89,14 @@ export const PlatformUpdatesPage = () => {
 
   return (
     <main className="container menu-page">
+      <PageHeader eyebrow="Balasuriya Group" title="POS updates" description="New till versions and which restaurants get them." />
       {error && (
         <div className="menu-error" role="alert">
           {error}
         </div>
       )}
       {notice && (
-        <div className="alert alert-success" role="status">
+        <div className="ui-alert ui-alert-success" role="status">
           {notice}
         </div>
       )}

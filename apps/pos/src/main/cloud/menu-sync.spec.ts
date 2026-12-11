@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { MENU_PULL_INTERVAL_MS } from '@dineflow/shared-types';
+import { findVariant, MENU_PULL_INTERVAL_MS } from '@dineflow/shared-types';
 import { PosService } from '../pos/pos-service.js';
 import { CloudClient } from './cloud-client.js';
 import { FakeCloud, FakeProtector, keyStore, PRODUCT_BASE, tempDir } from '../test-helpers.js';
@@ -72,6 +72,36 @@ describe('Offline menu cache', () => {
     cloud.change({ entity: 'menu_category', row: { id: 'cat-drinks', name: 'Drinks', sortOrder: 1, color: null, archivedAt: '2026-12-04T11:00:00Z' } });
     await pos.pullMenu();
     expect(pos.menu()!.products.map((p) => p.name)).toEqual(['Fried rice', 'Biryani']);
+    pos.close();
+  });
+
+  it('builds type and portion rows for the till, and still reads rows pulled before options existed', async () => {
+    const { cloud, make } = setUp();
+    const pos = make();
+    await pos.pair('https://api.dineflow.example.com', 'ABCD2345');
+    // The test cloud's rows have no option fields at all, like a till updated from v0.2.0.
+    expect(pos.menu()!.products.find((p) => p.id === 'p-tea')!.options).toEqual([]);
+
+    cloud.change({ entity: 'product', row: { ...PRODUCT_BASE, id: 'p-kottu', categoryId: 'cat-rice', name: 'Kottu', priceMinor: 0, sortOrder: 3, option1Name: 'Type', option2Name: 'Portion' } });
+    const v = (id: string, option1: string, option2: string, priceMinor: number, sortOrder: number) =>
+      cloud.change({ entity: 'product_variant', row: { id, productId: 'p-kottu', name: `${option1} · ${option2}`, priceMinor, sortOrder, option1, option2, archivedAt: null } });
+    v('v-cn', 'Chicken', 'Normal', 90000, 0);
+    v('v-cf', 'Chicken', 'Full', 145000, 1);
+    v('v-en', 'Egg', 'Normal', 70000, 2);
+    v('v-ef', 'Egg', 'Full', 115000, 3);
+    // This branch does not sell Egg Full, and charges its own price for Chicken Full.
+    cloud.change({ entity: 'branch_product', row: { id: 'bp-ef', branchId: 'branch000001', productId: 'p-kottu', variantKey: 'v-ef', priceMinor: null, available: false } });
+    cloud.change({ entity: 'branch_product', row: { id: 'bp-cf', branchId: 'branch000001', productId: 'p-kottu', variantKey: 'v-cf', priceMinor: 150000, available: true } });
+    await pos.pullMenu();
+
+    const kottu = pos.menu()!.products.find((p) => p.id === 'p-kottu')!;
+    expect(kottu.options).toEqual([
+      { name: 'Type', values: ['Chicken', 'Egg'] },
+      { name: 'Portion', values: ['Normal', 'Full'] },
+    ]);
+    expect(findVariant(kottu, ['Chicken', 'Full'])?.priceMinor).toBe(150000);
+    expect(findVariant(kottu, ['Egg', 'Normal'])?.id).toBe('v-en');
+    expect(findVariant(kottu, ['Egg', 'Full'])).toBeNull();
     pos.close();
   });
 

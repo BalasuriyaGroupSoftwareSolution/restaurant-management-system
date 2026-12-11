@@ -1,21 +1,49 @@
 @use '../../../Styles/variables' as *;
 
+/*
+ * Older back-office pages (Stock, Tax invoices, Billing, Platform) still use
+ * .card, .menu-toolbar and .menu-table. These rules give them the same look as
+ * the shared pieces in ../UI/ui.scss, so every page matches.
+ */
 .menu-page {
-  max-width: 1100px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  max-width: 1280px;
+
+  > .card,
+  .card {
+    margin: 0;
+    padding: 20px;
+    border: 1px solid #eceef1;
+    border-radius: 14px;
+    box-shadow: 0 1px 2px rgba(16, 24, 40, 0.04);
+    overflow-x: auto;
+
+    > h3 {
+      font-size: 16px;
+      font-weight: 700;
+      margin-bottom: 12px;
+    }
+    > p {
+      color: #475467;
+      margin-bottom: 8px;
+    }
+  }
 
   .menu-toolbar {
     display: flex;
-    gap: 24px;
+    gap: 12px;
     flex-wrap: wrap;
+    align-items: flex-end;
 
     label {
       display: flex;
       flex-direction: column;
-      gap: 4px;
-      font-size: 12px;
+      gap: 6px;
+      font-size: 12.5px;
       font-weight: 600;
-      color: $color-text-muted;
-      text-transform: uppercase;
+      color: #344054;
     }
   }
 
@@ -31,7 +59,6 @@
     }
   }
 
-
   .menu-table {
     width: 100%;
     border-collapse: collapse;
@@ -40,20 +67,30 @@
     th,
     td {
       text-align: left;
-      padding: 10px 12px;
-      border-bottom: 1px solid $color-border;
+      padding: 11px 14px;
+      border-bottom: 1px solid #f1f2f4;
+      vertical-align: middle;
     }
-
     th {
-      background: #f9fafb;
-      color: $color-text-muted;
+      background: #fafbfc;
+      color: #8a8f98;
       font-size: 12px;
       font-weight: 600;
-      text-transform: uppercase;
+      text-transform: none;
+      white-space: nowrap;
+      border-bottom-color: #eceef1;
     }
-
-    tbody tr:hover {
-      background: #fafafa;
+    tbody tr:last-child td {
+      border-bottom: 0;
+    }
+    tbody tr:hover td {
+      background: #fcfcfd;
+    }
+    .btn {
+      min-height: 32px;
+      padding: 6px 12px;
+      font-size: 13px;
+      border-radius: 9px;
     }
   }
 
@@ -65,8 +102,11 @@
   }
 
   .menu-error {
-    color: $color-danger;
-    margin: 0 0 16px;
+    padding: 12px 14px;
+    border-radius: 12px;
+    background: #fef3f2;
+    border: 1px solid #fecdca;
+    color: #b42318;
   }
 }
 
@@ -97,5 +137,280 @@
 
   .subscription-invoice-actions {
     display: none !important;
+  }
+}
+
+/* New back-office look (Menu page). */
+.menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.menu-thumb {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #fff7e8, #fde3c2);
+  color: rgba(200, 145, 58, 0.85);
+  font-weight: 800;
+}
+.menu-inline-form {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+
+  .ui-field {
+    flex: 1;
+  }
+}
+.menu-category-list {
+  list-style: none;
+  border: 1px solid #eceef1;
+  border-radius: 12px;
+
+  li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 10px 14px;
+    border-bottom: 1px solid #f1f2f4;
+
+    &:last-child {
+      border-bottom: 0;
+    }
+  }
+}
+
+// Types & portions price grid in the side panel.
+.menu-option-grid {
+  margin-top: 8px;
+
+  input {
+    width: 100%;
+    min-width: 90px;
+    text-align: right;
+  }
+}
+
+/* Menu item photos. */
+.menu-thumb {
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  &.is-button {
+    cursor: pointer;
+
+    &:hover {
+      outline: 2px solid rgba(200, 145, 58, 0.6);
+      outline-offset: 1px;
+    }
+  }
+}
+.menu-photo {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.menu-photo-frame {
+  aspect-ratio: 4 / 3;
+  width: 100%;
+  max-width: 360px;
+  overflow: hidden;
+  border: 1px dashed #d6d9de;
+  border-radius: 14px;
+  background: #f8f9fb;
+
+  img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+}
+.menu-photo-empty {
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 16px;
+  color: #9aa1ab;
+  text-align: center;
+  font-size: 13px;
+}
+.menu-photo-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+
+  .danger {
+    color: #b42318;
+  }
+}
+
+/* Portions & types: chips to pick from the restaurant's list. */
+.menu-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.menu-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 34px;
+  padding: 6px 12px;
+  border: 1px solid #d6d9de;
+  border-radius: 999px;
+  background: #fff;
+  color: #1f2937;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+
+  &:hover {
+    border-color: #c8913a;
+  }
+
+  &.is-on {
+    border-color: #c8913a;
+    background: #fbf3e6;
+    color: #7a5412;
+  }
+}
+.menu-chip-other {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+
+  input {
+    width: 120px;
+    min-height: 34px;
+    padding: 4px 10px;
+    border: 1px dashed #d6d9de;
+    border-radius: 999px;
+    font-size: 13px;
+  }
+}
+.menu-row-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 4px 0 8px;
+
+  h3 {
+    margin: 0;
+    font-size: 14px;
+  }
+}
+.menu-link-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #9a6b1c;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+
+  &:hover {
+    text-decoration: underline;
+  }
+}
+.menu-portion-prices {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+.menu-preset-list {
+  margin-bottom: 24px;
+
+  h3 {
+    margin: 0 0 8px;
+    font-size: 15px;
+  }
+}
+.menu-preset-actions {
+  display: inline-flex;
+  gap: 2px;
+}
+.menu-icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: 8px;
+  background: none;
+  color: #4b5563;
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    background: #f1f2f4;
+  }
+
+  &:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+
+  &.is-danger {
+    color: #b42318;
+  }
+}
+.menu-preset-edit {
+  display: flex;
+  flex: 1;
+  gap: 6px;
+
+  input {
+    flex: 1;
+  }
+}
+
+/* Sample photos to pick from. */
+.menu-samples {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(84px, 1fr));
+  gap: 8px;
+  margin-bottom: 16px;
+}
+.menu-sample {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 10px;
+  background: none;
+  color: #4b5563;
+  font-size: 11px;
+  text-align: center;
+  cursor: pointer;
+
+  img {
+    width: 100%;
+    aspect-ratio: 4 / 3;
+    border-radius: 8px;
+    object-fit: cover;
+  }
+
+  &:hover,
+  &.is-on {
+    border-color: #c8913a;
   }
 }
