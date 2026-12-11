@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { POS_MAX_OFFLINE_HOURS } from '@dineflow/shared-types';
 import type { ActionResult, PosState, SellBlock } from '../../shared/ipc-contract.js';
 import { audit, getMeta, openPosDatabase, setMeta, type PosDatabase } from '../db/database.js';
-import { CloudClient, CloudRequestError, CloudUnreachableError, DeviceRevokedError } from '../cloud/cloud-client.js';
+import { CloudClient, CloudRequestError, CloudUnreachableError, DeviceRevokedError, type CustomerInput } from '../cloud/cloud-client.js';
 import { PosUpdater } from '../cloud/pos-updater.js';
 import type { KeyStore } from '../secrets.js';
 import { TerminalStore } from './terminal-store.js';
@@ -12,6 +12,7 @@ import { PinAuth } from './pin-auth.js';
 import { saveStaffSnapshot } from './staff-sync.js';
 import { BackupService } from './backup.js';
 import { MenuSync } from '../cloud/menu-sync.js';
+import { CustomerDirectory } from '../cloud/customer-directory.js';
 import { OutboxPusher } from '../cloud/outbox-push.js';
 import { POS_TAX_PACKS } from './tax-packs.js';
 import { OrderError, OrderService, type OrderContext } from './order-service.js';
@@ -22,7 +23,7 @@ import { kitchenDoc, receiptDoc, shiftDoc, taxDocumentDoc, type PrintDoc } from 
 import { toHtml } from '../printing/receipt-html.js';
 import type { InvoiceRequestInput, PayInput, PosOrder, TaxDocumentView } from '../../shared/orders.js';
 import type { InvoiceOutcome } from '../../shared/ipc-contract.js';
-import { DEFAULT_KITCHEN_STATION, type BranchMenu } from '@dineflow/shared-types';
+import { DEFAULT_KITCHEN_STATION, type BranchMenu, type CustomerRecord } from '@dineflow/shared-types';
 
 const HOUR_MS = 3_600_000;
 
@@ -65,6 +66,7 @@ export class PosService {
   private terminals: TerminalStore;
   private auth: PinAuth;
   private menus: MenuSync;
+  private customers: CustomerDirectory;
   private outbox: OutboxPusher;
   private orderService: OrderService;
   private shiftService: ShiftService;
@@ -90,6 +92,7 @@ export class PosService {
     this.terminals = new TerminalStore(this.db, options.keys);
     this.auth = new PinAuth(this.db, this.now);
     this.menus = new MenuSync(this.db, this.cloud);
+    this.customers = new CustomerDirectory(this.db, this.cloud, this.now);
     this.outbox = new OutboxPusher(this.db, this.cloud, this.now);
     this.orderService = this.makeOrders();
     this.shiftService = this.makeShifts();
@@ -125,7 +128,10 @@ export class PosService {
     const pack = settings ? POS_TAX_PACKS.get(settings.countryCode) : undefined;
     const menu = this.menu();
     if (!state.terminal || !settings || !pack || !menu) {
-      return { canSell: false, blocks: state.blocks.length ? state.blocks : ['MENU_NOT_LOADED'] } as unknown as OrderContext;
+      return {
+        canSell: false,
+        blocks: state.blocks.length ? state.blocks : ['MENU_NOT_LOADED'],
+      } as unknown as OrderContext;
     }
     return {
       terminalCode: state.terminal.terminalCode,
@@ -157,10 +163,20 @@ export class PosService {
         return { order, printed: true, printMessage: null, invoice };
       }
       const printed = await this.printReceipt(order.id);
-      return { order, printed: printed.ok, printMessage: printed.ok ? null : (printed.message ?? null), invoice };
+      return {
+        order,
+        printed: printed.ok,
+        printMessage: printed.ok ? null : (printed.message ?? null),
+        invoice,
+      };
     }
     const printed = await this.printReceipt(order.id);
-    return { order, printed: printed.ok, printMessage: printed.ok ? null : (printed.message ?? null), invoice: null };
+    return {
+      order,
+      printed: printed.ok,
+      printMessage: printed.ok ? null : (printed.message ?? null),
+      invoice: null,
+    };
   }
 
   // ---------- tax invoices (Stage 10): issued by the cloud, printed here ----------
@@ -179,18 +195,38 @@ export class PosService {
     const waitMs = this.options.invoiceWaitMs ?? 10_000;
     const outcome = await Promise.race([
       this.fetchTaxDocuments(orderId, waitMs),
-      new Promise<InvoiceOutcome>((resolve) => setTimeout(() => resolve({ status: 'WAITING', problem: 'DineFlow Cloud did not answer in time', documents: this.localDocuments(orderId) }), waitMs + 2_000)),
+      new Promise<InvoiceOutcome>((resolve) =>
+        setTimeout(
+          () =>
+            resolve({
+              status: 'WAITING',
+              problem: 'DineFlow Cloud did not answer in time',
+              documents: this.localDocuments(orderId),
+            }),
+          waitMs + 2_000,
+        ),
+      ),
     ]);
     const doc = outcome.documents.find((d) => d.type !== 'CREDIT_NOTE' && d.printCount === 0);
     if (!doc) return { ...outcome, printed: false, printMessage: null };
     const printed = await this.printTaxDocument(doc.id);
-    return { ...outcome, documents: this.localDocuments(orderId), printed: printed.ok, printMessage: printed.ok ? null : (printed.message ?? null) };
+    return {
+      ...outcome,
+      documents: this.localDocuments(orderId),
+      printed: printed.ok,
+      printMessage: printed.ok ? null : (printed.message ?? null),
+    };
   }
 
   /** Asks the cloud for the documents it issued for a sale, polling while a request is waiting. Keeps them for offline reprints. */
   async fetchTaxDocuments(orderId: string, waitMs = 0): Promise<InvoiceOutcome> {
     const creds = this.terminals.credentials();
-    if (!creds) return { status: 'OFFLINE', problem: 'This till is not paired', documents: this.localDocuments(orderId) };
+    if (!creds)
+      return {
+        status: 'OFFLINE',
+        problem: 'This till is not paired',
+        documents: this.localDocuments(orderId),
+      };
     // A customer is waiting: send now, even if the regular push is backing off.
     await this.pushOutbox(true);
     const deadline = Date.now() + waitMs;
@@ -201,26 +237,40 @@ export class PosService {
         this.online = true;
       } catch (error) {
         if (error instanceof CloudUnreachableError) this.online = false;
-        return { status: 'OFFLINE', problem: describe(error), documents: this.localDocuments(orderId) };
+        return {
+          status: 'OFFLINE',
+          problem: describe(error),
+          documents: this.localDocuments(orderId),
+        };
       }
-      const insert = this.db.prepare(
-        `INSERT OR IGNORE INTO tax_documents (id, order_id, type, document_number, body, fetched_at) VALUES (?, ?, ?, ?, ?, ?)`,
-      );
+      const insert = this.db.prepare(`INSERT OR IGNORE INTO tax_documents (id, order_id, type, document_number, body, fetched_at) VALUES (?, ?, ?, ?, ?, ?)`);
       for (const d of answer.documents) insert.run(d.id, orderId, d.type, d.documentNumber, JSON.stringify(d), new Date(this.now()).toISOString());
       // No request in the cloud yet: the sale has not arrived there (still in this till's outbox).
       const status = answer.request?.status ?? 'WAITING';
       if (status !== 'WAITING' || Date.now() >= deadline) {
-        return { status, problem: answer.request?.problem ?? null, documents: this.localDocuments(orderId) };
+        return {
+          status,
+          problem: answer.request?.problem ?? null,
+          documents: this.localDocuments(orderId),
+        };
       }
       await new Promise((r) => setTimeout(r, 1_000));
     }
   }
 
   localDocuments(orderId: string): InvoiceOutcome['documents'] {
-    const rows = this.db
-      .prepare('SELECT id, type, document_number, print_count FROM tax_documents WHERE order_id = ? ORDER BY fetched_at, rowid')
-      .all(orderId) as { id: string; type: string; document_number: string; print_count: number }[];
-    return rows.map((r) => ({ id: r.id, type: r.type, documentNumber: r.document_number, printCount: r.print_count }));
+    const rows = this.db.prepare('SELECT id, type, document_number, print_count FROM tax_documents WHERE order_id = ? ORDER BY fetched_at, rowid').all(orderId) as {
+      id: string;
+      type: string;
+      document_number: string;
+      print_count: number;
+    }[];
+    return rows.map((r) => ({
+      id: r.id,
+      type: r.type,
+      documentNumber: r.document_number,
+      printCount: r.print_count,
+    }));
   }
 
   /** Prints a document exactly as the cloud issued it. Reprints say COPY ONLY. */
@@ -243,7 +293,11 @@ export class PosService {
       if (order.status !== 'PAID' && order.status !== 'REFUNDED') return { ok: false, message: 'Only paid orders have a receipt' };
       const settings = this.menus.settings();
       const pack = settings ? POS_TAX_PACKS.get(settings.countryCode) : undefined;
-      if (!settings?.receiptHeader || !pack) return { ok: false, message: 'Connect to DineFlow Cloud once to download the receipt header' };
+      if (!settings?.receiptHeader || !pack)
+        return {
+          ok: false,
+          message: 'Connect to DineFlow Cloud once to download the receipt header',
+        };
       const count = this.orderService.countPrint(order.id);
       const cashier = this.db.prepare('SELECT display_name AS n FROM staff WHERE id = ?').get(order.payments[0]?.takenBy ?? order.openedBy) as { n: string } | undefined;
       const doc = receiptDoc(order, {
@@ -297,7 +351,11 @@ export class PosService {
   }
 
   setPrinter(input: unknown): ActionResult {
-    if (!this.auth.can('settings.manage')) return { ok: false, message: 'Only a manager with settings permission can change the printer' };
+    if (!this.auth.can('settings.manage'))
+      return {
+        ok: false,
+        message: 'Only a manager with settings permission can change the printer',
+      };
     try {
       const config = validPrinterConfig(input);
       setMeta(this.db, 'printer', JSON.stringify(config));
@@ -343,7 +401,12 @@ export class PosService {
         failures.push(`${t.station}: ${describe(error)}`);
       }
     }
-    return failures.length ? { ok: false, message: `Kitchen ticket not printed (${failures.join('; ')})` } : { ok: true };
+    return failures.length
+      ? {
+          ok: false,
+          message: `Kitchen ticket not printed (${failures.join('; ')})`,
+        }
+      : { ok: true };
   }
 
   async reprintKitchenTicket(ticketId: string): Promise<ActionResult> {
@@ -363,9 +426,17 @@ export class PosService {
   }
 
   setKitchenPrinter(station: string, input: unknown): ActionResult {
-    if (!this.auth.can('settings.manage')) return { ok: false, message: 'Only a manager with settings permission can change printers' };
+    if (!this.auth.can('settings.manage'))
+      return {
+        ok: false,
+        message: 'Only a manager with settings permission can change printers',
+      };
     const name = station.trim().toUpperCase();
-    if (!/^[A-Z0-9 _-]{1,40}$/.test(name)) return { ok: false, message: 'Station name: letters, digits, spaces, - or _' };
+    if (!/^[A-Z0-9 _-]{1,40}$/.test(name))
+      return {
+        ok: false,
+        message: 'Station name: letters, digits, spaces, - or _',
+      };
     try {
       const all = this.kitchenPrinters();
       all[name] = validPrinterConfig(input);
@@ -407,15 +478,18 @@ export class PosService {
   state(): PosState {
     const terminal = this.terminals.get();
     const lastCheckIn = getMeta(this.db, 'last_check_in_at');
-    const hoursUntilLock = lastCheckIn
-      ? Math.max(0, POS_MAX_OFFLINE_HOURS - (this.now() - Date.parse(lastCheckIn)) / HOUR_MS)
-      : null;
+    const hoursUntilLock = lastCheckIn ? Math.max(0, POS_MAX_OFFLINE_HOURS - (this.now() - Date.parse(lastCheckIn)) / HOUR_MS) : null;
     const blocks: SellBlock[] = [];
     if (!terminal) blocks.push('NOT_PAIRED');
     if (this.terminals.isRevoked()) blocks.push('DEVICE_REVOKED');
     if (terminal && (hoursUntilLock === null || hoursUntilLock <= 0)) blocks.push('CHECK_IN_OVERDUE');
     if (getMeta(this.db, 'needs_resync') !== null) blocks.push('RESYNC_AFTER_RESTORE');
-    const hasStaff = (this.db.prepare('SELECT count(*) AS n FROM staff').get() as { n: number }).n > 0;
+    const hasStaff =
+      (
+        this.db.prepare('SELECT count(*) AS n FROM staff').get() as {
+          n: number;
+        }
+      ).n > 0;
     if (terminal && !hasStaff) blocks.push('NO_STAFF_DATA');
     const menuPulledAt = this.menus.pulledAt();
     if (terminal && !menuPulledAt) blocks.push('MENU_NOT_LOADED');
@@ -450,7 +524,10 @@ export class PosService {
       const code = pairingCode.replace(/[\s-]/g, '').toUpperCase();
       const result = await this.cloud.pair(apiUrl, code, hostname().slice(0, 120));
       this.terminals.save(apiUrl, result);
-      audit(this.db, 'terminal.paired', null, { terminalId: result.terminalId, terminalCode: result.terminalCode });
+      audit(this.db, 'terminal.paired', null, {
+        terminalId: result.terminalId,
+        terminalCode: result.terminalCode,
+      });
       return this.checkIn();
     } catch (error) {
       return { ok: false, message: describe(error) };
@@ -463,13 +540,22 @@ export class PosService {
    */
   async checkIn(): Promise<ActionResult> {
     const creds = this.terminals.credentials();
-    if (!creds) return { ok: false, message: this.terminals.isRevoked() ? 'This till was disabled' : 'This till is not paired' };
+    if (!creds)
+      return {
+        ok: false,
+        message: this.terminals.isRevoked() ? 'This till was disabled' : 'This till is not paired',
+      };
     try {
       await this.cloud.me(creds, this.options.appVersion);
       const snapshot = await this.cloud.staff(creds);
       saveStaffSnapshot(this.db, snapshot);
       setMeta(this.db, 'last_check_in_at', new Date(this.now()).toISOString());
       await this.menus.pull(creds, new Date(this.now()));
+      try {
+        await this.customers.sync(this.terminals.get()!.tenantId, creds);
+      } catch (error) {
+        if (error instanceof DeviceRevokedError) throw error;
+      }
       try {
         await this.outbox.push(creds, { force: true });
       } catch (error) {
@@ -505,7 +591,10 @@ export class PosService {
 
   async installUpdate(): Promise<ActionResult> {
     if (this.orderService.listOpen().length > 0) {
-      return { ok: false, message: 'Close or pay open orders before installing the update' };
+      return {
+        ok: false,
+        message: 'Close or pay open orders before installing the update',
+      };
     }
     const result = await this.updater.installReady(() => {
       this.backups.backup(this.db);
@@ -524,6 +613,14 @@ export class PosService {
     if (!creds) return { ok: false, message: 'This till is not paired' };
     try {
       await this.menus.pull(creds, new Date(this.now()));
+      const terminal = this.terminals.get();
+      if (terminal) {
+        try {
+          await this.customers.sync(terminal.tenantId, creds);
+        } catch (error) {
+          if (error instanceof DeviceRevokedError) throw error;
+        }
+      }
       this.online = true;
       return { ok: true };
     } catch (error) {
@@ -535,6 +632,42 @@ export class PosService {
       if (error instanceof CloudUnreachableError) this.online = false;
       return { ok: false, message: describe(error) };
     }
+  }
+
+  searchCustomers(query: string): CustomerRecord[] {
+    const terminal = this.terminals.get();
+    const countryCode = this.menus.settings()?.countryCode;
+    if (!terminal || !countryCode || !this.auth.can('order.take')) return [];
+    return this.customers.search(terminal.tenantId, countryCode, query);
+  }
+
+  async saveCustomer(input: CustomerInput): Promise<{ customer: CustomerRecord; synced: boolean }> {
+    const terminal = this.terminals.get();
+    const countryCode = this.menus.settings()?.countryCode;
+    if (!terminal || !countryCode) throw new Error('Pair and sync this till before registering customers.');
+    if (!this.auth.can('order.take')) throw new Error('Sign in with order permission to register customers.');
+
+    const customer = this.customers.saveLocal(terminal.tenantId, countryCode, input);
+    const creds = this.terminals.credentials();
+    let synced = false;
+    if (creds) {
+      try {
+        await this.customers.sync(terminal.tenantId, creds);
+        synced = true;
+      } catch (error) {
+        if (error instanceof DeviceRevokedError) {
+          this.terminals.markRevoked();
+          this.auth.signOut();
+          audit(this.db, 'terminal.revoked', null);
+        } else if (error instanceof CloudUnreachableError) {
+          this.online = false;
+        }
+      }
+    }
+    return {
+      customer: this.customers.byPhoneNumber(terminal.tenantId, countryCode, customer.phone) ?? customer,
+      synced,
+    };
   }
 
   /** Sends saved orders to the cloud. Runs every few seconds; does nothing when there is nothing to send. */

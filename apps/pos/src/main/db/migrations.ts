@@ -250,4 +250,23 @@ export const POS_MIGRATIONS: readonly PosMigration[] = [
       CREATE INDEX idx_tax_documents_order ON tax_documents(order_id);
     `,
   },
+  {
+    id: 7,
+    name: 'customer-directory',
+    sql: `
+      CREATE TABLE customer_cache (
+        tenant_id        TEXT NOT NULL,
+        id               TEXT NOT NULL,
+        name             TEXT NOT NULL,
+        phone            TEXT NOT NULL,
+        phone_normalized TEXT NOT NULL,
+        delivery_address TEXT,
+        updated_at       TEXT NOT NULL,
+        dirty            INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY (tenant_id, id),
+        UNIQUE (tenant_id, phone_normalized)
+      );
+      CREATE INDEX idx_customer_cache_search ON customer_cache(tenant_id, phone_normalized, name);
+    `,
+  },
 ];

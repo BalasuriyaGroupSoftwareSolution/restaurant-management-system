@@ -5,6 +5,7 @@ import { UserEntity } from '../user-domain/user/entities/user.entity.js';
 import { MediaAssetEntity } from '../media/entities/media-asset.entity.js';
 import {
   BranchEntity,
+  CustomerEntity,
   RolePermissionsEntity,
   StaffMemberEntity,
   TaxProfileEntity,
@@ -23,6 +24,7 @@ export const ENTITIES = [
   TenantEntity,
   TaxProfileEntity,
   BranchEntity,
+  CustomerEntity,
   TerminalEntity,
   StaffMemberEntity,
   RolePermissionsEntity,

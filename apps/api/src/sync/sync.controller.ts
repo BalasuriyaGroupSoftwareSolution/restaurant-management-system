@@ -1,6 +1,21 @@
-import { Body, Controller, DefaultValuePipe, Get, HttpCode, Param, ParseIntPipe, Post, Query, UseGuards, BadRequestException } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  DefaultValuePipe,
+  Get,
+  HttpCode,
+  Param,
+  ParseIntPipe,
+  Post,
+  Query,
+  UseGuards,
+  BadRequestException,
+} from '@nestjs/common';
 import { Public } from '../auth/decorators/public.decorator.js';
-import { DeviceAuthGuard, DeviceWrite } from '../tenancy/terminals/device-auth.guard.js';
+import {
+  DeviceAuthGuard,
+  DeviceWrite,
+} from '../tenancy/terminals/device-auth.guard.js';
 import { CurrentTerminal } from '../tenancy/terminals/current-terminal.decorator.js';
 import type { TerminalEntity } from '../tenancy/entities/terminal.entity.js';
 import { TenantScoped } from '../tenancy/context/tenant-scoped.decorator.js';
@@ -9,6 +24,8 @@ import type { TenantContext } from '../tenancy/context/tenant-context.js';
 import { MAX_PULL_LIMIT, SyncService } from './sync.service.js';
 import { SyncPushService } from './sync-push.service.js';
 import { SyncPushDto } from './sync-push.dto.js';
+import { CustomerSyncService } from './customer-sync.service.js';
+import { CustomerSyncDto } from './customer-sync.dto.js';
 
 /** Called by paired POS tills (device credentials, no user login). */
 @Controller('sync')
@@ -16,6 +33,7 @@ export class SyncController {
   constructor(
     private readonly sync: SyncService,
     private readonly pushes: SyncPushService,
+    private readonly customers: CustomerSyncService,
   ) {}
 
   /** Menu changes since the till's cursor. Call again while hasMore is true. */
@@ -27,7 +45,11 @@ export class SyncController {
     @Query('cursor') cursor: string | undefined,
     @Query('limit', new DefaultValuePipe(500), ParseIntPipe) limit: number,
   ) {
-    return this.sync.pull(terminal, cursor, Math.min(Math.max(limit, 1), MAX_PULL_LIMIT));
+    return this.sync.pull(
+      terminal,
+      cursor,
+      Math.min(Math.max(limit, 1), MAX_PULL_LIMIT),
+    );
   }
 
   /** Changes saved on the till (its outbox), oldest first. Safe to send again: retries are recognised by their idempotency key. */
@@ -47,6 +69,25 @@ export class SyncController {
   async state(@CurrentTerminal() terminal: TerminalEntity) {
     return { lastReceiptSeq: await this.pushes.lastReceiptSeq(terminal) };
   }
+
+  @Public()
+  @UseGuards(DeviceAuthGuard)
+  @Get('customers')
+  customersForTill(@CurrentTerminal() terminal: TerminalEntity) {
+    return this.customers.list(terminal);
+  }
+
+  @Public()
+  @UseGuards(DeviceAuthGuard)
+  @DeviceWrite()
+  @Post('customers')
+  @HttpCode(200)
+  upsertCustomer(
+    @CurrentTerminal() terminal: TerminalEntity,
+    @Body() dto: CustomerSyncDto,
+  ) {
+    return this.customers.upsert(terminal, dto);
+  }
 }
 
 /** Orders that tills have sent, for the dashboard. */
@@ -56,8 +97,13 @@ export class BranchOrdersController {
 
   @Get()
   @TenantScoped()
-  list(@CurrentTenant() ctx: TenantContext, @Param('branchId') branchId: string, @Query('date') date?: string) {
-    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new BadRequestException('date must be YYYY-MM-DD');
+  list(
+    @CurrentTenant() ctx: TenantContext,
+    @Param('branchId') branchId: string,
+    @Query('date') date?: string,
+  ) {
+    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date))
+      throw new BadRequestException('date must be YYYY-MM-DD');
     return this.pushes.listForBranch(ctx, branchId, date);
   }
 }
@@ -69,8 +115,13 @@ export class BranchShiftsController {
 
   @Get()
   @TenantScoped()
-  list(@CurrentTenant() ctx: TenantContext, @Param('branchId') branchId: string, @Query('date') date?: string) {
-    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date)) throw new BadRequestException('date must be YYYY-MM-DD');
+  list(
+    @CurrentTenant() ctx: TenantContext,
+    @Param('branchId') branchId: string,
+    @Query('date') date?: string,
+  ) {
+    if (!date || !/^\d{4}-\d{2}-\d{2}$/.test(date))
+      throw new BadRequestException('date must be YYYY-MM-DD');
     return this.pushes.shiftsForBranch(ctx, branchId, date);
   }
 }
