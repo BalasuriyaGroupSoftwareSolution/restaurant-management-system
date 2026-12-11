@@ -1,82 +1,98 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
-import {
-  normalizeCustomerPhone,
-  type CustomerRecord,
-} from '@dineflow/shared-types';
+import type { CustomerRecord } from '@dineflow/shared-types';
 import { CustomerEntity } from '../tenancy/entities/customer.entity.js';
 import { TenantEntity } from '../tenancy/entities/tenant.entity.js';
 import type { TerminalEntity } from '../tenancy/entities/terminal.entity.js';
+import { isUniqueViolation } from '../tenancy/db-errors.js';
+import { AuditLogEntity } from '../audit/audit-log.entity.js';
+import { cleanEmail, nextCustomerSeq, normalisePhoneOrThrow, toCustomerRecord } from '../customers/customer-records.js';
 
 export interface CustomerInput {
   name: string;
   phone: string;
   deliveryAddress?: string | null;
+  email?: string | null;
+  marketingConsent?: boolean;
 }
 
+/**
+ * Customers for the tills (GET/POST /sync/customers).
+ *
+ * Conflict rules: the phone number is the key, so a customer added on two
+ * offline tills becomes one customer. A till may change the name, address,
+ * e-mail and consent; it can never change a customer's status, so a customer
+ * deactivated or erased in the back office does not come back from a till.
+ */
 @Injectable()
 export class CustomerSyncService {
   constructor(private readonly dataSource: DataSource) {}
 
-  async list(terminal: TerminalEntity): Promise<CustomerRecord[]> {
-    const rows = await this.dataSource.getRepository(CustomerEntity).find({
-      where: { tenantId: terminal.tenantId },
-      order: { name: 'ASC', phoneNormalized: 'ASC' },
-    });
-    return rows.map(toCustomerRecord);
+  /** Every customer, or only those changed after `since` (ISO time), oldest change first. */
+  async list(terminal: TerminalEntity, since?: string): Promise<CustomerRecord[]> {
+    const after = since && !Number.isNaN(Date.parse(since)) ? new Date(since) : null;
+    const qb = this.dataSource.getRepository(CustomerEntity).createQueryBuilder('c').where('c."tenantId" = :t', { t: terminal.tenantId });
+    // Tills send back the updatedAt they were given, which has millisecond precision only.
+    if (after) qb.andWhere(`date_trunc('milliseconds', c."updatedAt") > :after`, { after }).orderBy('c."updatedAt"', 'ASC').addOrderBy('c.id', 'ASC');
+    else qb.orderBy('c.name', 'ASC').addOrderBy('c."phoneNormalized"', 'ASC');
+    return (await qb.getMany()).map(toCustomerRecord);
   }
 
-  async upsert(
-    terminal: TerminalEntity,
-    input: CustomerInput,
-  ): Promise<CustomerRecord> {
+  async upsert(terminal: TerminalEntity, input: CustomerInput): Promise<CustomerRecord> {
+    try {
+      return await this.save(terminal, input);
+    } catch (error) {
+      // Two tills sending the same new number at once: the second one updates.
+      if (isUniqueViolation(error)) return this.save(terminal, input);
+      throw error;
+    }
+  }
+
+  private async save(terminal: TerminalEntity, input: CustomerInput): Promise<CustomerRecord> {
     const name = input.name.trim();
     const phone = input.phone.trim();
-    if (!name || name.length > 120 || phone.length > 30) {
-      throw new BadRequestException(
-        'Enter a customer name and valid phone number.',
-      );
+    const address = input.deliveryAddress?.trim() || null;
+    if (!name || name.length > 120 || phone.length > 30 || (address?.length ?? 0) > 400) {
+      throw new BadRequestException('Enter a customer name and valid phone number.');
     }
+    const tenant = await this.dataSource.getRepository(TenantEntity).findOneByOrFail({ id: terminal.tenantId });
+    const phoneNormalized = normalisePhoneOrThrow(phone, tenant.countryCode);
+    const email = input.email === undefined ? undefined : cleanEmail(input.email);
 
-    const tenant = await this.dataSource
-      .getRepository(TenantEntity)
-      .findOneByOrFail({ id: terminal.tenantId });
-    let phoneNormalized: string;
-    try {
-      phoneNormalized = normalizeCustomerPhone(phone, tenant.countryCode);
-    } catch (error) {
-      throw new BadRequestException(
-        error instanceof Error ? error.message : 'Enter a valid phone number.',
+    return this.dataSource.transaction(async (m) => {
+      const existing = await m.findOne(CustomerEntity, {
+        where: { tenantId: terminal.tenantId, phoneNormalized },
+        lock: { mode: 'pessimistic_write' },
+      });
+      const consentChanged = input.marketingConsent !== undefined && input.marketingConsent !== (existing?.marketingConsent ?? false);
+      const row = existing ?? m.create(CustomerEntity, {
+        tenantId: terminal.tenantId,
+        seq: await nextCustomerSeq(m, terminal.tenantId),
+        phoneNormalized,
+        source: 'POS',
+      });
+      row.name = name;
+      row.phone = phone;
+      row.deliveryAddress = address;
+      if (email !== undefined) row.email = email;
+      if (consentChanged) {
+        row.marketingConsent = input.marketingConsent!;
+        row.consentChangedAt = new Date();
+        row.consentChangedBy = `terminal:${terminal.id}`;
+      }
+      const saved = await m.save(row);
+      await m.save(
+        m.create(AuditLogEntity, {
+          tenantId: terminal.tenantId,
+          action: existing ? 'customer.update' : 'customer.create',
+          entityType: 'customer',
+          entityId: saved.id,
+          staffMemberId: null,
+          terminalId: terminal.id,
+          detail: consentChanged ? { marketingConsent: saved.marketingConsent } : null,
+        }),
       );
-    }
-
-    const repo = this.dataSource.getRepository(CustomerEntity);
-    await repo.upsert(
-      {
-        tenantId: terminal.tenantId,
-        name,
-        phone,
-        phoneNormalized,
-        deliveryAddress: input.deliveryAddress?.trim() || null,
-      },
-      ['tenantId', 'phoneNormalized'],
-    );
-    return toCustomerRecord(
-      await repo.findOneByOrFail({
-        tenantId: terminal.tenantId,
-        phoneNormalized,
-      }),
-    );
+      return toCustomerRecord(saved);
+    });
   }
-}
-
-function toCustomerRecord(row: CustomerEntity): CustomerRecord {
-  return {
-    id: row.id,
-    name: row.name,
-    phone: row.phone,
-    phoneNormalized: row.phoneNormalized,
-    deliveryAddress: row.deliveryAddress,
-    updatedAt: row.updatedAt.toISOString(),
-  };
 }

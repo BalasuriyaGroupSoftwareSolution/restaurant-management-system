@@ -25,6 +25,7 @@ export function orderSnapshotProblem(p: unknown, aggregateId: string): string | 
   for (const k of ['tableLabel', 'customerName', 'customerPhone', 'deliveryAddress', 'note', 'voidReason']) {
     if (!isOptStr(o[k])) return k;
   }
+  if (o.customerId !== undefined && !isOptStr(o.customerId, 36)) return 'customerId';
   if (o.tableLabel !== null && (o.tableLabel as string).length > 40) return 'tableLabel';
   if (o.customerName !== null && (o.customerName as string).length > 120) return 'customerName';
   for (const k of ['netMinor', 'taxMinor', 'totalMinor', 'discountMinor']) if (!isInt(o[k])) return k;

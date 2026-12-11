@@ -1,4 +1,4 @@
-import { IsOptional, IsString, MaxLength } from 'class-validator';
+import { IsBoolean, IsOptional, IsString, MaxLength } from 'class-validator';
 
 export class CustomerSyncDto {
   @IsString()
@@ -13,4 +13,13 @@ export class CustomerSyncDto {
   @IsString()
   @MaxLength(400)
   deliveryAddress?: string | null;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(254)
+  email?: string | null;
+
+  @IsOptional()
+  @IsBoolean()
+  marketingConsent?: boolean;
 }

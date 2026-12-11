@@ -26,6 +26,7 @@ export type TaxCheck = (typeof TaxCheck)[keyof typeof TaxCheck];
 @Index('UQ_SALES_ORDER_POS_ID', ['tenantId', 'posOrderId'], { unique: true })
 @Index('IDX_SALES_ORDER_BRANCH_DATE', ['tenantId', 'branchId', 'businessDate'])
 @Index('IDX_SALES_ORDER_RECEIPT', ['tenantId', 'branchId', 'receiptNo'])
+@Index('IDX_SALES_ORDER_CUSTOMER', ['tenantId', 'customerId'])
 export class SalesOrderEntity extends TenantOwnedEntity {
   @Column({ type: 'varchar', length: ID_LENGTH })
   branchId!: string;
@@ -51,6 +52,10 @@ export class SalesOrderEntity extends TenantOwnedEntity {
 
   @Column({ type: 'varchar', length: 120, nullable: true })
   customerName!: string | null;
+
+  /** The saved customer, found from the till's customer id or phone. null = walk-in. */
+  @Column({ type: 'varchar', length: ID_LENGTH, nullable: true })
+  customerId!: string | null;
 
   @Column({ type: 'bigint', transformer: moneyTransformer })
   netMinor!: number;

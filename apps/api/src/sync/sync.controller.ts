@@ -73,8 +73,8 @@ export class SyncController {
   @Public()
   @UseGuards(DeviceAuthGuard)
   @Get('customers')
-  customersForTill(@CurrentTerminal() terminal: TerminalEntity) {
-    return this.customers.list(terminal);
+  customersForTill(@CurrentTerminal() terminal: TerminalEntity, @Query('since') since?: string) {
+    return this.customers.list(terminal, since);
   }
 
   @Public()

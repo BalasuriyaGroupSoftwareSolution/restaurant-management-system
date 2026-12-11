@@ -1,3 +1,30 @@
+/**
+ * A customer's state. INACTIVE customers stay in the history but are not
+ * offered on the till. ERASED customers had their personal data removed on
+ * request: only the id stays, so past sales still add up.
+ */
+export const CustomerStatus = {
+  Active: "ACTIVE",
+  Inactive: "INACTIVE",
+  Erased: "ERASED",
+} as const;
+export type CustomerStatus = (typeof CustomerStatus)[keyof typeof CustomerStatus];
+
+/** How the customer prefers to be contacted. NONE = do not contact. */
+export const ContactChannel = {
+  Sms: "SMS",
+  WhatsApp: "WHATSAPP",
+  Email: "EMAIL",
+  Phone: "PHONE",
+  None: "NONE",
+} as const;
+export type ContactChannel = (typeof ContactChannel)[keyof typeof ContactChannel];
+
+/**
+ * A customer as the tills keep it (GET /sync/customers). Fields after
+ * `updatedAt` were added for customer intelligence; a till older than that
+ * ignores them, and the cloud fills them in when a till leaves them out.
+ */
 export interface CustomerRecord {
   id: string;
   name: string;
@@ -5,6 +32,11 @@ export interface CustomerRecord {
   phoneNormalized: string;
   deliveryAddress: string | null;
   updatedAt: string;
+  /** Short number staff can read out, e.g. C00042. */
+  code?: string | null;
+  email?: string | null;
+  status?: CustomerStatus;
+  marketingConsent?: boolean;
 }
 
 /** Makes partial phone searches match locally or internationally formatted input. */
@@ -34,4 +66,14 @@ export function normalizeCustomerPhone(
     throw new Error("Enter a valid phone number.");
   }
   return digits;
+}
+
+/** Checks an e-mail address loosely (one @, a dot in the domain, no spaces). */
+export function isPlausibleEmail(email: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) && email.length <= 254;
+}
+
+/** "C00042": the customer number shown to staff. */
+export function customerCode(seq: number): string {
+  return `C${String(seq).padStart(5, "0")}`;
 }

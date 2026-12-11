@@ -25,6 +25,7 @@ import { TillShiftEntity } from './entities/till-shift.entity.js';
 import type { SyncPushEventDto } from './sync-push.dto.js';
 import { TaxDocumentService } from '../tax-documents/tax-document.service.js';
 import { StockService } from '../back-office/stock.service.js';
+import { findCustomerForOrder } from '../customers/customer-records.js';
 
 /**
  * Receives the changes a till saved while it took orders (POST /sync/push).
@@ -56,7 +57,7 @@ export class SyncPushService {
     const results: SyncPushResult[] = [];
     const synced = new Set<string>();
     for (const event of events) {
-      const result = await this.applyWithRetry(terminal, pack, event);
+      const result = await this.applyWithRetry(terminal, pack, event, tenant.countryCode);
       results.push(result);
       if (result.status === SyncPushStatus.Applied && event.type.startsWith('order.')) synced.add(event.aggregateId);
     }
@@ -105,17 +106,17 @@ export class SyncPushService {
     }));
   }
 
-  private async applyWithRetry(terminal: TerminalEntity, pack: CountryTaxPack | null, event: SyncPushEventDto): Promise<SyncPushResult> {
+  private async applyWithRetry(terminal: TerminalEntity, pack: CountryTaxPack | null, event: SyncPushEventDto, countryCode: string): Promise<SyncPushResult> {
     try {
-      return await this.dataSource.transaction((m) => this.apply(m, terminal, pack, event));
+      return await this.dataSource.transaction((m) => this.apply(m, terminal, pack, event, countryCode));
     } catch (error) {
       // Two pushes racing to create the same order: the second simply runs again.
-      if (isUniqueViolation(error)) return this.dataSource.transaction((m) => this.apply(m, terminal, pack, event));
+      if (isUniqueViolation(error)) return this.dataSource.transaction((m) => this.apply(m, terminal, pack, event, countryCode));
       throw error;
     }
   }
 
-  private async apply(m: EntityManager, terminal: TerminalEntity, pack: CountryTaxPack | null, event: SyncPushEventDto): Promise<SyncPushResult> {
+  private async apply(m: EntityManager, terminal: TerminalEntity, pack: CountryTaxPack | null, event: SyncPushEventDto, countryCode: string): Promise<SyncPushResult> {
     const key = event.idempotencyKey;
     const inserted = (await m.query(
       `INSERT INTO sync_event (id, "tenantId", "branchId", "terminalId", "idempotencyKey", type, "aggregateId", payload, "deviceCreatedAt", status)
@@ -127,7 +128,7 @@ export class SyncPushService {
     if (inserted.length === 0) return { idempotencyKey: key, status: SyncPushStatus.Duplicate };
     const eventId = inserted[0]!.id;
 
-    const outcome = event.type.startsWith('shift.') ? await this.applyShift(m, terminal, event) : await this.applyOrder(m, terminal, pack, event);
+    const outcome = event.type.startsWith('shift.') ? await this.applyShift(m, terminal, event) : await this.applyOrder(m, terminal, pack, event, countryCode);
     await m.update(SyncEventEntity, { id: eventId }, { status: outcome.status, error: outcome.error ?? null });
     return { idempotencyKey: key, ...outcome };
   }
@@ -137,6 +138,7 @@ export class SyncPushService {
     terminal: TerminalEntity,
     pack: CountryTaxPack | null,
     event: SyncPushEventDto,
+    countryCode: string,
   ): Promise<Omit<SyncPushResult, 'idempotencyKey'>> {
     const reject = (error: string) => ({ status: SyncPushStatus.Rejected, error });
     if (!event.type.startsWith('order.')) return reject(`Unknown event type ${event.type}`);
@@ -153,6 +155,7 @@ export class SyncPushService {
     if (existing && existing.version >= order.version) return { status: SyncPushStatus.Stale };
 
     const check = this.checkTax(pack, order);
+    const customerId = await findCustomerForOrder(m, terminal.tenantId, countryCode, order);
     const row = m.create(SalesOrderEntity, {
       ...(existing ? { id: existing.id } : {}),
       tenantId: terminal.tenantId,
@@ -164,6 +167,7 @@ export class SyncPushService {
       channel: order.channel,
       tableLabel: order.tableLabel,
       customerName: order.customerName,
+      customerId,
       netMinor: order.netMinor,
       taxMinor: order.taxMinor,
       totalMinor: order.totalMinor,

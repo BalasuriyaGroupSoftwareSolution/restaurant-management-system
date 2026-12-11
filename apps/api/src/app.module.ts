@@ -25,6 +25,8 @@ import { SyncModule } from './sync/sync.module.js';
 import { TaxDocumentsModule } from './tax-documents/tax-documents.module.js';
 import { BackOfficeModule } from './back-office/back-office.module.js';
 import { PlatformModule } from './platform/platform.module.js';
+import { AuditModule } from './audit/audit.module.js';
+import { CustomersModule } from './customers/customers.module.js';
 import { RequestContextMiddleware } from './common/request-context.middleware.js';
 import { EnrichContextGuard } from './common/enrich-context.guard.js';
 import { EmailModule } from './email/email.module.js';
@@ -59,6 +61,8 @@ import { HealthModule } from './health/health.module.js';
     TaxDocumentsModule,
     BackOfficeModule,
     PlatformModule,
+    AuditModule,
+    CustomersModule,
     SeedModule,
     StorageModule,
     MediaModule,

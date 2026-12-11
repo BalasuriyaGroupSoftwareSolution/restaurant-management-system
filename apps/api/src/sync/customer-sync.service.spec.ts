@@ -2,7 +2,6 @@ import { BadRequestException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
 import { describe, expect, it, vi } from 'vitest';
 import { normalizeCustomerPhone } from '@dineflow/shared-types';
-import { CustomerEntity } from '../tenancy/entities/customer.entity.js';
 import type { TerminalEntity } from '../tenancy/entities/terminal.entity.js';
 import { CustomerSyncService } from './customer-sync.service.js';
 
@@ -23,51 +22,8 @@ describe('customer phone normalization', () => {
 });
 
 describe('CustomerSyncService', () => {
-  it('upserts by tenant and normalized phone', async () => {
-    const customer = Object.assign(new CustomerEntity(), {
-      id: 'customer0001',
-      name: 'Saman Perera',
-      phone: '+94 77 123 4567',
-      phoneNormalized: '0771234567',
-      deliveryAddress: '5 Lake Road',
-      updatedAt: new Date('2026-12-11T00:00:00.000Z'),
-    });
-    const customerRepo = {
-      upsert: vi.fn().mockResolvedValue(undefined),
-      findOneByOrFail: vi.fn().mockResolvedValue(customer),
-      find: vi.fn(),
-    };
-    const tenantRepo = {
-      findOneByOrFail: vi.fn().mockResolvedValue({ countryCode: 'LK' }),
-    };
-    const dataSource = {
-      getRepository: vi.fn((entity) =>
-        entity === CustomerEntity ? customerRepo : tenantRepo,
-      ),
-    } as unknown as DataSource;
-    const service = new CustomerSyncService(dataSource);
-    const terminal = { tenantId: 'tenant00001' } as TerminalEntity;
-
-    await expect(
-      service.upsert(terminal, {
-        name: ' Saman Perera ',
-        phone: '+94 77 123 4567',
-        deliveryAddress: ' 5 Lake Road ',
-      }),
-    ).resolves.toMatchObject({
-      id: 'customer0001',
-      name: 'Saman Perera',
-      phoneNormalized: '0771234567',
-      deliveryAddress: '5 Lake Road',
-    });
-    expect(customerRepo.upsert).toHaveBeenCalledWith(
-      expect.objectContaining({
-        tenantId: terminal.tenantId,
-        phoneNormalized: '0771234567',
-      }),
-      ['tenantId', 'phoneNormalized'],
-    );
-  });
+  // Saving by phone, keeping status and giving customer numbers needs PostgreSQL:
+  // see test/customers.e2e-spec.ts.
 
   it('rejects empty names before writing', async () => {
     const customerRepo = { upsert: vi.fn() };

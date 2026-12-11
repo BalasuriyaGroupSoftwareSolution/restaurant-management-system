@@ -95,6 +95,16 @@ export const Permission = {
   STAFF_MANAGE: 'staff.manage',
   TERMINAL_MANAGE: 'terminal.manage',
   SETTINGS_MANAGE: 'settings.manage',
+  /** See customer profiles, spending and purchase history. Phone lookup on the till needs only order.take. */
+  CUSTOMER_VIEW: 'customer.view',
+  /** Add, edit, deactivate and erase customers in the back office. */
+  CUSTOMER_MANAGE: 'customer.manage',
+  /** Create and edit promotions, coupons and segments. */
+  PROMOTION_MANAGE: 'promotion.manage',
+  /** Approve promotions and offer recommendations so they go live. */
+  PROMOTION_APPROVE: 'promotion.approve',
+  /** Loyalty settings and manual point adjustments. */
+  LOYALTY_MANAGE: 'loyalty.manage',
 } as const;
 export type Permission = (typeof Permission)[keyof typeof Permission];
 

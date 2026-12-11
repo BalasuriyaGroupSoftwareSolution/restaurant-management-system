@@ -1,7 +1,8 @@
 import { applyDecorators, SetMetadata, UseGuards } from '@nestjs/common';
-import type { StaffRole } from '@dineflow/shared-types';
+import type { Permission, StaffRole } from '@dineflow/shared-types';
 import { TenantContextGuard } from './tenant-context.guard.js';
 import { ALLOW_SUSPENDED_KEY, TENANT_ROLES_KEY } from './tenant-context.js';
+import { PermissionGuard, REQUIRED_PERMISSIONS_KEY } from './permission.guard.js';
 
 /**
  * Marks a controller or route as tenant-scoped. The request must carry the
@@ -19,4 +20,17 @@ export function TenantScoped(...roles: StaffRole[]) {
  */
 export function AllowWhenSuspended() {
   return SetMetadata(ALLOW_SUSPENDED_KEY, true);
+}
+
+/**
+ * Like @TenantScoped(), but checks the tenant's permission list for the
+ * staff member's role instead of a fixed set of roles, so an owner can give
+ * or take away (for example) customer access per role.
+ */
+export function TenantPermission(...permissions: Permission[]) {
+  return applyDecorators(
+    SetMetadata(TENANT_ROLES_KEY, []),
+    SetMetadata(REQUIRED_PERMISSIONS_KEY, permissions),
+    UseGuards(TenantContextGuard, PermissionGuard),
+  );
 }

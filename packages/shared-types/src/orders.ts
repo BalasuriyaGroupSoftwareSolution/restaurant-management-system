@@ -68,6 +68,12 @@ export interface PosOrder {
   guests: number | null;
   customerName: string | null;
   customerPhone: string | null;
+  /**
+   * The saved customer this order is for, or null for a walk-in. May be the
+   * till's own id for a customer added offline; the cloud then finds the
+   * customer by phone. Missing on orders from older tills.
+   */
+  customerId?: string | null;
   deliveryAddress: string | null;
   note: string | null;
   orderDiscount: OrderDiscountInput;

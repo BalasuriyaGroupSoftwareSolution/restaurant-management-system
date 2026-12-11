@@ -10,6 +10,7 @@ import {
   TerminalEntity,
 } from './entities/index.js';
 import { TenantContextGuard } from './context/tenant-context.guard.js';
+import { PermissionGuard } from './context/permission.guard.js';
 import { TenantService } from './tenants/tenant.service.js';
 import { TenantController } from './tenants/tenant.controller.js';
 import { TaxProfileService } from './tax-profiles/tax-profile.service.js';
@@ -57,6 +58,7 @@ import { PlanLimitsService } from '../platform/plan-limits.service.js';
   ],
   providers: [
     TenantContextGuard,
+    PermissionGuard,
     DeviceAuthGuard,
     TenantService,
     TaxProfileService,
@@ -67,6 +69,6 @@ import { PlanLimitsService } from '../platform/plan-limits.service.js';
     RolePermissionsService,
     PlanLimitsService,
   ],
-  exports: [TenantContextGuard, DeviceAuthGuard, TerminalService, TenantService, PlanLimitsService, TypeOrmModule],
+  exports: [TenantContextGuard, PermissionGuard, DeviceAuthGuard, TerminalService, TenantService, PlanLimitsService, TypeOrmModule],
 })
 export class TenancyModule {}
