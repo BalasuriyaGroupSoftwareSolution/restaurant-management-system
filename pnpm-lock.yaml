@@ -200,6 +200,9 @@ importers:
       '@casl/ability':
         specifier: ^7.0.1
         version: 7.1.4
+      '@dineflow/promotion-core':
+        specifier: workspace:*
+        version: link:../../packages/promotion-core
       '@dineflow/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
@@ -421,6 +424,9 @@ importers:
         specifier: ^13.2.0
         version: 13.2.0
     devDependencies:
+      '@dineflow/promotion-core':
+        specifier: workspace:*
+        version: link:../../packages/promotion-core
       '@dineflow/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types
@@ -499,6 +505,9 @@ importers:
 
   apps/web:
     dependencies:
+      '@dineflow/promotion-core':
+        specifier: workspace:*
+        version: link:../../packages/promotion-core
       '@dineflow/shared-types':
         specifier: workspace:*
         version: link:../../packages/shared-types

@@ -21,6 +21,7 @@
   },
   "devDependencies": {
     "@dineflow/shared-types": "workspace:*",
+    "@dineflow/promotion-core": "workspace:*",
     "@dineflow/tax-core": "workspace:*",
     "@dineflow/tax-country-lk": "workspace:*",
     "@eslint/js": "^10.0.1",

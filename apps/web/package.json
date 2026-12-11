@@ -21,6 +21,7 @@
   },
   "dependencies": {
     "@dineflow/shared-types": "workspace:*",
+    "@dineflow/promotion-core": "workspace:*",
     "@dineflow/tax-core": "workspace:*",
     "lucide-react": "^1.89.0",
     "react": "^19.2.8",

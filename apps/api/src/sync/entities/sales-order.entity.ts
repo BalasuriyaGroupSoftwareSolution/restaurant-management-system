@@ -72,6 +72,14 @@ export class SalesOrderEntity extends TenantOwnedEntity {
   @Column({ type: 'varchar', length: 32 })
   packVersion!: string;
 
+  /** Whether the cloud's promotion calculation agrees with the till's (NONE when there were no promotions). */
+  @Column({ type: 'varchar', length: 16, default: 'NONE' })
+  promoCheck!: string;
+
+  /** When the check did not agree: the discount the till gave and the one the cloud worked out. */
+  @Column({ type: 'jsonb', nullable: true })
+  promoCheckDetail!: { tillDiscountMinor: number; cloudDiscountMinor: number; promotionIds: string[] } | null;
+
   /** The restaurant's trading day in its own time zone (YYYY-MM-DD). */
   @Column({ type: 'date' })
   businessDate!: string;

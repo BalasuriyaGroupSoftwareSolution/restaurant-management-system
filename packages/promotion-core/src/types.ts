@@ -245,3 +245,28 @@ export interface PromotionResult {
    */
   rewardLines: RewardLineChange[];
 }
+
+/**
+ * Where a promotion is in its life. Only ACTIVE ones reach the tills.
+ * DRAFT -> PENDING_APPROVAL -> ACTIVE <-> PAUSED -> ENDED. Any edit sends it back to DRAFT.
+ */
+export const PromotionStatus = {
+  Draft: 'DRAFT',
+  PendingApproval: 'PENDING_APPROVAL',
+  Active: 'ACTIVE',
+  Paused: 'PAUSED',
+  Ended: 'ENDED',
+} as const;
+export type PromotionStatus = (typeof PromotionStatus)[keyof typeof PromotionStatus];
+
+/** Whether the cloud's own promotion calculation agrees with the till's, like the tax check. */
+export const PromoCheck = {
+  /** The order had no automatic promotions and the cloud found none either. */
+  None: 'NONE',
+  Ok: 'OK',
+  /** The till gave a different promotion discount. The sale stands; a manager should look at it. */
+  Mismatch: 'MISMATCH',
+  /** The till used a promotion version the cloud does not have, so it could not be checked. */
+  NotChecked: 'NOT_CHECKED',
+} as const;
+export type PromoCheck = (typeof PromoCheck)[keyof typeof PromoCheck];

@@ -17,6 +17,7 @@ import { TAX_DOCUMENT_ENTITIES } from '../tax-documents/entities/index.js';
 import { BACK_OFFICE_ENTITIES } from '../back-office/entities/index.js';
 import { PLATFORM_ENTITIES } from '../platform/entities/index.js';
 import { AuditLogEntity } from '../audit/audit-log.entity.js';
+import { PROMOTION_ENTITIES } from '../promotions/entities/index.js';
 
 /** Every TypeORM entity. Add new entities here so the app and the migration CLI both see them. */
 export const ENTITIES = [
@@ -37,4 +38,5 @@ export const ENTITIES = [
   ...BACK_OFFICE_ENTITIES,
   ...PLATFORM_ENTITIES,
   AuditLogEntity,
+  ...PROMOTION_ENTITIES,
 ];

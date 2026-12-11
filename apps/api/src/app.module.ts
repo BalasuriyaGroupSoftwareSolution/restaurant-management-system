@@ -27,6 +27,7 @@ import { BackOfficeModule } from './back-office/back-office.module.js';
 import { PlatformModule } from './platform/platform.module.js';
 import { AuditModule } from './audit/audit.module.js';
 import { CustomersModule } from './customers/customers.module.js';
+import { PromotionsModule } from './promotions/promotions.module.js';
 import { RequestContextMiddleware } from './common/request-context.middleware.js';
 import { EnrichContextGuard } from './common/enrich-context.guard.js';
 import { EmailModule } from './email/email.module.js';
@@ -63,6 +64,7 @@ import { HealthModule } from './health/health.module.js';
     PlatformModule,
     AuditModule,
     CustomersModule,
+    PromotionsModule,
     SeedModule,
     StorageModule,
     MediaModule,

@@ -14,6 +14,10 @@ import { BillingPage } from '../Billing/BillingPage';
 import { CustomerDashboardPage } from '../Customers/CustomerDashboardPage';
 import { CustomerListPage } from '../Customers/CustomerListPage';
 import { CustomerProfilePage } from '../Customers/CustomerProfilePage';
+import { PromotionDashboardPage } from '../Promotions/PromotionDashboardPage';
+import { PromotionListPage } from '../Promotions/PromotionListPage';
+import { PromotionFormPage } from '../Promotions/PromotionFormPage';
+import { PromotionDetailPage } from '../Promotions/PromotionDetailPage';
 import { PlatformTenantsPage } from '../Platform/PlatformTenantsPage';
 import { PlatformTenantPage } from '../Platform/PlatformTenantPage';
 import { PlatformPlansPage } from '../Platform/PlatformPlansPage';
@@ -43,6 +47,11 @@ export function AllRoutes() {
         <Route path={PORTAL_ROUTES.CUSTOMERS} element={<CustomerDashboardPage />} />
         <Route path={PORTAL_ROUTES.CUSTOMERS_ALL} element={<CustomerListPage />} />
         <Route path={PORTAL_ROUTES.CUSTOMER} element={<CustomerProfilePage />} />
+        <Route path={PORTAL_ROUTES.PROMOTIONS} element={<PromotionDashboardPage />} />
+        <Route path={PORTAL_ROUTES.PROMOTIONS_ALL} element={<PromotionListPage />} />
+        <Route path={PORTAL_ROUTES.PROMOTION_NEW} element={<PromotionFormPage />} />
+        <Route path={PORTAL_ROUTES.PROMOTION} element={<PromotionDetailPage />} />
+        <Route path={PORTAL_ROUTES.PROMOTION_EDIT} element={<PromotionFormPage key="edit" />} />
         <Route path={PORTAL_ROUTES.TAX_DOCUMENTS} element={<TaxDocumentsPage />} />
         <Route path={PORTAL_ROUTES.REPORTS} element={<ReportsPage />} />
         <Route path={PORTAL_ROUTES.STOCK} element={<StockPage />} />

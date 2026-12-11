@@ -37,6 +37,7 @@
     "@aws-sdk/s3-request-presigner": "^3.1156.0",
     "@casl/ability": "^7.0.1",
     "@dineflow/shared-types": "workspace:*",
+    "@dineflow/promotion-core": "workspace:*",
     "@dineflow/tax-core": "workspace:*",
     "@dineflow/tax-country-lk": "workspace:*",
     "@dineflow/validation": "workspace:*",

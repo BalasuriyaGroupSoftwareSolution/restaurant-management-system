@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
 import {
+  BadgePercent,
   BarChart3,
   BookOpen,
   Boxes,
@@ -16,11 +17,13 @@ import {
   LogOut,
   Menu as MenuIcon,
   Monitor,
+  Plus,
   Receipt,
   Settings,
   ShieldCheck,
   Store,
   Tags,
+  TicketPercent,
   Users,
   UtensilsCrossed,
   type LucideIcon,
@@ -53,6 +56,14 @@ const NAV: NavGroup[] = [
     items: [
       { to: PORTAL_ROUTES.CUSTOMERS, label: 'Customer dashboard', icon: HeartHandshake },
       { to: PORTAL_ROUTES.CUSTOMERS_ALL, label: 'All customers', icon: Contact },
+    ],
+  },
+  {
+    title: 'Promotions',
+    items: [
+      { to: PORTAL_ROUTES.PROMOTIONS, label: 'Promotion dashboard', icon: BadgePercent },
+      { to: PORTAL_ROUTES.PROMOTIONS_ALL, label: 'All promotions', icon: TicketPercent },
+      { to: PORTAL_ROUTES.PROMOTION_NEW, label: 'Create promotion', icon: Plus },
     ],
   },
   {
