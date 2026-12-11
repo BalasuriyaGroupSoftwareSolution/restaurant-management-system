@@ -6,10 +6,12 @@ import {
   Boxes,
   Building2,
   ChevronDown,
+  Contact,
   CreditCard,
   Database,
   Download,
   FileText,
+  HeartHandshake,
   LayoutDashboard,
   LogOut,
   Menu as MenuIcon,
@@ -44,6 +46,13 @@ const NAV: NavGroup[] = [
     items: [
       { to: PORTAL_ROUTES.ORDERS, label: 'Orders', icon: Receipt },
       { to: PORTAL_ROUTES.TILLS, label: 'Tills', icon: Monitor },
+    ],
+  },
+  {
+    title: 'Customers',
+    items: [
+      { to: PORTAL_ROUTES.CUSTOMERS, label: 'Customer dashboard', icon: HeartHandshake },
+      { to: PORTAL_ROUTES.CUSTOMERS_ALL, label: 'All customers', icon: Contact },
     ],
   },
   {

@@ -185,6 +185,12 @@ runE2e('Customer records (e2e)', () => {
     expect(repeat.body.total).toBe(0);
   });
 
+  it('sums up customers for the dashboard', async () => {
+    const res = await api().get('/customers/summary').set(as(manager, tenantId)).expect(200);
+    expect(res.body).toMatchObject({ totalCustomers: 2, repeatCustomers: 0, customersWithPurchases: 1, totalPurchases: 1, deactivatedCustomers: 0 });
+    expect(res.body.totalSpendMinor).toBe(res.body.averageSpendPerCustomerMinor);
+  });
+
   it('keeps a deactivated customer deactivated when a till saves them again', async () => {
     await api().patch(`/customers/${saman}`).set(as(manager, tenantId)).send({ status: 'INACTIVE' }).expect(200);
     const fromTill = await api().post('/sync/customers').set('Authorization', till).send({ name: 'Saman', phone: '0771234567' }).expect(200);

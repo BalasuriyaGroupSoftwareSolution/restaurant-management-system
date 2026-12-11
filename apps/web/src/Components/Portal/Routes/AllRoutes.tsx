@@ -11,6 +11,9 @@ import { TillsPage } from '../BackOffice/TillsPage';
 import { SetupPage } from '../BackOffice/SetupPage';
 import { StaffPage } from '../BackOffice/StaffPage';
 import { BillingPage } from '../Billing/BillingPage';
+import { CustomerDashboardPage } from '../Customers/CustomerDashboardPage';
+import { CustomerListPage } from '../Customers/CustomerListPage';
+import { CustomerProfilePage } from '../Customers/CustomerProfilePage';
 import { PlatformTenantsPage } from '../Platform/PlatformTenantsPage';
 import { PlatformTenantPage } from '../Platform/PlatformTenantPage';
 import { PlatformPlansPage } from '../Platform/PlatformPlansPage';
@@ -37,6 +40,9 @@ export function AllRoutes() {
         <Route path={PORTAL_ROUTES.SETTINGS} element={<Settings />} />
         <Route path={PORTAL_ROUTES.MENU} element={<MenuPage />} />
         <Route path={PORTAL_ROUTES.ORDERS} element={<OrdersPage />} />
+        <Route path={PORTAL_ROUTES.CUSTOMERS} element={<CustomerDashboardPage />} />
+        <Route path={PORTAL_ROUTES.CUSTOMERS_ALL} element={<CustomerListPage />} />
+        <Route path={PORTAL_ROUTES.CUSTOMER} element={<CustomerProfilePage />} />
         <Route path={PORTAL_ROUTES.TAX_DOCUMENTS} element={<TaxDocumentsPage />} />
         <Route path={PORTAL_ROUTES.REPORTS} element={<ReportsPage />} />
         <Route path={PORTAL_ROUTES.STOCK} element={<StockPage />} />

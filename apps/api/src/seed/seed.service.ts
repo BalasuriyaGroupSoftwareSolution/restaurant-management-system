@@ -35,6 +35,7 @@ import {
 } from '../sync/entities/sales-order.entity.js';
 import { SeedOptions } from './seed-options.interface.js';
 import { buildEmail, buildPassword } from './seed.utils.js';
+import { seedDemoCustomers } from './demo-customers.js';
 
 @Injectable()
 export class SeedService {
@@ -577,6 +578,8 @@ export class SeedService {
       products.push(product);
     }
 
+    const demo = await seedDemoCustomers(manager, { restaurant, branch, terminal, staffId: ownerMembership.id, products, now });
+    this.logger.log(`Demo customers seeded: ${demo.customers}, with ${demo.orders} past orders`);
     this.logger.log(`Sample restaurant seeded: ${restaurant.name}`);
     this.logger.log(`Sample menu items seeded: ${products.length}`);
     this.logger.log(`Sample orders seeded: ${sampleOrders.length}`);

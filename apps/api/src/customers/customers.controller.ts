@@ -17,6 +17,13 @@ export class CustomersController {
     return this.service.list(ctx, q);
   }
 
+  @Get('summary')
+  @TenantPermission(Permission.CUSTOMER_VIEW)
+  summary(@CurrentTenant() ctx: TenantContext, @Query('days') days?: string) {
+    const d = Number(days ?? 30);
+    return this.service.summary(ctx, Number.isInteger(d) && d >= 1 && d <= 365 ? d : 30);
+  }
+
   /** Exact phone match: is this number already saved? 404 when not. */
   @Get('lookup')
   @TenantPermission(Permission.CUSTOMER_VIEW)

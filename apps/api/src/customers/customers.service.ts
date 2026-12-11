@@ -137,6 +137,70 @@ export class CustomersService {
     return { data, total, page, limit, totalPages: total > 0 ? Math.ceil(total / limit) : 0 };
   }
 
+  /**
+   * Figures for the customer dashboard. "Active" = bought in the last
+   * `activeDays` days; "repeat" = two or more paid orders ever; retention =
+   * of the customers who bought in the period before, how many bought again
+   * in this period. Only paid orders count.
+   */
+  async summary(ctx: TenantContext, days = 30, activeDays = 90) {
+    const params: unknown[] = [ctx.tenantId, days, activeDays];
+    const branch = ctx.branchId ? ` AND "branchId" = $4` : '';
+    if (ctx.branchId) params.push(ctx.branchId);
+    const [r] = (await this.dataSource.query(
+      `WITH paid AS (
+         SELECT "customerId", coalesce("paidAt", "openedAt") AS at, "totalMinor"
+           FROM sales_order WHERE "tenantId" = $1 AND "status" = 'PAID'${branch}),
+       known AS (SELECT * FROM paid WHERE "customerId" IS NOT NULL),
+       per AS (SELECT "customerId", count(*) AS n, sum("totalMinor") AS spend, max(at) AS last FROM known GROUP BY 1),
+       prev AS (SELECT DISTINCT "customerId" FROM known WHERE at >= now() - make_interval(days => $2 * 2) AND at < now() - make_interval(days => $2)),
+       cur AS (SELECT DISTINCT "customerId" FROM known WHERE at >= now() - make_interval(days => $2))
+       SELECT
+         (SELECT count(*) FROM customer WHERE "tenantId" = $1 AND "status" <> 'ERASED')::int AS "total",
+         (SELECT count(*) FROM customer WHERE "tenantId" = $1 AND "status" <> 'ERASED' AND "createdAt" >= now() - make_interval(days => $2))::int AS "new",
+         (SELECT count(*) FROM customer WHERE "tenantId" = $1 AND "status" = 'INACTIVE')::int AS "deactivated",
+         (SELECT count(*) FROM customer WHERE "tenantId" = $1 AND "status" = 'ACTIVE' AND "marketingConsent")::int AS "consenting",
+         (SELECT count(*) FROM per p JOIN customer c ON c.id = p."customerId" WHERE c."status" = 'ACTIVE' AND p.last >= now() - make_interval(days => $3))::int AS "active",
+         (SELECT count(*) FROM per WHERE n >= 2)::int AS "repeat",
+         (SELECT count(*) FROM per)::int AS "buyers",
+         (SELECT coalesce(sum(spend), 0) FROM per)::bigint AS "spend",
+         (SELECT coalesce(sum(n), 0) FROM per)::int AS "purchases",
+         (SELECT count(*) FROM prev)::int AS "prev",
+         (SELECT count(*) FROM prev WHERE "customerId" IN (SELECT "customerId" FROM cur))::int AS "kept",
+         (SELECT count(*) FROM paid WHERE at >= now() - make_interval(days => $2))::int AS "periodOrders",
+         (SELECT count(*) FROM known WHERE at >= now() - make_interval(days => $2))::int AS "periodKnownOrders",
+         (SELECT coalesce(sum("totalMinor"), 0) FROM paid WHERE at >= now() - make_interval(days => $2))::bigint AS "periodSales",
+         (SELECT coalesce(sum("totalMinor"), 0) FROM known WHERE at >= now() - make_interval(days => $2))::bigint AS "periodKnownSales"`,
+      params,
+    )) as Record<string, number | string>[];
+    const n = (k: string) => Number(r![k] ?? 0);
+    const activeStatus = n('total') - n('deactivated');
+    return {
+      days,
+      activeDays,
+      totalCustomers: n('total'),
+      newCustomers: n('new'),
+      activeCustomers: n('active'),
+      /** Saved, not deactivated, but no purchase in the active window (or never). */
+      inactiveCustomers: Math.max(0, activeStatus - n('active')),
+      deactivatedCustomers: n('deactivated'),
+      repeatCustomers: n('repeat'),
+      customersWithPurchases: n('buyers'),
+      marketingConsent: n('consenting'),
+      totalPurchases: n('purchases'),
+      totalSpendMinor: n('spend'),
+      averageSpendPerCustomerMinor: n('buyers') ? Math.round(n('spend') / n('buyers')) : 0,
+      averageOrderMinor: n('purchases') ? Math.round(n('spend') / n('purchases')) : 0,
+      retention: { previousPeriodCustomers: n('prev'), returned: n('kept'), percent: n('prev') ? Math.round((n('kept') / n('prev')) * 1000) / 10 : null },
+      period: {
+        orders: n('periodOrders'),
+        knownCustomerOrders: n('periodKnownOrders'),
+        salesMinor: n('periodSales'),
+        knownCustomerSalesMinor: n('periodKnownSales'),
+      },
+    };
+  }
+
   /** Exact phone match, for "is this customer already saved?". */
   async lookup(ctx: TenantContext, phone: string): Promise<CustomerView | null> {
     const tenant = await this.tenant(ctx);
