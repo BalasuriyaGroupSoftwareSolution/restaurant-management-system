@@ -32,10 +32,10 @@ export function LoyaltyPanel({ order, money, editable, apply }: { order: PosOrde
         <Award size={15} className="shrink-0 text-amber-600" />
         <span className="flex-1">
           <span className="font-semibold" data-testid="loyalty-balance">
-            {status.points.toLocaleString()} points
+            {(status.points - (used?.points ?? 0)).toLocaleString()} points{used ? ' left' : ''}
           </span>
           {status.tier && <span className="ml-1 rounded bg-amber-100 px-1.5 text-xs font-semibold text-amber-900">{status.tier}</span>}
-          <span className="ml-1 text-xs text-gray-500">worth {money(status.points * status.pointValueMinor)}</span>
+          <span className="ml-1 text-xs text-gray-500">worth {money((status.points - (used?.points ?? 0)) * status.pointValueMinor)}</span>
         </span>
       </div>
       {used && (

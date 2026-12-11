@@ -42,7 +42,7 @@ runE2e('Loyalty points and coupons (e2e)', () => {
   const today = new Date().toISOString().slice(0, 10);
 
   /** A paid order for the customer: one fried rice at LKR 1,350, with a coupon or points if given. */
-  const order = (n: number, opts: { status?: PosOrder['status']; version?: number; coupon?: string; points?: number } = {}): PosOrder => {
+  const order = (n: number, opts: { status?: PosOrder['status']; version?: number; coupon?: string; points?: number; till?: string } = {}): PosOrder => {
     const id = uuid(n);
     const at = new Date().toISOString();
     const lineId = `${id.slice(0, -2)}r1`;
@@ -64,7 +64,7 @@ runE2e('Loyalty points and coupons (e2e)', () => {
     const loyalty: OrderLoyaltyRedemption | null = opts.points ? { customerId, points: opts.points, pointValueMinor: 100, amountMinor: opts.points * 100 } : null;
     const base: PosOrder = {
       id,
-      receiptNo: `T1-${String(n).padStart(6, '0')}`,
+      receiptNo: `${opts.till ?? 'T1'}-${String(n).padStart(6, '0')}`,
       status: opts.status ?? 'PAID',
       channel: 'TAKEAWAY',
       tableLabel: null,
@@ -121,9 +121,9 @@ runE2e('Loyalty points and coupons (e2e)', () => {
     const r = calculateOrder(SRI_LANKA_PACK, orderTaxInput(base) as OrderInput);
     return { ...base, netMinor: r.netMinor, taxMinor: r.taxMinor, totalMinor: r.totalMinor, discountMinor: r.discountMinor };
   };
-  const push = async (o: PosOrder, expected = 'APPLIED') => {
+  const push = async (o: PosOrder, expected = 'APPLIED', device = till) => {
     const events: SyncPushEvent[] = [{ idempotencyKey: key(), type: 'order.updated', aggregateId: o.id, payload: o, createdAt: o.updatedAt }];
-    const res = await api().post('/sync/push').set('Authorization', till).send({ events }).expect(200);
+    const res = await api().post('/sync/push').set('Authorization', device).send({ events }).expect(200);
     expect(res.body.results[0]).toMatchObject({ status: expected });
     return res.body.results[0];
   };
@@ -290,6 +290,27 @@ runE2e('Loyalty points and coupons (e2e)', () => {
     const report = (await api().get('/loyalty').set(as(owner, tenantId)).expect(200)).body;
     expect(report).toMatchObject({ members: 1, outstandingPoints: a.points, outstandingValueMinor: a.points * 100, adjusted: 50 });
     expect(report.byTier).toEqual([{ key: 'GOLD', name: 'Gold', members: 1 }]);
+  });
+
+  it('two tills offline at once: a single-use code counts once and the other use is flagged; points used twice show below zero until a refund', async () => {
+    const till2 = await pairTerminal(app, owner, tenantId, branchId, 'T2');
+    // Both tills had the code and the balance from their last pull, then lost the internet.
+    await push(order(30, { coupon: codes[2] }));
+    await push(order(31, { coupon: codes[2], till: 'T2' }), 'APPLIED', till2);
+    expect(await redemption(30)).toMatchObject({ status: 'VALID' });
+    expect(await redemption(31)).toMatchObject({ status: 'FLAGGED', note: `Coupon ${codes[2]} used more times than allowed` });
+
+    const balance = (await account()).points;
+    await push(order(32, { points: balance }));
+    await push(order(33, { points: balance, till: 'T2' }), 'APPLIED', till2);
+    const after = await account();
+    expect(after.points).toBeLessThan(0);
+    const second = after.history.find((h: { kind: string; receiptNo: string }) => h.kind === 'REDEEM' && h.receiptNo === 'T2-000033');
+    expect(second.note).toBe('Balance went below zero (points used on two tills offline?)');
+
+    // The manager refunds the second sale: the points come back and the balance is right again.
+    await push(order(33, { points: balance, till: 'T2', status: 'REFUNDED', version: 5 }), 'APPLIED', till2);
+    expect((await account()).points).toBeGreaterThanOrEqual(0);
   });
 
   it('a till cannot give more discount than the points are worth', async () => {

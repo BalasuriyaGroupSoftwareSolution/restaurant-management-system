@@ -127,6 +127,47 @@ describe('Loyalty points on the till', () => {
     pos.close();
   });
 
+  it('offline: points used on a sale not sent yet stay taken off, even after a pull of an older balance', async () => {
+    const { pos, cloud, customer, clock } = await tillWithPoints(500);
+    cloud.mode = 'offline';
+    let order = pos.orders.create({ channel: 'TAKEAWAY', customerId: customer.id });
+    order = pos.orders.addLine(order.id, { productId: 'p-biryani', quantity: 1 });
+    order = pos.orders.usePoints(order.id, 400);
+    await pos.orders.pay(order.id, { method: 'CASH', tenderedMinor: order.totalMinor });
+
+    // Back online: the customer list comes before the sale is sent. The cloud still says 500.
+    cloud.mode = 'ok';
+    clock.now += 60_000;
+    await pos.pullMenu();
+    let next = pos.orders.create({ channel: 'TAKEAWAY', customerId: customer.id });
+    next = pos.orders.addLine(next.id, { productId: 'p-biryani', quantity: 1 });
+    expect(pos.orders.loyaltyStatus(next.id)).toMatchObject({ points: 100, maxPoints: 100 });
+    expect(() => pos.orders.usePoints(next.id, 200)).toThrow(/At most 100 points/);
+    pos.close();
+  });
+
+  it('when the cloud switches loyalty off or cancels a code, an open order loses them at its next change', async () => {
+    const { pos, cloud, customer } = await tillWithPoints(500);
+    cloud.promotions = [WELCOME];
+    cloud.coupons = { 'HELLO-BBBBBB': { promotionId: 'promo-welcome', customerId: null, expiresOn: null, maxUses: 1, uses: 0 } };
+    await pos.pullMenu();
+    let order = pos.orders.create({ channel: 'TAKEAWAY', customerId: customer.id });
+    order = pos.orders.addLine(order.id, { productId: 'p-biryani', quantity: 2 });
+    order = pos.orders.setCouponCodes(order.id, ['HELLO-BBBBBB']);
+    order = pos.orders.usePoints(order.id, 300);
+    expect(order.promotions?.applied).toHaveLength(1);
+    expect(order.loyalty?.points).toBe(300);
+
+    cloud.loyalty = null;
+    cloud.coupons = {}; // cancelled in the back office
+    await pos.pullMenu();
+    order = pos.orders.addLine(order.id, { productId: 'p-tea', variantId: 'v-tea-small', quantity: 1 });
+    expect(order.loyalty).toBeNull();
+    expect(order.promotions?.applied).toHaveLength(0);
+    expect(cloudTotals(order)).toMatchObject({ totalMinor: order.totalMinor });
+    pos.close();
+  });
+
   it('a loyalty-members-only promotion applies to a customer with points', async () => {
     const t = await setUpSellingTill();
     t.cloud.promotions = [{ ...WELCOME, id: 'promo-members', name: 'Members 10%', type: 'CUSTOMER', uniqueCoupons: false, loyaltyMembersOnly: true }];

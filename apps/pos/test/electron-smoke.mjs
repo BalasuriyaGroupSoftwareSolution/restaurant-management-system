@@ -133,6 +133,13 @@ let cloudDown = false;
 /** Approved promotions the fake cloud sends (customer intelligence, Stage 7), and how often the till asked. */
 let promotions = [];
 let promotionPulls = 0;
+/** Loyalty programme, unique coupon codes and the cloud's customers (Stage 10). */
+let loyalty = null;
+let coupons = {};
+const cloudCustomers = new Map();
+let customerPulls = 0;
+/** The customer routes answer only from the loyalty steps on; earlier steps check saving a customer offline. */
+let customersOnline = false;
 
 const cloud = createServer(async (req, res) => {
   if (cloudDown) return req.socket.destroy();
@@ -223,7 +230,37 @@ const cloud = createServer(async (req, res) => {
   }
   if (req.url === '/sync/promotions') {
     promotionPulls++;
-    return send(200, { promotions, usage: {}, serverTime: new Date().toISOString() });
+    return send(200, { promotions, usage: {}, coupons, loyalty, serverTime: new Date().toISOString() });
+  }
+  if (customersOnline && req.url === '/sync/customers' && req.method === 'POST') {
+    let raw = '';
+    for await (const chunk of req) raw += chunk;
+    const input = JSON.parse(raw);
+    const phoneNormalized = String(input.phone).replace(/\D/g, '');
+    const old = cloudCustomers.get(phoneNormalized);
+    const record = {
+      id: old?.id ?? `cust${phoneNormalized.slice(-8)}`,
+      code: old?.code ?? null,
+      name: input.name,
+      phone: input.phone,
+      phoneNormalized,
+      deliveryAddress: input.deliveryAddress ?? null,
+      email: input.email ?? null,
+      marketingConsent: !!input.marketingConsent,
+      status: 'ACTIVE',
+      updatedAt: new Date().toISOString(),
+      paidOrders: 0,
+      segments: [],
+      loyaltyPoints: old?.loyaltyPoints ?? null,
+      loyaltyTier: null,
+    };
+    cloudCustomers.set(phoneNormalized, record);
+    return send(200, record);
+  }
+  if (customersOnline && (req.url === '/sync/customers' || req.url.startsWith('/sync/customers?'))) {
+    customerPulls++;
+    const since = new URL(req.url, 'http://x').searchParams.get('since');
+    return send(200, [...cloudCustomers.values()].filter((c) => !since || c.updatedAt > since));
   }
   if (req.url === '/terminals/me') return send(200, { id: PAIRED.terminalId, status: 'ACTIVE' });
   if (req.url.startsWith('/sync/pull')) {
@@ -614,6 +651,58 @@ try {
   await again.getByRole('button', { name: /Put back/ }).waitFor();
   await again.getByTestId('cart-total').getByText('LKR 5,900.00').waitFor();
   check((await again.getByTestId('line-free').count()) === 0, 'A manager approved taking the promotion off: free item gone, total unchanged, "Put back" offered');
+
+  // Loyalty points and a unique coupon code (Stages 10 and 11), used while the till is offline.
+  customersOnline = true;
+  const saman = await waitFor(() => [...cloudCustomers.values()].find((c) => c.name.startsWith('Saman')), 90_000);
+  check(!!saman, 'The customers saved on the till reached the cloud');
+  loyalty = { enabled: true, spendPerPointMinor: 10000, pointValueMinor: 100, minRedeemPoints: 100, maxRedeemBp: 5000 };
+  coupons = { 'SMOKE-ABC234': { promotionId: 'promo-welcome', customerId: null, expiresOn: null, maxUses: 1, uses: 0 } };
+  promotions = [
+    ...promotions,
+    { id: 'promo-welcome', version: 1, name: 'Welcome 10%', type: 'COUPON', priority: 0, stacking: 'COMBINE', uniqueCoupons: true, reward: { kind: 'DISCOUNT', scope: 'ORDER', targets: [], percentBp: 1000 } },
+  ];
+  saman.loyaltyPoints = 500;
+  saman.updatedAt = new Date().toISOString();
+  const [promoAt, customersAt] = [promotionPulls, customerPulls];
+  const until = Date.now() + 90_000;
+  while ((promotionPulls <= promoAt || customerPulls <= customersAt) && Date.now() < until) await new Promise((r) => setTimeout(r, 500));
+  check(promotionPulls > promoAt && customerPulls > customersAt, 'The till downloaded the coupon codes, the loyalty settings and the balance');
+  cloudDown = true;
+  await again.getByRole('button', { name: 'New', exact: true }).click();
+  await again.getByLabel('Quick entry').fill('1*fried');
+  await again.getByLabel('Quick entry').press('Enter');
+  await again.getByTestId('cart-total').getByText('LKR 1,200.00').waitFor();
+  await again.getByTestId('cart-add-customer').click();
+  const finder = again.getByRole('dialog', { name: 'Find customer' });
+  await finder.getByLabel('Customer phone or name').fill('077 123');
+  await finder.getByRole('option', { name: /Saman/ }).click();
+  await again.getByTestId('cart-customer').getByText(/Saman/).waitFor();
+  await again.getByLabel('Coupon code').fill('smoke-abc234');
+  await again.getByLabel('Coupon code').press('Enter');
+  await again.getByTestId('cart-promotions').getByText('Welcome 10%').waitFor();
+  await again.getByTestId('cart-total').getByText('LKR 1,080.00').waitFor();
+  check(true, 'Offline: the unique coupon code took 10% off (LKR 1,080.00)');
+  await again.getByTestId('loyalty-balance').getByText('500 points').waitFor();
+  await again.getByLabel('Points to use').fill('100');
+  await again.getByTestId('cart-loyalty').getByRole('button', { name: 'Use', exact: true }).click();
+  await again.getByTestId('cart-points-total').waitFor();
+  await again.getByTestId('cart-total').getByText('LKR 980.00').waitFor();
+  check(true, 'Offline: 100 points (LKR 100.00) used as a discount; total LKR 980.00 at 1024x768');
+  if (shots) await again.screenshot({ path: join(shots, 'till-1024-points.png') });
+  await again.getByRole('button', { name: 'Pay', exact: true }).click();
+  await again.getByTestId('due').getByText('LKR 980.00').waitFor();
+  await again.getByLabel('Cash received').fill('1000');
+  await again.getByRole('button', { name: 'Take cash' }).click();
+  await again.getByTestId('change').getByText('LKR 20.00').waitFor();
+  await again.getByRole('button', { name: 'Next order' }).click();
+  // Back online: the sale reaches the cloud with the code and the points, for the cloud to count once.
+  cloudDown = false;
+  const sale = await waitFor(() => [...cloudOrders.values()].find((o) => o.loyalty && o.status === 'PAID'), 90_000);
+  check(
+    sale?.loyalty?.points === 100 && sale?.loyalty?.amountMinor === 10000 && sale?.promotions?.applied?.[0]?.couponCode === 'SMOKE-ABC234' && sale?.totalMinor === 98000,
+    `Back online: the cloud got the sale with the code and 100 points (total ${sale?.totalMinor})`,
+  );
 } catch (error) {
   check(false, String(error));
   const page = app.windows()[0];
