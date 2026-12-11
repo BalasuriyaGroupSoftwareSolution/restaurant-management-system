@@ -101,7 +101,6 @@ export function ProductTile({
   }, [tries]);
   const waiting = tries > 0 && retry < tries;
   const showPhoto = file !== null && !waiting && tries <= 8;
-  const choices = product.variants.length > 0 ? (product.options.length > 0 ? product.options.map((o) => o.name).join(' · ') : `${product.variants.length} sizes`) : null;
   return (
     <button
       type="button"
@@ -139,7 +138,6 @@ export function ProductTile({
       </div>
       <div className="flex min-h-11 flex-1 flex-col justify-center px-2 py-1.5 text-white" style={{ background: colour }}>
         <span className="line-clamp-2 text-[13px] leading-tight font-semibold">{product.name}</span>
-        {choices && <span className="truncate text-[11px] opacity-80">{choices}</span>}
       </div>
     </button>
   );
