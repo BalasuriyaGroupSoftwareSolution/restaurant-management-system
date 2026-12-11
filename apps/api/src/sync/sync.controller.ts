@@ -26,6 +26,7 @@ import { SyncPushService } from './sync-push.service.js';
 import { SyncPushDto } from './sync-push.dto.js';
 import { CustomerSyncService } from './customer-sync.service.js';
 import { CustomerSyncDto } from './customer-sync.dto.js';
+import { PromotionCheckService } from '../promotions/promotion-check.service.js';
 
 /** Called by paired POS tills (device credentials, no user login). */
 @Controller('sync')
@@ -34,6 +35,7 @@ export class SyncController {
     private readonly sync: SyncService,
     private readonly pushes: SyncPushService,
     private readonly customers: CustomerSyncService,
+    private readonly promotions: PromotionCheckService,
   ) {}
 
   /** Menu changes since the till's cursor. Call again while hasMore is true. */
@@ -75,6 +77,14 @@ export class SyncController {
   @Get('customers')
   customersForTill(@CurrentTerminal() terminal: TerminalEntity, @Query('since') since?: string) {
     return this.customers.list(terminal, since);
+  }
+
+  /** Approved promotions this till may apply, with how much each has been used (Stage 7). */
+  @Public()
+  @UseGuards(DeviceAuthGuard)
+  @Get('promotions')
+  promotionsForTill(@CurrentTerminal() terminal: TerminalEntity) {
+    return this.promotions.feed(terminal);
   }
 
   @Public()

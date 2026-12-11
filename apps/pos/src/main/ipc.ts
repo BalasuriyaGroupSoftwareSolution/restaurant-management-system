@@ -242,6 +242,10 @@ export function registerIpc(ipcMain: IpcMain, pos: () => PosService, appUrl: () 
   handle(IpcChannel.ORDER_VOID_LINE, (orderId, lineId, reason, appr) => withTickets(() => pos().orders.voidLine(id(orderId), id(lineId), text(reason, 400), approval(appr))));
   handle(IpcChannel.ORDER_LINE_DISCOUNT, (orderId, lineId, amount, appr) => orderAction(() => pos().orders.setLineDiscount(id(orderId), id(lineId), int(amount), approval(appr))));
   handle(IpcChannel.ORDER_DISCOUNT, (orderId, d, appr) => orderAction(() => pos().orders.setOrderDiscount(id(orderId), discount(d), approval(appr))));
+  handle(IpcChannel.ORDER_REMOVE_PROMOTION, (orderId, promotionId, appr) => orderAction(() => pos().orders.removePromotion(id(orderId), id(promotionId), approval(appr))));
+  handle(IpcChannel.ORDER_RESTORE_PROMOTION, (orderId, promotionId) => orderAction(() => pos().orders.restorePromotion(id(orderId), id(promotionId))));
+  handle(IpcChannel.ORDER_COUPONS, (orderId, codes) => orderAction(() => pos().orders.setCouponCodes(id(orderId), Array.isArray(codes) ? codes.slice(0, 10).map((c) => text(c, 40)) : [])));
+  handle(IpcChannel.PROMOTION_STATUS, () => pos().promotionStatus());
   handle(IpcChannel.ORDER_SEND, (orderId) => withTickets(() => pos().orders.sendToKitchen(id(orderId))));
   handle(IpcChannel.ORDER_VOID, (orderId, reason, appr) => withTickets(() => pos().orders.voidOrder(id(orderId), text(reason, 400), approval(appr))));
   handle(IpcChannel.PAY, (orderId, input) => payAction(() => pos().pay(id(orderId), payInput(input))));

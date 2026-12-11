@@ -283,4 +283,25 @@ export const POS_MIGRATIONS: readonly PosMigration[] = [
       CREATE INDEX idx_orders_customer ON orders(customer_id);
     `,
   },
+  {
+    id: 9,
+    name: 'promotions',
+    sql: `
+      -- Smart promotions: the approved promotions this till may apply, the free
+      -- items it added, the promotion part of each discount, and what applied.
+      CREATE TABLE promotion_cache (
+        id      TEXT PRIMARY KEY,
+        version INTEGER NOT NULL,
+        data    TEXT NOT NULL
+      );
+      ALTER TABLE order_lines ADD COLUMN reward_of TEXT;
+      ALTER TABLE order_lines ADD COLUMN promo_discount_minor INTEGER NOT NULL DEFAULT 0;
+      ALTER TABLE orders ADD COLUMN promotions TEXT;
+      ALTER TABLE orders ADD COLUMN coupon_codes TEXT NOT NULL DEFAULT '[]';
+      ALTER TABLE orders ADD COLUMN excluded_promotions TEXT NOT NULL DEFAULT '[]';
+      -- The customer's paid orders as the cloud last told this till (first-purchase offers).
+      ALTER TABLE customer_cache ADD COLUMN paid_orders INTEGER;
+      ALTER TABLE customer_cache ADD COLUMN segments TEXT NOT NULL DEFAULT '[]';
+    `,
+  },
 ];

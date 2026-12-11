@@ -123,7 +123,7 @@ export const OrdersPage = () => {
               <th className="num">Items</th>
               <th>Status</th>
               <th className="num">Total</th>
-              <th>Tax check</th>
+              <th>Checks</th>
             </tr>
           </thead>
           <tbody>
@@ -146,6 +146,17 @@ export const OrdersPage = () => {
                   ) : (
                     <Badge>Not checked</Badge>
                   )}
+                  {o.promoCheck === 'MISMATCH' && (
+                    <div>
+                      <Badge tone="warning">Promotion differs</Badge>
+                    </div>
+                  )}
+                  {o.promoCheck === 'NOT_CHECKED' && (
+                    <div>
+                      <Badge tone="warning">Promotion not checked</Badge>
+                    </div>
+                  )}
+                  {!!o.promoDiscountMinor && <div className="muted small">Promotions −{money(o.promoDiscountMinor)}</div>}
                 </td>
               </tr>
             ))}

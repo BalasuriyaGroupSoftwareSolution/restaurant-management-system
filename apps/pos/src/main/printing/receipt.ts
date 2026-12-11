@@ -62,15 +62,22 @@ export function receiptDoc(order: PosOrder, o: ReceiptOptions): PrintDoc {
   parts.push({ kind: 'text', text: `${CHANNEL_TEXT[order.channel]}${who ? ` - ${who}` : ''}` });
   parts.push({ kind: 'text', text: `Served by ${o.cashierName}` });
   parts.push({ kind: 'rule' });
+  const promoName = (id: string) => order.promotions?.applied.find((a) => a.promotionId === id)?.name ?? 'promotion';
   for (const l of order.lines.filter((x) => !x.voidedAt)) {
     parts.push({ kind: 'row', left: `${l.quantity} x ${l.name}`, right: money(l.quantity * l.unitPriceMinor) });
     const extras = [l.variantName, ...l.modifiers.map((m) => `+ ${m.name}`)].filter(Boolean).join(', ');
     if (extras) parts.push({ kind: 'text', text: `   ${extras}` });
+    if (l.rewardOf) parts.push({ kind: 'text', text: `   FREE - ${promoName(l.rewardOf)}` });
     if (l.lineDiscountMinor > 0) parts.push({ kind: 'row', left: '   Discount', right: `-${money(l.lineDiscountMinor)}` });
   }
   parts.push({ kind: 'rule' });
-  const orderDiscount = order.discountMinor - order.lines.filter((x) => !x.voidedAt).reduce((s, l) => s + l.lineDiscountMinor, 0);
+  // Automatic promotions, one row each with what it saved; then any manual order discount.
+  const promotions = order.promotions?.applied ?? [];
+  for (const a of promotions) parts.push({ kind: 'row', left: a.name, right: `-${money(a.discountMinor)}` });
+  const manualLines = order.lines.filter((x) => !x.voidedAt).reduce((s, l) => s + l.lineDiscountMinor, 0);
+  const orderDiscount = order.discountMinor - manualLines - promotions.reduce((s, a) => s + a.discountMinor, 0);
   if (orderDiscount > 0) parts.push({ kind: 'row', left: 'Discount', right: `-${money(orderDiscount)}` });
+  if (promotions.length) parts.push({ kind: 'row', left: 'You saved', right: money(order.discountMinor) });
   parts.push({ kind: 'row', left: `TOTAL ${o.currencyCode} (incl. ${o.taxName})`, right: money(order.totalMinor), bold: true });
   for (const p of order.payments.filter((x) => x.status === 'APPROVED')) {
     const label = p.amountMinor < 0 ? `Refund ${METHOD_TEXT[p.method]}` : METHOD_TEXT[p.method];

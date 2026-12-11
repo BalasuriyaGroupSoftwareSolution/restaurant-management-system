@@ -14,6 +14,9 @@ export interface CloudOrder {
   openedAt: string;
   version: number;
   taxCheck: 'OK' | 'MISMATCH' | 'NOT_CHECKED';
+  /** Automatic promotions on the order, checked by the cloud like tax. */
+  promoCheck?: 'NONE' | 'OK' | 'MISMATCH' | 'NOT_CHECKED';
+  promoDiscountMinor?: number;
   updatedAt: string;
 }
 

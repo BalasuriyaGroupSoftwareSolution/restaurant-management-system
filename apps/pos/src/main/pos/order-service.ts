@@ -1,4 +1,6 @@
 import { calculateOrder, type CountryTaxPack, type OrderInput } from '@dineflow/tax-core';
+import { evaluatePromotions, localMoment, promotionLinesOf, rewardPriceKey, type PromotionResult, type PromotionReward, type PromotionTarget, type PromotionUsage } from '@dineflow/promotion-core';
+import type { PromotionSnapshot } from './promotion-cache.js';
 import { DEFAULT_KITCHEN_STATION, Permission, orderTaxInput, type BranchMenu, type KitchenTicket, type KitchenTicketStatus } from '@dineflow/shared-types';
 import { audit, getMeta, setMeta, type PosDatabase } from '../db/database.js';
 import { localDate, uuidv7 } from '../ids.js';
@@ -13,6 +15,7 @@ import type {
   NewOrderInput,
   OrderDiscountInput,
   OrderSummary,
+  OrderPromotions,
   PayInput,
   PosOrder,
   PosPayment,
@@ -42,6 +45,10 @@ export interface OrderContext {
   online: boolean;
   currencyCode: string;
   cards: CardProvider;
+  /** This till's branch, for branch-only promotions. */
+  branchId: string;
+  /** Approved promotions the till may apply (Stage 7). */
+  promotions: PromotionSnapshot;
 }
 
 interface OrderRow {
@@ -72,6 +79,9 @@ interface OrderRow {
   paid_at: string | null;
   invoice_request: string | null;
   shift_id: string | null;
+  promotions: string | null;
+  coupon_codes: string;
+  excluded_promotions: string;
 }
 
 interface TicketRow {
@@ -125,9 +135,13 @@ interface LineRow {
   sent_at: string | null;
   voided_at: string | null;
   void_reason: string | null;
+  reward_of: string | null;
+  promo_discount_minor: number;
 }
 
 const MAX_QUANTITY = 999;
+const FREE_ITEM_FIXED = 'This item is free from a promotion. To take it off, remove the promotion from the order.';
+const COUPON = /^[A-Z0-9-]{3,32}$/;
 const text = (v: string | null | undefined, max: number, what: string) => {
   if (v === undefined || v === null) return null;
   const t = v.trim();
@@ -279,6 +293,7 @@ export class OrderService {
     this.sellable();
     const order = this.editable(orderId);
     const line = this.line(order, lineId);
+    if (line.rewardOf) throw new OrderError(FREE_ITEM_FIXED);
     if (line.sentAt) throw new OrderError('This item was already sent to the kitchen. Void it and add it again.');
     if (changes.quantity !== undefined && (!Number.isInteger(changes.quantity) || changes.quantity < 1 || changes.quantity > MAX_QUANTITY)) {
       throw new OrderError(`Quantity must be 1 to ${MAX_QUANTITY}`);
@@ -300,6 +315,7 @@ export class OrderService {
     const order = this.editable(orderId);
     const line = this.line(order, lineId);
     if (line.voidedAt) throw new OrderError('Already voided');
+    if (line.rewardOf) throw new OrderError(FREE_ITEM_FIXED);
     const why = text(reason, 200, 'Reason');
     if (!why) throw new OrderError('Give a reason for the void');
     const permission = line.sentAt ? Permission.ORDER_VOID_AFTER_SEND : Permission.ORDER_VOID_BEFORE_SEND;
@@ -319,6 +335,7 @@ export class OrderService {
     this.sellable();
     const order = this.editable(orderId);
     const line = this.line(order, lineId);
+    if (line.rewardOf) throw new OrderError(FREE_ITEM_FIXED);
     const gross = line.quantity * line.unitPriceMinor;
     if (!Number.isSafeInteger(amountMinor) || amountMinor < 0 || amountMinor > gross) throw new OrderError('Discount must be between 0 and the line amount');
     const by = await this.authoriseDiscount(gross === 0 ? 0 : (amountMinor * 10_000) / gross, approval, staff);
@@ -377,6 +394,53 @@ export class OrderService {
       const sent = order.lines.filter((l) => l.sentAt && !l.voidedAt);
       if (sent.length) this.addTickets(order.id, 'CANCEL', sent);
       audit(this.db, 'order.voided', staff, { orderId, approvedBy: by, reason: why });
+    });
+  }
+
+  // ---------- promotions (customer intelligence, Stage 7) ----------
+
+  /**
+   * Takes an automatic promotion off this order. A cashier needs
+   * discount.apply, or a manager approves with their PIN. Recorded in the audit
+   * log and sent to the cloud with the order.
+   */
+  async removePromotion(orderId: string, promotionId: string, approval?: Approval): Promise<PosOrder> {
+    const staff = this.requireStaff();
+    this.sellable();
+    const order = this.editable(orderId);
+    if (!order.promotions?.applied.some((a) => a.promotionId === promotionId)) throw new OrderError('This promotion is not on the order');
+    const by = await this.authorise(Permission.DISCOUNT_APPLY, approval, staff);
+    const excluded = [...(order.promotions?.excluded ?? []), { promotionId, by, at: new Date(this.now()).toISOString() }];
+    return this.write(order.id, 'order.promotion_removed', () => {
+      this.db.prepare('UPDATE orders SET excluded_promotions = ? WHERE id = ?').run(JSON.stringify(excluded), order.id);
+      audit(this.db, 'order.promotion_removed', staff, { orderId, promotionId, approvedBy: by });
+    });
+  }
+
+  /** Puts a removed promotion back (it applies again if the order still qualifies). */
+  restorePromotion(orderId: string, promotionId: string): PosOrder {
+    const staff = this.requireStaff(Permission.ORDER_TAKE);
+    this.sellable();
+    const order = this.editable(orderId);
+    const excluded = (order.promotions?.excluded ?? []).filter((e) => e.promotionId !== promotionId);
+    return this.write(order.id, 'order.promotion_restored', () => {
+      this.db.prepare('UPDATE orders SET excluded_promotions = ? WHERE id = ?').run(JSON.stringify(excluded), order.id);
+      audit(this.db, 'order.promotion_restored', staff, { orderId, promotionId });
+    });
+  }
+
+  /** Coupon codes the customer gave. A promotion that needs a code applies only when it is here. */
+  setCouponCodes(orderId: string, codes: string[]): PosOrder {
+    const staff = this.requireStaff(Permission.ORDER_TAKE);
+    this.sellable();
+    const order = this.editable(orderId);
+    const clean = [...new Set(codes.map((c) => c.trim().toUpperCase()).filter(Boolean))];
+    if (clean.length > 5) throw new OrderError('At most 5 coupons on one order');
+    const bad = clean.find((c) => !COUPON.test(c));
+    if (bad) throw new OrderError(`"${bad}" is not a coupon code (letters, digits and -)`);
+    return this.write(order.id, 'order.coupons_changed', () => {
+      this.db.prepare('UPDATE orders SET coupon_codes = ? WHERE id = ?').run(JSON.stringify(clean), order.id);
+      audit(this.db, 'order.coupons_changed', staff, { orderId, codes: clean });
     });
   }
 
@@ -795,6 +859,7 @@ export class OrderService {
   }
 
   private recalculate(orderId: string, pack: CountryTaxPack): void {
+    this.applyPromotions(orderId);
     const order = this.get(orderId);
     const input = orderTaxInput(order);
     const result = calculateOrder(pack, input as OrderInput);
@@ -805,6 +870,164 @@ export class OrderService {
       .prepare('UPDATE orders SET net_minor = ?, tax_minor = ?, total_minor = ?, discount_minor = ?, tax_breakdown = ? WHERE id = ?')
       .run(result.netMinor, result.taxMinor, result.totalMinor, result.discountMinor, JSON.stringify(result.breakdown), orderId);
   }
+
+  /**
+   * Runs the promotion engine on the order: adds or takes away the free items
+   * promotions give, saves each line's promotion discount and what applied.
+   * The tax engine then works out tax on the discounted amounts as usual.
+   * With no fresh promotion list (24 hours without the cloud), promotions
+   * pause: free items they added come off and no promotion discount is given.
+   */
+  private applyPromotions(orderId: string): void {
+    const ctx = this.ctx();
+    const snap = ctx.promotions;
+    const row = this.db.prepare('SELECT coupon_codes, excluded_promotions, customer_id FROM orders WHERE id = ?').get(orderId) as Pick<OrderRow, 'coupon_codes' | 'excluded_promotions' | 'customer_id'>;
+    const couponCodes = JSON.parse(row.coupon_codes) as string[];
+    const excluded = JSON.parse(row.excluded_promotions) as OrderPromotions['excluded'];
+    const moment = localMoment(new Date(this.now()), ctx.timeZone);
+    const base: OrderPromotions = { applied: [], skipped: [], orderDiscountMinor: 0, totalDiscountMinor: 0, ...moment, couponCodes, excluded, paused: snap?.paused ?? 'NOT_LOADED' };
+
+    let result: PromotionResult | null = null;
+    if (snap && !snap.paused && snap.definitions.length) {
+      const menu = ctx.menu;
+      const categoryOf = (id: string) => menu.products.find((p) => p.id === id)?.categoryId;
+      const rewardPrices: Record<string, number> = {};
+      for (const d of snap.definitions) for (const t of rewardTargets(d.reward)) {
+        const p = t.productId ? menu.products.find((x) => x.id === t.productId) : undefined;
+        if (!p) continue;
+        const v = t.variantId ? p.variants.find((x) => x.id === t.variantId) : undefined;
+        rewardPrices[rewardPriceKey(p.id, t.variantId ?? null)] = v?.priceMinor ?? p.priceMinor;
+      }
+      const promoCtx = {
+        ...moment,
+        branchId: ctx.branchId,
+        customer: this.promotionCustomer(row.customer_id, orderId),
+        couponCodes,
+        usage: this.promotionUsage(snap, row.customer_id, orderId),
+        excludedPromotionIds: excluded.map((e) => e.promotionId),
+      };
+      // Free items: add or take away what the engine asks for, then run again (the second run agrees).
+      for (let round = 0; round < 3; round++) {
+        result = evaluatePromotions(snap.definitions, promotionLinesOf(this.get(orderId).lines, categoryOf), promoCtx, rewardPrices);
+        if (!this.syncRewardLines(orderId, result)) break;
+      }
+    } else {
+      this.syncRewardLines(orderId, null);
+    }
+
+    const discounts = result?.lineDiscounts ?? {};
+    const lines = this.get(orderId).lines;
+    const setLine = this.db.prepare('UPDATE order_lines SET promo_discount_minor = ? WHERE id = ?');
+    for (const l of lines) setLine.run(l.voidedAt ? 0 : (discounts[l.id] ?? 0), l.id);
+    const names = new Map((snap?.definitions ?? []).map((d) => [d.id, d.name]));
+    const promotions: OrderPromotions | null = result
+      ? {
+          ...base,
+          paused: null,
+          applied: result.applied.map((a) => ({ ...a, lines: a.lines.map((x) => ({ ...x })) })),
+          skipped: result.skipped.filter((x) => x.reason !== 'ITEMS_MISSING').map((x) => ({ ...x, name: names.get(x.promotionId) ?? '' })),
+          orderDiscountMinor: result.orderDiscountMinor,
+          totalDiscountMinor: result.totalDiscountMinor,
+        }
+      : base.paused === 'NOT_LOADED' && !snap?.pulledAt
+        ? null
+        : { ...base, paused: snap?.paused ?? null };
+    this.db.prepare('UPDATE orders SET promotions = ? WHERE id = ?').run(promotions ? JSON.stringify(promotions) : null, orderId);
+  }
+
+  /** Makes the order's free promotion items match the engine. Returns true when it changed anything. */
+  private syncRewardLines(orderId: string, result: PromotionResult | null): boolean {
+    const order = this.get(orderId);
+    const menu = this.ctx().menu;
+    const rewardLines = order.lines.filter((l) => l.rewardOf && !l.voidedAt);
+    // The engine lists only what must change. With no result (promotions paused), every free item goes.
+    const wanted = new Map<string, { promotionId: string; productId: string; variantId: string | null; quantity: number }>();
+    for (const c of result?.rewardLines ?? []) wanted.set(`${c.promotionId}|${rewardPriceKey(c.productId, c.variantId)}`, c);
+    if (!result) for (const l of rewardLines) wanted.set(`${l.rewardOf}|${rewardPriceKey(l.productId, l.variantId)}`, { promotionId: l.rewardOf!, productId: l.productId, variantId: l.variantId, quantity: 0 });
+    let changed = false;
+    for (const [key, want] of wanted) {
+      const have = rewardLines.filter((l) => `${l.rewardOf}|${rewardPriceKey(l.productId, l.variantId)}` === key);
+      let count = have.reduce((s, l) => s + l.quantity, 0);
+      if (count === want.quantity) continue;
+      changed = true;
+      // Too many: lower unsent lines first; a free item already sent to the kitchen is voided (the kitchen gets a cancel ticket).
+      for (const l of [...have].sort((a, b) => Number(!!a.sentAt) - Number(!!b.sentAt))) {
+        if (count <= want.quantity) break;
+        const remove = Math.min(l.quantity, count - want.quantity);
+        if (!l.sentAt && remove < l.quantity) this.db.prepare('UPDATE order_lines SET quantity = ? WHERE id = ?').run(l.quantity - remove, l.id);
+        else if (!l.sentAt) this.db.prepare('DELETE FROM order_lines WHERE id = ?').run(l.id);
+        else {
+          this.db.prepare('UPDATE order_lines SET voided_at = ?, voided_by = ?, void_reason = ? WHERE id = ?').run(new Date(this.now()).toISOString(), this.auth.current()?.staffId ?? 'system', 'Promotion no longer applies', l.id);
+          this.addTickets(orderId, 'CANCEL', [l]);
+        }
+        count -= l.sentAt ? l.quantity : remove;
+      }
+      // Too few: add more to an unsent free line, or a new line at the menu price (the promotion makes it free).
+      if (count < want.quantity) {
+        const unsent = have.find((l) => !l.sentAt);
+        if (unsent) {
+          this.db.prepare('UPDATE order_lines SET quantity = quantity + ? WHERE id = ?').run(want.quantity - count, unsent.id);
+          continue;
+        }
+        const product = menu.products.find((p) => p.id === want.productId);
+        if (!product) continue;
+        const variant = want.variantId ? product.variants.find((v) => v.id === want.variantId) : undefined;
+        if (product.variants.length && !variant) continue;
+        const position = (this.db.prepare('SELECT coalesce(max(position), 0) + 1 AS p FROM order_lines WHERE order_id = ?').get(orderId) as { p: number }).p;
+        this.db
+          .prepare(
+            `INSERT INTO order_lines (id, order_id, position, product_id, variant_id, name, variant_name, modifiers, quantity,
+               unit_price_minor, price_mode, tax_category, unit_code, kitchen_station, note, reward_of)
+             VALUES (?, ?, ?, ?, ?, ?, ?, '[]', ?, ?, ?, ?, ?, ?, NULL, ?)`,
+          )
+          .run(
+            uuidv7(this.now()), orderId, position, product.id, variant?.id ?? null, product.name, variant?.name ?? null, want.quantity - count,
+            variant?.priceMinor ?? product.priceMinor, product.priceMode, product.taxCategory, product.unitCode, product.kitchenStation, want.promotionId,
+          );
+      }
+    }
+    return changed;
+  }
+
+  /** The customer as promotions see them: groups, and paid orders before this one (the cloud's count or this till's, whichever is more). */
+  private promotionCustomer(customerId: string | null, orderId: string) {
+    if (!customerId) return null;
+    const c = this.db.prepare('SELECT paid_orders, segments FROM customer_cache WHERE id = ?').get(customerId) as { paid_orders: number | null; segments: string } | undefined;
+    const local = (this.db.prepare(`SELECT count(*) AS n FROM orders WHERE customer_id = ? AND status = 'PAID' AND id <> ?`).get(customerId, orderId) as { n: number }).n;
+    return { id: customerId, segments: JSON.parse(c?.segments ?? '[]') as string[], previousOrders: Math.max(c?.paid_orders ?? 0, local), loyaltyMember: false };
+  }
+
+  /**
+   * How much each promotion has been used: the cloud's count when the list
+   * was pulled, plus this till's paid orders since then. Per customer, this
+   * till's own orders. The cloud flags anything an offline till got wrong.
+   */
+  private promotionUsage(snap: PromotionSnapshot, customerId: string | null, orderId: string): Record<string, PromotionUsage> {
+    const usage: Record<string, PromotionUsage> = {};
+    for (const d of snap.definitions) usage[d.id] = { total: snap.cloudUsage[d.id]?.total ?? 0, byCustomer: 0, discountMinor: snap.cloudUsage[d.id]?.discountMinor ?? 0 };
+    const rows = this.db
+      .prepare(`SELECT customer_id, paid_at, promotions FROM orders WHERE status = 'PAID' AND promotions IS NOT NULL AND id <> ?`)
+      .all(orderId) as { customer_id: string | null; paid_at: string | null; promotions: string }[];
+    for (const r of rows) {
+      const p = JSON.parse(r.promotions) as OrderPromotions;
+      for (const a of p.applied) {
+        const u = usage[a.promotionId];
+        if (!u) continue;
+        if (snap.pulledAt && r.paid_at && r.paid_at >= snap.pulledAt) {
+          u.total++;
+          u.discountMinor += a.discountMinor;
+        }
+        if (customerId && r.customer_id === customerId) u.byCustomer++;
+      }
+    }
+    return usage;
+  }
+}
+
+function rewardTargets(reward: PromotionReward): PromotionTarget[] {
+  if (reward.kind === 'BUY_GET') return [...reward.buy, ...reward.get];
+  if (reward.kind === 'COMBO') return reward.components.flatMap((c) => c.targets);
+  return reward.targets;
 }
 
 function toTicket(t: TicketRow): KitchenTicket {
@@ -852,6 +1075,7 @@ function toOrder(r: OrderRow, lines: LineRow[], payments: PaymentRow[], tickets:
     shiftId: r.shift_id,
     kitchenTickets: tickets.map(toTicket),
     invoiceRequest: r.invoice_request ? (JSON.parse(r.invoice_request) as InvoiceRequest) : null,
+    promotions: r.promotions ? (JSON.parse(r.promotions) as OrderPromotions) : null,
     payments: payments.map((p) => ({
       id: p.id,
       method: p.method,
@@ -887,6 +1111,8 @@ function toOrder(r: OrderRow, lines: LineRow[], payments: PaymentRow[], tickets:
       sentAt: l.sent_at,
       voidedAt: l.voided_at,
       voidReason: l.void_reason,
+      rewardOf: l.reward_of ?? null,
+      promoDiscountMinor: l.promo_discount_minor ?? 0,
     })),
   };
 }

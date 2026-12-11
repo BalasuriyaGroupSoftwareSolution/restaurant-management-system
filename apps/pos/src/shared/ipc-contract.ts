@@ -36,6 +36,10 @@ export const IpcChannel = {
   ORDER_VOID_LINE: 'pos:order-void-line',
   ORDER_LINE_DISCOUNT: 'pos:order-line-discount',
   ORDER_DISCOUNT: 'pos:order-discount',
+  ORDER_REMOVE_PROMOTION: 'pos:order-remove-promotion',
+  ORDER_RESTORE_PROMOTION: 'pos:order-restore-promotion',
+  ORDER_COUPONS: 'pos:order-coupons',
+  PROMOTION_STATUS: 'pos:promotion-status',
   ORDER_SEND: 'pos:order-send',
   ORDER_VOID: 'pos:order-void',
   PAY: 'pos:pay',
@@ -221,6 +225,12 @@ export interface DineflowBridge {
     setOrderDiscount(orderId: string, discount: OrderDiscountInput, approval?: Approval): Promise<OrderResult>;
     sendToKitchen(orderId: string): Promise<OrderResult>;
     voidOrder(orderId: string, reason: string, approval?: Approval): Promise<OrderResult>;
+    /** Automatic promotions: take one off the order (discount rights or a manager's PIN), or put it back. */
+    removePromotion(orderId: string, promotionId: string, approval?: Approval): Promise<OrderResult>;
+    restorePromotion(orderId: string, promotionId: string): Promise<OrderResult>;
+    setCouponCodes(orderId: string, codes: string[]): Promise<OrderResult>;
+    /** How many promotions the till has, and whether they are paused (no fresh list for 24 hours). */
+    promotionStatus(): Promise<{ count: number; paused: 'STALE' | 'NOT_LOADED' | null; pulledAt: string | null }>;
   };
   payments: {
     pay(orderId: string, input: PayInput): Promise<PayResult>;

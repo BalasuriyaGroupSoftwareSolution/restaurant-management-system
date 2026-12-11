@@ -41,6 +41,23 @@ export function orderSnapshotProblem(p: unknown, aggregateId: string): string | 
     if (!isInt(l.quantity, 1) || !isInt(l.unitPriceMinor) || !isInt(l.lineDiscountMinor)) return `lines[${i}] amounts`;
     if (l.priceMode !== 'INCLUSIVE' && l.priceMode !== 'EXCLUSIVE') return `lines[${i}].priceMode`;
     if (!isStr(l.taxCategory, 32)) return `lines[${i}].taxCategory`;
+    if (l.promoDiscountMinor !== undefined && !isInt(l.promoDiscountMinor)) return `lines[${i}].promoDiscountMinor`;
+    if (l.rewardOf !== undefined && !isOptStr(l.rewardOf, 36)) return `lines[${i}].rewardOf`;
+    if (l.modifiers !== undefined && !Array.isArray(l.modifiers)) return `lines[${i}].modifiers`;
+  }
+  // Automatic promotions arrive from Stage 7 tills (customer intelligence).
+  if (o.promotions !== undefined && o.promotions !== null) {
+    const pr = o.promotions as Record<string, unknown>;
+    if (typeof pr !== 'object' || !Array.isArray(pr.applied) || pr.applied.length > 50) return 'promotions';
+    if (!isInt(pr.orderDiscountMinor) || !isInt(pr.totalDiscountMinor)) return 'promotions amounts';
+    if (typeof pr.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(pr.date) || typeof pr.time !== 'string' || !/^\d{2}:\d{2}$/.test(pr.time)) return 'promotions.date';
+    if (!isInt(pr.weekday) || (pr.weekday as number) > 6) return 'promotions.weekday';
+    if (!Array.isArray(pr.couponCodes) || pr.couponCodes.length > 10 || !pr.couponCodes.every((c) => isStr(c, 32))) return 'promotions.couponCodes';
+    for (const [i, raw] of (pr.applied as unknown[]).entries()) {
+      const a = raw as Record<string, unknown>;
+      if (typeof a !== 'object' || a === null || !isStr(a.promotionId, 36) || !isInt(a.version, 1) || !isStr(a.name, 120)) return `promotions.applied[${i}]`;
+      if (!isInt(a.discountMinor) || !isInt(a.freeUnits) || !isOptStr(a.couponCode ?? null, 32)) return `promotions.applied[${i}] amounts`;
+    }
   }
   // Payments arrive from Stage 8 tills; older tills do not send them.
   if (o.payments !== undefined) {

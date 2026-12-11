@@ -9,6 +9,7 @@ import { PosService } from './pos/pos-service.js';
 import { CloudClient } from './cloud/cloud-client.js';
 import type { CardProvider, CardResult } from './pos/card-provider.js';
 import { createServer, type AddressInfo } from 'node:net';
+import type { PromotionDefinition, PromotionFeed } from '@dineflow/promotion-core';
 
 /** Stands in for Windows DPAPI: a per-"PC" XOR key. Another FakeProtector cannot read this one's data. */
 export class FakeProtector implements Protector {
@@ -120,6 +121,9 @@ export class FakeCloud {
   invoiceDocs = new Map<string, TaxDocumentView[]>();
   invoiceProblem: string | null = null;
   customers = new Map<string, CustomerRecord>();
+  /** Approved promotions the fake cloud sends to tills, and their usage. */
+  promotions: PromotionDefinition[] = [];
+  promotionUsage: PromotionFeed['usage'] = {};
   /** Purchase summaries the fake cloud answers with, by customer id. */
   summaries = new Map<string, CustomerSummary>();
   private clock = Date.parse('2026-12-01T00:00:00.000Z');
@@ -156,6 +160,7 @@ export class FakeCloud {
         return json(401, { message: 'Invalid device credentials' });
       }
       if (u.endsWith('/terminals/me/staff')) return json(200, this.snapshot);
+      if (u.endsWith('/sync/promotions')) return json(200, { promotions: this.promotions, usage: this.promotionUsage, serverTime: new Date().toISOString() } satisfies PromotionFeed);
       const summary = /\/sync\/customers\/([^/?]+)\/summary$/.exec(u);
       if (summary) {
         const id = decodeURIComponent(summary[1]!);

@@ -53,6 +53,46 @@ export interface PosOrderLine {
   sentAt: string | null;
   voidedAt: string | null;
   voidReason: string | null;
+  /** A free item the till added for this promotion (Stage 7). It cannot be changed by hand. */
+  rewardOf?: string | null;
+  /** Automatic promotion discount on this line, on top of any manual line discount. */
+  promoDiscountMinor?: number;
+}
+
+/** One promotion the till applied to an order. */
+export interface OrderAppliedPromotion {
+  promotionId: string;
+  version: number;
+  name: string;
+  type: string;
+  discountMinor: number;
+  orderDiscountMinor: number;
+  freeUnits: number;
+  times: number;
+  couponCode: string | null;
+  lines: { lineId: string; units: number; discountMinor: number }[];
+}
+
+/**
+ * Automatic promotions on an order (Stage 7), as the till worked them out.
+ * The cloud runs the same engine on the same moment and flags any difference.
+ */
+export interface OrderPromotions {
+  applied: OrderAppliedPromotion[];
+  /** Promotions that looked possible but did not apply, and why (shown to the cashier). */
+  skipped: { promotionId: string; name: string; reason: string }[];
+  /** Part of the order discount that came from promotions (added to any manual one). */
+  orderDiscountMinor: number;
+  totalDiscountMinor: number;
+  /** The branch-local moment the engine used. */
+  date: string;
+  time: string;
+  weekday: number;
+  couponCodes: string[];
+  /** Taken off by a manager. */
+  excluded: { promotionId: string; by: string; at: string }[];
+  /** Why promotions were not applied at all: the till has no fresh promotion list. */
+  paused: 'STALE' | 'NOT_LOADED' | null;
 }
 
 /**
@@ -103,6 +143,8 @@ export interface PosOrder {
    * reaches it. Missing on orders from tills older than Stage 10.
    */
   invoiceRequest?: InvoiceRequest | null;
+  /** Automatic promotions (Stage 7). Missing on orders from older tills. */
+  promotions?: OrderPromotions | null;
 }
 
 /** A customer's request for an invoice, taken at the till and issued by the cloud. */
@@ -214,19 +256,31 @@ export interface ShiftTotals {
  * What the tax engine needs from an order. The till and the cloud both use
  * this, so the cloud's check of a till's totals uses exactly the same input.
  */
+/**
+ * What the tax engine gets for an order. Promotions only add discounts:
+ * a line's promotion discount is added to its manual one, and the promotion
+ * order discount is added to the manual order discount as one amount. The tax
+ * engine stays the only place tax is worked out.
+ */
 export function orderTaxInput(order: PosOrder) {
-  return {
-    date: order.businessDate,
-    orderDiscount: order.orderDiscount,
-    lines: order.lines
-      .filter((l) => !l.voidedAt)
-      .map((l) => ({
-        id: l.id,
-        quantity: l.quantity,
-        unitPriceMinor: l.unitPriceMinor,
-        priceMode: l.priceMode as 'INCLUSIVE' | 'EXCLUSIVE',
-        taxCategory: l.taxCategory,
-        lineDiscountMinor: l.lineDiscountMinor,
-      })),
-  };
+  const lines = order.lines
+    .filter((l) => !l.voidedAt)
+    .map((l) => ({
+      id: l.id,
+      quantity: l.quantity,
+      unitPriceMinor: l.unitPriceMinor,
+      priceMode: l.priceMode as 'INCLUSIVE' | 'EXCLUSIVE',
+      taxCategory: l.taxCategory,
+      lineDiscountMinor: Math.min(l.quantity * l.unitPriceMinor, l.lineDiscountMinor + (l.promoDiscountMinor ?? 0)),
+    }));
+  const promoOrder = order.promotions?.orderDiscountMinor ?? 0;
+  let orderDiscount = order.orderDiscount;
+  if (promoOrder > 0) {
+    const base = lines.reduce((s, l) => s + l.quantity * l.unitPriceMinor - l.lineDiscountMinor, 0);
+    const d = order.orderDiscount;
+    // Same rounding as the tax engine: half up.
+    const manual = !d ? 0 : d.type === 'AMOUNT' ? d.amountMinor : Number((BigInt(base) * BigInt(d.basisPoints) + 5000n) / 10000n);
+    orderDiscount = { type: 'AMOUNT', amountMinor: Math.min(base, manual + promoOrder) };
+  }
+  return { date: order.businessDate, orderDiscount, lines };
 }

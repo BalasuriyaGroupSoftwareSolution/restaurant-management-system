@@ -270,3 +270,23 @@ export const PromoCheck = {
   NotChecked: 'NOT_CHECKED',
 } as const;
 export type PromoCheck = (typeof PromoCheck)[keyof typeof PromoCheck];
+
+/** What a till downloads: the promotions it may apply, and how much each has been used (GET /sync/promotions). */
+export interface PromotionFeed {
+  promotions: PromotionDefinition[];
+  /** Counted by the cloud from synced orders. The till adds its own orders not yet sent. */
+  usage: Record<string, { total: number; discountMinor: number }>;
+  serverTime: string;
+}
+
+/** An order line as the till saves it, enough to build the engine's lines on the till and in the cloud alike. */
+export interface OrderLineForPromotions {
+  id: string;
+  productId: string;
+  variantId: string | null;
+  quantity: number;
+  unitPriceMinor: number;
+  modifiers: { priceMinor: number }[];
+  voidedAt: string | null;
+  rewardOf?: string | null;
+}

@@ -17,6 +17,7 @@ import { SyncEventEntity } from './entities/sync-event.entity.js';
 import { TaxDocumentsModule } from '../tax-documents/tax-documents.module.js';
 import { BackOfficeModule } from '../back-office/back-office.module.js';
 import { CustomerSyncService } from './customer-sync.service.js';
+import { PromotionsModule } from '../promotions/promotions.module.js';
 
 /** POS tills: the menu feed (/sync/pull, Stage 5) and order upload (/sync/push, Stage 7). */
 @Module({
@@ -25,6 +26,7 @@ import { CustomerSyncService } from './customer-sync.service.js';
     CatalogModule,
     TaxDocumentsModule,
     BackOfficeModule,
+    PromotionsModule,
     TypeOrmModule.forFeature([
       TenantEntity,
       BranchEntity,

@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type ComponentType } from 'react';
-import { Armchair, Bike, ChefHat, CreditCard, Minus, Pencil, Plus, Printer, ReceiptText, Search, ShoppingBag, Trash2, UserRound, X } from 'lucide-react';
+import { Armchair, Bike, ChefHat, CreditCard, Gift, Minus, Pencil, Plus, Printer, ReceiptText, Search, ShoppingBag, Trash2, UserRound, X } from 'lucide-react';
+import { PromotionsPanel } from './PromotionsPanel';
 import { findVariant, type BranchMenu, type BranchMenuProduct, type BranchMenuVariant, type CustomerRecord } from '@dineflow/shared-types';
 import { formatMinor } from '@dineflow/tax-core';
 import type { InvoiceOutcome, PayResult, StaffTile } from '../../shared/ipc-contract';
@@ -586,6 +587,11 @@ function Cart({
               <span className="text-sm font-semibold">
                 {l.quantity} × {l.name}
                 {l.sentAt && !l.voidedAt && <span className="ml-1 text-[10px] font-bold text-emerald-600">✓ SENT</span>}
+                {l.rewardOf && !l.voidedAt && (
+                  <span className="ml-1 inline-flex items-center gap-0.5 rounded-md bg-emerald-50 px-1 text-[10px] font-bold text-emerald-700" data-testid="line-free">
+                    <Gift size={11} /> FREE
+                  </span>
+                )}
               </span>
               <span className="text-sm font-bold">{money(l.totalMinor)}</span>
             </div>
@@ -600,7 +606,8 @@ function Cart({
             )}
             {l.modifiers.length > 0 && <div className="text-xs text-gray-500">+ {l.modifiers.map((m) => m.name).join(', ')}</div>}
             {l.note && <div className="text-xs text-gray-500 italic">{l.note}</div>}
-            {!l.voidedAt && editable && (
+            {!l.voidedAt && !l.rewardOf && (l.promoDiscountMinor ?? 0) > 0 && <div className="text-xs font-semibold text-emerald-700">Promotion −{money(l.promoDiscountMinor ?? 0)}</div>}
+            {!l.voidedAt && editable && !l.rewardOf && (
               <div className="mt-1.5 flex items-center gap-1.5">
                 {!l.sentAt && (
                   <>
@@ -644,6 +651,7 @@ function Cart({
             )}
           </li>
         ))}
+        <PromotionsPanel order={order} money={money} editable={editable} apply={apply} />
       </ul>
       <div className="space-y-2 border-t bg-gray-50 p-4 text-sm">
         <dl className="grid grid-cols-2 gap-1">

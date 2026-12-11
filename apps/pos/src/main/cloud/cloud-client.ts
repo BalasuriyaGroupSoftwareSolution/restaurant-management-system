@@ -1,3 +1,4 @@
+import type { PromotionFeed } from '@dineflow/promotion-core';
 import { DEVICE_AUTH_SCHEME, type PosUpdateManifest, type SyncPullResponse, type SyncPushEvent, type SyncPushResponse, type CustomerRecord, type CustomerSummary, type TerminalPairingResult, type TaxDocumentView, type TerminalStaffSnapshot } from '@dineflow/shared-types';
 
 /** The cloud said this till's credentials are no longer valid (disabled, lost or unpaired). */
@@ -100,6 +101,11 @@ export class CloudClient {
     const query = new URLSearchParams({ limit: '500' });
     if (cursor) query.set('cursor', cursor);
     return this.request<SyncPullResponse>(`${creds.apiUrl}/sync/pull?${query}`, { headers: this.auth(creds) }, true);
+  }
+
+  /** The approved promotions this till may apply, with usage (Stage 7). */
+  promotions(creds: DeviceCredentials): Promise<PromotionFeed> {
+    return this.request<PromotionFeed>(`${creds.apiUrl}/sync/promotions`, { headers: this.auth(creds) }, true);
   }
 
   /** All customers, or only those changed after `since` (the newest updatedAt the till already has). */

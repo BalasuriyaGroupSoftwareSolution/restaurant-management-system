@@ -26,6 +26,7 @@ import type { SyncPushEventDto } from './sync-push.dto.js';
 import { TaxDocumentService } from '../tax-documents/tax-document.service.js';
 import { StockService } from '../back-office/stock.service.js';
 import { findCustomerForOrder } from '../customers/customer-records.js';
+import { PromotionCheckService } from '../promotions/promotion-check.service.js';
 
 /**
  * Receives the changes a till saved while it took orders (POST /sync/push).
@@ -49,6 +50,7 @@ export class SyncPushService {
     @InjectRepository(BranchEntity) private readonly branches: Repository<BranchEntity>,
     private readonly taxDocs: TaxDocumentService,
     private readonly stock: StockService,
+    private readonly promotions: PromotionCheckService,
   ) {}
 
   async push(terminal: TerminalEntity, events: SyncPushEventDto[]): Promise<SyncPushResponse> {
@@ -102,6 +104,8 @@ export class SyncPushService {
       openedAt: o.openedAt,
       version: o.version,
       taxCheck: o.taxCheck,
+      promoCheck: o.promoCheck,
+      promoDiscountMinor: o.snapshot.promotions?.totalDiscountMinor ?? 0,
       updatedAt: o.updatedAt,
     }));
   }
@@ -182,6 +186,7 @@ export class SyncPushService {
       taxCheckDetail: check.detail,
     });
     await m.save(row);
+    await this.promotions.afterOrder(m, row, order);
     await this.taxDocs.recordTillRequest(m, row);
     return { status: SyncPushStatus.Applied };
   }

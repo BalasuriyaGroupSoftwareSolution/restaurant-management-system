@@ -4,7 +4,7 @@ import { dirname, join } from 'node:path';
 import { POS_MAX_OFFLINE_HOURS } from '@dineflow/shared-types';
 import type { ActionResult, CustomerSummaryResult, PosState, SellBlock } from '../../shared/ipc-contract.js';
 import { audit, getMeta, openPosDatabase, setMeta, type PosDatabase } from '../db/database.js';
-import { CloudClient, CloudRequestError, CloudUnreachableError, DeviceRevokedError, type CustomerInput } from '../cloud/cloud-client.js';
+import { CloudClient, CloudRequestError, CloudUnreachableError, DeviceRevokedError, type CustomerInput, type DeviceCredentials } from '../cloud/cloud-client.js';
 import { PosUpdater } from '../cloud/pos-updater.js';
 import type { KeyStore } from '../secrets.js';
 import { TerminalStore } from './terminal-store.js';
@@ -14,6 +14,7 @@ import { BackupService } from './backup.js';
 import { MenuSync } from '../cloud/menu-sync.js';
 import { CustomerDirectory } from '../cloud/customer-directory.js';
 import { localCustomerSummary } from './customer-summary.js';
+import { PromotionCache } from './promotion-cache.js';
 import { OutboxPusher } from '../cloud/outbox-push.js';
 import { POS_TAX_PACKS } from './tax-packs.js';
 import { OrderError, OrderService, type OrderContext } from './order-service.js';
@@ -68,6 +69,7 @@ export class PosService {
   private auth: PinAuth;
   private menus: MenuSync;
   private customers: CustomerDirectory;
+  private promotions: PromotionCache;
   private outbox: OutboxPusher;
   private orderService: OrderService;
   private shiftService: ShiftService;
@@ -94,6 +96,7 @@ export class PosService {
     this.auth = new PinAuth(this.db, this.now);
     this.menus = new MenuSync(this.db, this.cloud);
     this.customers = new CustomerDirectory(this.db, this.cloud, this.now);
+    this.promotions = new PromotionCache(this.db, this.cloud);
     this.outbox = new OutboxPusher(this.db, this.cloud, this.now);
     this.orderService = this.makeOrders();
     this.shiftService = this.makeShifts();
@@ -145,6 +148,8 @@ export class PosService {
       online: this.online,
       currencyCode: settings.currencyCode,
       cards: this.options.cards ?? new NoCardProvider(),
+      branchId: state.terminal.branchId,
+      promotions: this.promotions.snapshot(this.now()),
     };
   }
 
@@ -552,6 +557,7 @@ export class PosService {
       saveStaffSnapshot(this.db, snapshot);
       setMeta(this.db, 'last_check_in_at', new Date(this.now()).toISOString());
       await this.menus.pull(creds, new Date(this.now()));
+      await this.pullPromotions(creds);
       try {
         await this.customers.sync(this.terminals.get()!.tenantId, creds);
       } catch (error) {
@@ -614,6 +620,7 @@ export class PosService {
     if (!creds) return { ok: false, message: 'This till is not paired' };
     try {
       await this.menus.pull(creds, new Date(this.now()));
+      await this.pullPromotions(creds);
       const terminal = this.terminals.get();
       if (terminal) {
         try {
@@ -633,6 +640,24 @@ export class PosService {
       if (error instanceof CloudUnreachableError) this.online = false;
       return { ok: false, message: describe(error) };
     }
+  }
+
+  /**
+   * Refreshes the approved promotions. A failure leaves the last list in
+   * place; after 24 hours without a fresh one the till stops applying them.
+   */
+  private async pullPromotions(creds: DeviceCredentials): Promise<void> {
+    try {
+      await this.promotions.pull(creds, new Date(this.now()));
+    } catch (error) {
+      if (error instanceof DeviceRevokedError) throw error;
+    }
+  }
+
+  /** Whether automatic promotions are on, for the status bar. */
+  promotionStatus(): { count: number; paused: 'STALE' | 'NOT_LOADED' | null; pulledAt: string | null } {
+    const s = this.promotions.snapshot(this.now());
+    return { count: s.definitions.length, paused: s.paused, pulledAt: s.pulledAt };
   }
 
   searchCustomers(query: string): CustomerRecord[] {
@@ -664,6 +689,8 @@ export class PosService {
       try {
         const summary = await this.cloud.customerSummary(creds, customer.id);
         this.online = true;
+        // Kept for first-purchase promotions when the till is offline later.
+        this.db.prepare('UPDATE customer_cache SET paid_orders = ?, segments = ? WHERE id = ?').run(summary.orders, JSON.stringify(summary.segments ?? []), customer.id);
         return { ok: true, summary };
       } catch (error) {
         if (error instanceof DeviceRevokedError) {
@@ -764,6 +791,7 @@ export class PosService {
       this.terminals = new TerminalStore(this.db, this.options.keys);
       this.auth = new PinAuth(this.db, this.now);
       this.menus = new MenuSync(this.db, this.cloud);
+      this.promotions = new PromotionCache(this.db, this.cloud);
       this.outbox = new OutboxPusher(this.db, this.cloud, this.now);
       this.orderService = this.makeOrders();
       this.shiftService = this.makeShifts();

@@ -78,7 +78,7 @@ export class SalesOrderEntity extends TenantOwnedEntity {
 
   /** When the check did not agree: the discount the till gave and the one the cloud worked out. */
   @Column({ type: 'jsonb', nullable: true })
-  promoCheckDetail!: { tillDiscountMinor: number; cloudDiscountMinor: number; promotionIds: string[] } | null;
+  promoCheckDetail!: { tillDiscountMinor: number; cloudDiscountMinor?: number; differences?: { promotion: string; till: number; cloud: number }[]; unknownVersions?: string[] } | null;
 
   /** The restaurant's trading day in its own time zone (YYYY-MM-DD). */
   @Column({ type: 'date' })
