@@ -13,6 +13,7 @@ export const PORTAL_ROUTES = {
   PROMOTION_NEW: 'promotions/new',
   PROMOTION: 'promotions/all/:id',
   PROMOTION_EDIT: 'promotions/all/:id/edit',
+  PROMOTION_SUGGESTIONS: 'promotions/suggestions',
   TAX_DOCUMENTS: 'tax-documents',
   REPORTS: 'reports',
   STOCK: 'stock',

@@ -13,6 +13,7 @@ import {
   CUSTOMER_INTELLIGENCE_JOB,
 } from './scheduler.queue.js';
 import { CustomerIntelligenceService } from '../customers/customer-intelligence.service.js';
+import { RecommendationsService } from '../promotions/recommendations.service.js';
 import { LifecycleService } from '../platform/lifecycle.service.js';
 import { BackupService } from '../platform/backup.service.js';
 
@@ -32,6 +33,7 @@ export class SchedulerProcessor extends WorkerHost {
     private readonly lifecycle: LifecycleService,
     private readonly backups: BackupService,
     private readonly customers: CustomerIntelligenceService,
+    private readonly recommendations: RecommendationsService,
   ) {
     super();
   }
@@ -72,6 +74,9 @@ export class SchedulerProcessor extends WorkerHost {
         case CUSTOMER_INTELLIGENCE_JOB: {
           const done = await this.customers.refreshAll();
           this.logger.log(`Customer figures refreshed: ${done.customers} customers in ${done.tenants} tenants`);
+          // Then offer suggestions from the fresh figures; managers approve them in the back office.
+          const suggested = await this.recommendations.generateAll();
+          this.logger.log(`New offer suggestions: ${suggested}`);
           break;
         }
         default:

@@ -230,10 +230,60 @@ runE2e('Customer figures and groups (e2e)', () => {
     expect(walkIn.totals.discountMinor).toBe(0);
   });
 
+  it('suggests personal offers; a manager approves one into a promotion for that customer only', async () => {
+    const intel = app.get(CustomerIntelligenceService);
+    // Three recent paid rice orders and a birthday in 5 days.
+    const today = new Date().toISOString().slice(0, 10);
+    const birthday = new Date(Date.now() + 5 * DAY).toISOString().slice(5, 10);
+    await api().patch(`/customers/${customerId}`).set(as(owner, tenantId)).send({ dateOfBirth: `1990-${birthday}` }).expect(200);
+    await push(order(6, 8));
+    await intel.refreshCustomers(tenantId, [customerId]);
+
+    const made = (await api().post('/customer-recommendations/generate').set(as(owner, tenantId)).expect(201)).body;
+    expect(made.created).toBe(2);
+    const again = (await api().post('/customer-recommendations/generate').set(as(owner, tenantId)).expect(201)).body;
+    expect(again.created).toBe(0); // one open suggestion of each kind per customer
+
+    const list = (await api().get('/customer-recommendations').set(as(owner, tenantId)).expect(200)).body as { id: string; kind: string; reason: string; offer: string; estimatedCostMinor: number; customerName: string }[];
+    expect(list.map((r) => r.kind).sort()).toEqual(['BIRTHDAY', 'FAVOURITE_ITEM']);
+    const fav = list.find((r) => r.kind === 'FAVOURITE_ITEM')!;
+    expect(fav).toMatchObject({ customerName: 'Saman Perera', reason: 'Bought Fried rice in 4 of 4 orders' });
+    expect(fav.offer).toBe('10% off Fried rice, up to 3 times');
+    expect(fav.estimatedCostMinor).toBeGreaterThan(0);
+
+    // A cashier cannot approve; the manager approves at 15% instead of 10%.
+    const cashier = await makeUser(app, 'ci-cashier@example.com');
+    await api().post('/staff').set(as(owner, tenantId)).send({ displayName: 'Kamal', role: 'CASHIER', userEmail: cashier.email }).expect(201);
+    await api().post(`/customer-recommendations/${fav.id}/approve`).set(as(cashier, tenantId)).send({}).expect(403);
+    await api().post(`/customer-recommendations/${fav.id}/approve`).set(as(owner, tenantId)).send({ percentBp: 9000 }).expect(400);
+    const approved = (await api().post(`/customer-recommendations/${fav.id}/approve`).set(as(owner, tenantId)).send({ percentBp: 1500, note: 'Good customer' }).expect(201)).body;
+    expect(approved).toMatchObject({ status: 'APPROVED', decisionNote: 'Good customer' });
+    await api().post(`/customer-recommendations/${fav.id}/approve`).set(as(owner, tenantId)).send({}).expect(409);
+
+    // The promotion is on, for this customer only, and reaches the till.
+    const promo = (await api().get(`/promotions/${approved.promotionId}`).set(as(owner, tenantId)).expect(200)).body;
+    expect(promo).toMatchObject({ status: 'ACTIVE', customerIds: [customerId], startsOn: today, maxPerCustomer: 3, reward: { scope: 'ITEMS', percentBp: 1500 } });
+    expect(promo.name).toContain('15% off Fried rice');
+    const feed = (await api().get('/sync/promotions').set('Authorization', till).expect(200)).body as { promotions: { id: string }[] };
+    expect(feed.promotions.map((p) => p.id)).toContain(approved.promotionId);
+
+    const birthdayOne = list.find((r) => r.kind === 'BIRTHDAY')!;
+    const rejected = (await api().post(`/customer-recommendations/${birthdayOne.id}/reject`).set(as(owner, tenantId)).send({ note: 'Not this year' }).expect(201)).body;
+    expect(rejected).toMatchObject({ status: 'REJECTED', promotionId: null });
+    // Decided ones are not suggested again for 30 days.
+    expect((await api().post('/customer-recommendations/generate').set(as(owner, tenantId)).expect(201)).body.created).toBe(0);
+    expect((await api().get('/customer-recommendations/summary').set(as(owner, tenantId)).expect(200)).body).toEqual({ pending: 0, approved: 1 });
+    const audit = (await db().query(`SELECT action FROM audit_log WHERE "tenantId" = $1 AND "entityType" = 'customer_recommendation' ORDER BY "createdAt"`, [tenantId])) as { action: string }[];
+    expect(audit.map((a) => a.action)).toEqual(['recommendation.approved', 'recommendation.rejected']);
+  });
+
   it('another restaurant sees none of it', async () => {
     const theirs = (await api().get('/customer-segments').set(as(other, otherTenantId)).expect(200)).body as { key: string; members: number }[];
     expect(theirs.every((g) => g.members === 0)).toBe(true);
     expect((await api().get('/customer-segments/REGULAR/members').set(as(other, otherTenantId)).expect(200)).body).toEqual([]);
+    expect((await api().get('/customer-recommendations?status=ALL').set(as(other, otherTenantId)).expect(200)).body).toEqual([]);
+    const mine = (await api().get('/customer-recommendations?status=ALL').set(as(owner, tenantId)).expect(200)).body as { id: string }[];
+    await api().post(`/customer-recommendations/${mine[0]!.id}/reject`).set(as(other, otherTenantId)).send({}).expect(404);
     await api().get('/customer-segments').set(as(owner, otherTenantId)).expect(403);
   });
 });

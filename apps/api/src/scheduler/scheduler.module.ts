@@ -8,6 +8,7 @@ import { getBullQueuePrefix } from '../config/redis.config.js';
 import { EmailModule } from '../email/email.module.js';
 import { PlatformModule } from '../platform/platform.module.js';
 import { CustomersModule } from '../customers/customers.module.js';
+import { PromotionsModule } from '../promotions/promotions.module.js';
 
 @Module({
   imports: [
@@ -22,6 +23,7 @@ import { CustomersModule } from '../customers/customers.module.js';
     EmailModule,
     PlatformModule,
     CustomersModule,
+    PromotionsModule,
   ],
   providers: [SchedulerService, SchedulerProcessor],
   exports: [SchedulerService],

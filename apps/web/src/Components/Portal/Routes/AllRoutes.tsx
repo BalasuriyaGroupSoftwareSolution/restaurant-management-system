@@ -19,6 +19,7 @@ import { PromotionDashboardPage } from '../Promotions/PromotionDashboardPage';
 import { PromotionListPage } from '../Promotions/PromotionListPage';
 import { PromotionFormPage } from '../Promotions/PromotionFormPage';
 import { PromotionDetailPage } from '../Promotions/PromotionDetailPage';
+import { RecommendationsPage } from '../Promotions/RecommendationsPage';
 import { PlatformTenantsPage } from '../Platform/PlatformTenantsPage';
 import { PlatformTenantPage } from '../Platform/PlatformTenantPage';
 import { PlatformPlansPage } from '../Platform/PlatformPlansPage';
@@ -54,6 +55,7 @@ export function AllRoutes() {
         <Route path={PORTAL_ROUTES.PROMOTION_NEW} element={<PromotionFormPage />} />
         <Route path={PORTAL_ROUTES.PROMOTION} element={<PromotionDetailPage />} />
         <Route path={PORTAL_ROUTES.PROMOTION_EDIT} element={<PromotionFormPage key="edit" />} />
+        <Route path={PORTAL_ROUTES.PROMOTION_SUGGESTIONS} element={<RecommendationsPage />} />
         <Route path={PORTAL_ROUTES.TAX_DOCUMENTS} element={<TaxDocumentsPage />} />
         <Route path={PORTAL_ROUTES.REPORTS} element={<ReportsPage />} />
         <Route path={PORTAL_ROUTES.STOCK} element={<StockPage />} />

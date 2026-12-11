@@ -26,7 +26,7 @@ import {
   TicketPercent,
   Users,
   UtensilsCrossed,
-  type LucideIcon, UsersRound } from 'lucide-react';
+  type LucideIcon, UsersRound, Lightbulb } from 'lucide-react';
 import { useAuth } from '../../../Context/useAuth';
 import { Avatar } from '../../Common/Avatar/Avatar';
 import { PORTAL_ROUTES } from '../Routes/definitions/portal-routes.def';
@@ -64,6 +64,7 @@ const NAV: NavGroup[] = [
       { to: PORTAL_ROUTES.PROMOTIONS, label: 'Promotion dashboard', icon: BadgePercent },
       { to: PORTAL_ROUTES.PROMOTIONS_ALL, label: 'All promotions', icon: TicketPercent },
       { to: PORTAL_ROUTES.PROMOTION_NEW, label: 'Create promotion', icon: Plus },
+      { to: PORTAL_ROUTES.PROMOTION_SUGGESTIONS, label: 'Offer suggestions', icon: Lightbulb },
     ],
   },
   {
