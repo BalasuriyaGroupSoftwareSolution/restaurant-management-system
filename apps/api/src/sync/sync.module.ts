@@ -6,12 +6,17 @@ import { TenantEntity } from '../tenancy/entities/tenant.entity.js';
 import { BranchEntity } from '../tenancy/entities/branch.entity.js';
 import { SyncService } from './sync.service.js';
 import { SyncPushService } from './sync-push.service.js';
-import { BranchOrdersController, BranchShiftsController, SyncController } from './sync.controller.js';
+import {
+  BranchOrdersController,
+  BranchShiftsController,
+  SyncController,
+} from './sync.controller.js';
 import { TillShiftEntity } from './entities/till-shift.entity.js';
 import { SalesOrderEntity } from './entities/sales-order.entity.js';
 import { SyncEventEntity } from './entities/sync-event.entity.js';
 import { TaxDocumentsModule } from '../tax-documents/tax-documents.module.js';
 import { BackOfficeModule } from '../back-office/back-office.module.js';
+import { CustomerSyncService } from './customer-sync.service.js';
 
 /** POS tills: the menu feed (/sync/pull, Stage 5) and order upload (/sync/push, Stage 7). */
 @Module({
@@ -20,10 +25,16 @@ import { BackOfficeModule } from '../back-office/back-office.module.js';
     CatalogModule,
     TaxDocumentsModule,
     BackOfficeModule,
-    TypeOrmModule.forFeature([TenantEntity, BranchEntity, SalesOrderEntity, SyncEventEntity, TillShiftEntity]),
+    TypeOrmModule.forFeature([
+      TenantEntity,
+      BranchEntity,
+      SalesOrderEntity,
+      SyncEventEntity,
+      TillShiftEntity,
+    ]),
   ],
   controllers: [SyncController, BranchOrdersController, BranchShiftsController],
-  providers: [SyncService, SyncPushService],
+  providers: [SyncService, SyncPushService, CustomerSyncService],
   exports: [SyncService, SyncPushService],
 })
 export class SyncModule {}

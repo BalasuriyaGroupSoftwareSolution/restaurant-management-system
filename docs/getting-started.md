@@ -2,11 +2,11 @@
 
 DineFlow has three parts:
 
-| Part | Who uses it | Start it with | Address |
-| --- | --- | --- | --- |
-| Cloud API | everything talks to it | `pnpm dev:api` | `http://localhost:4010` |
-| Dashboard (web) | owner, manager | `pnpm dev:web` | `http://localhost:4000/_Pages/Portal/` |
-| Till (DineFlow POS) | cashier | installer, or `pnpm --filter @dineflow/pos dev` | a Windows app |
+| Part                | Who uses it            | Start it with                                   | Address                                |
+| ------------------- | ---------------------- | ----------------------------------------------- | -------------------------------------- |
+| Cloud API           | everything talks to it | `pnpm dev:api`                                  | `http://localhost:4010`                |
+| Dashboard (web)     | owner, manager         | `pnpm dev:web`                                  | `http://localhost:4000/_Pages/Portal/` |
+| Till (DineFlow POS) | cashier                | installer, or `pnpm --filter @dineflow/pos dev` | a Windows app                          |
 
 ## First time only
 
@@ -50,6 +50,12 @@ Pick the restaurant and branch once, in the top bar. Every page uses that choice
    (`http://` works only for this PC; a real server needs `https://`.)
 6. Choose a staff member, type the PIN, and sell.
 7. Back in the back office: **Dashboard**, **Orders**, **Sales reports**, **Stock**, **Tax invoices**.
+
+The till starts each order as a walk-in and remembers the last selected order type (takeaway, dine-in,
+or delivery). Customer details are optional: open **Customer / details** and enter a phone number to
+find a saved customer. **Register / update customer** shares that contact with the restaurant's other
+tills; the till keeps a local copy for offline lookup. Menu products can offer priced choices such as
+**Type** (Chicken, Egg, Mix) and **Portion** (Normal, Full).
 
 Balasuriya Group's Platform area (plans, trials, suspending, payments): [`platform-admin.md`](platform-admin.md).
 

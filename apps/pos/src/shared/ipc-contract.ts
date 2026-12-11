@@ -3,6 +3,7 @@ import type { KitchenTicketStatus, PosShift } from '@dineflow/shared-types';
 import type { KitchenTicketView } from './kitchen.js';
 import type { AddLineInput, Approval, InvoiceRequestInput, NewOrderInput, OrderDiscountInput, OrderResult, OrderSummary, PayInput, PosOrder } from './orders.js';
 import type { PrinterConfig } from './printer.js';
+import type { CustomerRecord } from '@dineflow/shared-types';
 
 /**
  * The only things the screens (renderer) can ask the main process to do.
@@ -22,6 +23,8 @@ export const IpcChannel = {
   RESTORE_BACKUP: 'pos:restore-backup',
   GET_MENU: 'pos:get-menu',
   PULL_MENU: 'pos:pull-menu',
+  CUSTOMER_SEARCH: 'pos:customer-search',
+  CUSTOMER_SAVE: 'pos:customer-save',
   ORDER_LIST_OPEN: 'pos:order-list-open',
   ORDER_GET: 'pos:order-get',
   ORDER_CREATE: 'pos:order-create',
@@ -76,18 +79,17 @@ export interface PosUpdateState {
 }
 
 /** Why the till may not sell right now. Empty when it may. */
-export type SellBlock =
-  | 'NOT_PAIRED'
-  | 'DEVICE_REVOKED'
-  | 'CHECK_IN_OVERDUE'
-  | 'RESYNC_AFTER_RESTORE'
-  | 'NO_STAFF_DATA'
-  | 'MENU_NOT_LOADED'
-  | 'TAX_RULES_OUT_OF_DATE';
+export type SellBlock = 'NOT_PAIRED' | 'DEVICE_REVOKED' | 'CHECK_IN_OVERDUE' | 'RESYNC_AFTER_RESTORE' | 'NO_STAFF_DATA' | 'MENU_NOT_LOADED' | 'TAX_RULES_OUT_OF_DATE';
 
 export interface PosState {
   paired: boolean;
-  terminal: { terminalId: string; terminalCode: string; branchId: string; tenantId: string; apiUrl: string } | null;
+  terminal: {
+    terminalId: string;
+    terminalCode: string;
+    branchId: string;
+    tenantId: string;
+    apiUrl: string;
+  } | null;
   lastCheckInAt: string | null;
   menuPulledAt: string | null;
   /** Hours left before the 72-hour rule stops selling. null if never checked in. */
@@ -113,11 +115,30 @@ export interface PosState {
 export interface InvoiceOutcome {
   status: 'ISSUED' | 'WAITING' | 'BLOCKED' | 'CANCELLED' | 'OFFLINE';
   problem: string | null;
-  documents: { id: string; type: string; documentNumber: string; printCount: number }[];
+  documents: {
+    id: string;
+    type: string;
+    documentNumber: string;
+    printCount: number;
+  }[];
 }
-export type InvoiceResult = (InvoiceOutcome & { ok: true; printed: boolean; printMessage: string | null }) | { ok: false; message: string };
+export type InvoiceResult =
+  | (InvoiceOutcome & {
+      ok: true;
+      printed: boolean;
+      printMessage: string | null;
+    })
+  | { ok: false; message: string };
 
-export type PayResult = { ok: true; order: PosOrder; printed: boolean; printMessage: string | null; invoice: InvoiceOutcome | null } | { ok: false; message: string; needsApproval?: boolean };
+export type PayResult =
+  | {
+      ok: true;
+      order: PosOrder;
+      printed: boolean;
+      printMessage: string | null;
+      invoice: InvoiceOutcome | null;
+    }
+  | { ok: false; message: string; needsApproval?: boolean };
 export type ShiftResult = { ok: true; shift: PosShift } | { ok: false; message: string; needsApproval?: boolean };
 export type { PrinterConfig, KitchenTicketView };
 
@@ -138,17 +159,21 @@ export interface StaffTile {
   lockedUntil: string | null;
 }
 
-export type SignInResult =
-  | { ok: true; session: StaffSession }
-  | { ok: false; reason: 'WRONG_PIN'; attemptsLeft: number }
-  | { ok: false; reason: 'LOCKED'; lockedUntil: string }
-  | { ok: false; reason: 'NO_PIN' | 'UNKNOWN_STAFF' };
+export type SignInResult = { ok: true; session: StaffSession } | { ok: false; reason: 'WRONG_PIN'; attemptsLeft: number } | { ok: false; reason: 'LOCKED'; lockedUntil: string } | { ok: false; reason: 'NO_PIN' | 'UNKNOWN_STAFF' };
 
 export interface BackupInfo {
   file: string;
   createdAt: string;
   bytes: number;
 }
+
+export interface CustomerRegistrationInput {
+  name: string;
+  phone: string;
+  deliveryAddress?: string | null;
+}
+
+export type CustomerSaveResult = { ok: true; customer: CustomerRecord; synced: boolean } | { ok: false; message: string };
 
 export type ActionResult = { ok: true } | { ok: false; message: string };
 
@@ -165,6 +190,10 @@ export interface DineflowBridge {
   restoreBackup(file: string): Promise<ActionResult>;
   getMenu(): Promise<BranchMenu | null>;
   pullMenu(): Promise<ActionResult>;
+  customers: {
+    search(query: string): Promise<CustomerRecord[]>;
+    save(input: CustomerRegistrationInput): Promise<CustomerSaveResult>;
+  };
   updates: {
     check(): Promise<ActionResult>;
     install(): Promise<ActionResult>;

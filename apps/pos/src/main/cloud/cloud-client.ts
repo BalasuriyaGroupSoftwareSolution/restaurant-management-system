@@ -1,13 +1,4 @@
-import {
-  DEVICE_AUTH_SCHEME,
-  type PosUpdateManifest,
-  type SyncPullResponse,
-  type SyncPushEvent,
-  type SyncPushResponse,
-  type TerminalPairingResult,
-  type TaxDocumentView,
-  type TerminalStaffSnapshot,
-} from '@dineflow/shared-types';
+import { DEVICE_AUTH_SCHEME, type PosUpdateManifest, type SyncPullResponse, type SyncPushEvent, type SyncPushResponse, type CustomerRecord, type TerminalPairingResult, type TaxDocumentView, type TerminalStaffSnapshot } from '@dineflow/shared-types';
 
 /** The cloud said this till's credentials are no longer valid (disabled, lost or unpaired). */
 export class DeviceRevokedError extends Error {}
@@ -38,8 +29,17 @@ export interface TerminalMe {
 }
 
 export interface TillDocuments {
-  request: { status: 'WAITING' | 'ISSUED' | 'BLOCKED' | 'CANCELLED'; problem: string | null } | null;
+  request: {
+    status: 'WAITING' | 'ISSUED' | 'BLOCKED' | 'CANCELLED';
+    problem: string | null;
+  } | null;
   documents: TaxDocumentView[];
+}
+
+export interface CustomerInput {
+  name: string;
+  phone: string;
+  deliveryAddress?: string | null;
 }
 
 type FetchLike = typeof fetch;
@@ -100,10 +100,30 @@ export class CloudClient {
     return this.request<SyncPullResponse>(`${creds.apiUrl}/sync/pull?${query}`, { headers: this.auth(creds) }, true);
   }
 
+  customers(creds: DeviceCredentials): Promise<CustomerRecord[]> {
+    return this.request<CustomerRecord[]>(`${creds.apiUrl}/sync/customers`, { headers: this.auth(creds) }, true);
+  }
+
+  saveCustomer(creds: DeviceCredentials, customer: CustomerInput): Promise<CustomerRecord> {
+    return this.request<CustomerRecord>(
+      `${creds.apiUrl}/sync/customers`,
+      {
+        method: 'POST',
+        headers: { ...this.auth(creds), 'Content-Type': 'application/json' },
+        body: JSON.stringify(customer),
+      },
+      true,
+    );
+  }
+
   push(creds: DeviceCredentials, events: SyncPushEvent[]): Promise<SyncPushResponse> {
     return this.request<SyncPushResponse>(
       `${creds.apiUrl}/sync/push`,
-      { method: 'POST', headers: { ...this.auth(creds), 'Content-Type': 'application/json' }, body: JSON.stringify({ events }) },
+      {
+        method: 'POST',
+        headers: { ...this.auth(creds), 'Content-Type': 'application/json' },
+        body: JSON.stringify({ events }),
+      },
       true,
     );
   }
@@ -118,13 +138,18 @@ export class CloudClient {
   }
 
   private auth(creds: DeviceCredentials): Record<string, string> {
-    return { Authorization: `${DEVICE_AUTH_SCHEME} ${creds.terminalId}.${creds.deviceSecret}` };
+    return {
+      Authorization: `${DEVICE_AUTH_SCHEME} ${creds.terminalId}.${creds.deviceSecret}`,
+    };
   }
 
   private async request<T>(url: string, init: RequestInit, deviceAuth = false): Promise<T> {
     let response: Response;
     try {
-      response = await this.fetchImpl(url, { ...init, signal: AbortSignal.timeout(TIMEOUT_MS) });
+      response = await this.fetchImpl(url, {
+        ...init,
+        signal: AbortSignal.timeout(TIMEOUT_MS),
+      });
     } catch (error) {
       throw new CloudUnreachableError(error instanceof Error ? error.message : String(error));
     }

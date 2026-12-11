@@ -14,16 +14,44 @@ import { _electron as electron } from '@playwright/test';
 const require = createRequire(import.meta.url);
 const executablePath = require('electron');
 
-const PAIRED = { terminalId: 'term00000001', tenantId: 'tenant000001', branchId: 'branch000001', terminalCode: 'T1', deviceSecret: 's3cret' };
+const PAIRED = {
+  terminalId: 'term00000001',
+  tenantId: 'tenant000001',
+  branchId: 'branch000001',
+  terminalCode: 'T1',
+  deviceSecret: 's3cret',
+};
 const snapshot = {
   branchId: PAIRED.branchId,
   staff: [
-    { id: 'staff0000001', displayName: 'Nimal', role: 'CASHIER', pinHash: bcrypt.hashSync('2580', 4), pinUpdatedAt: null },
-    { id: 'staff0000002', displayName: 'Kumari', role: 'MANAGER', pinHash: bcrypt.hashSync('1357', 4), pinUpdatedAt: null },
+    {
+      id: 'staff0000001',
+      displayName: 'Nimal',
+      role: 'CASHIER',
+      pinHash: bcrypt.hashSync('2580', 4),
+      pinUpdatedAt: null,
+    },
+    {
+      id: 'staff0000002',
+      displayName: 'Kumari',
+      role: 'MANAGER',
+      pinHash: bcrypt.hashSync('1357', 4),
+      pinUpdatedAt: null,
+    },
   ],
   roles: [
-    { role: 'CASHIER', permissions: ['order.take', 'shift.open_close', 'payment.take'], maxDiscountPercent: 10, version: 0 },
-    { role: 'MANAGER', permissions: ['order.take', 'shift.open_close', 'payment.take', 'settings.manage', 'discount.apply'], maxDiscountPercent: 100, version: 0 },
+    {
+      role: 'CASHIER',
+      permissions: ['order.take', 'shift.open_close', 'payment.take'],
+      maxDiscountPercent: 10,
+      version: 0,
+    },
+    {
+      role: 'MANAGER',
+      permissions: ['order.take', 'shift.open_close', 'payment.take', 'settings.manage', 'discount.apply'],
+      maxDiscountPercent: 100,
+      version: 0,
+    },
   ],
   generatedAt: new Date().toISOString(),
 };
@@ -35,21 +63,66 @@ const photoRequests = [];
 
 const product = (id, name, priceMinor, sortOrder, imagePath = null) => ({
   entity: 'product',
-  row: { id, categoryId: 'cat-rice', name, description: null, sku: null, barcode: null, taxCategory: 'STANDARD', priceMode: 'INCLUSIVE', unitCode: 'PLATE', priceMinor, sortOrder, kitchenStation: null, imagePath, archivedAt: null, modifierGroupIds: [] },
+  row: {
+    id,
+    categoryId: 'cat-rice',
+    name,
+    description: null,
+    sku: null,
+    barcode: null,
+    taxCategory: 'STANDARD',
+    priceMode: 'INCLUSIVE',
+    unitCode: 'PLATE',
+    priceMinor,
+    sortOrder,
+    kitchenStation: null,
+    imagePath,
+    archivedAt: null,
+    modifierGroupIds: [],
+  },
 });
 // The cloud's change log; the cursor is how many entries the till has seen.
 const menuLog = [
-  { entity: 'menu_category', row: { id: 'cat-rice', name: 'Rice', sortOrder: 0, color: null, archivedAt: null } },
+  {
+    entity: 'menu_category',
+    row: {
+      id: 'cat-rice',
+      name: 'Rice',
+      sortOrder: 0,
+      color: null,
+      archivedAt: null,
+    },
+  },
   product('p-fried-rice', 'Fried rice', 120000, 0, photoPath(1)),
   product('p-biryani', 'Biryani', 180000, 1, photoPath(2)),
   // Types and portions: each combination is its own variant with a full price.
-  { entity: 'product', row: { ...product('p-kottu', 'Kottu', 90000, 2).row, option1Name: 'Type', option2Name: 'Portion' } },
+  {
+    entity: 'product',
+    row: {
+      ...product('p-kottu', 'Kottu', 90000, 2).row,
+      option1Name: 'Type',
+      option2Name: 'Portion',
+    },
+  },
   ...[
-    ['Chicken', '1 portion', 120000], ['Chicken', '2 portions', 230000], ['Chicken', '4 portions', 440000],
-    ['Egg', '1 portion', 90000], ['Egg', '2 portions', 170000], ['Egg', '4 portions', 330000],
+    ['Chicken', '1 portion', 120000],
+    ['Chicken', '2 portions', 230000],
+    ['Chicken', '4 portions', 440000],
+    ['Egg', '1 portion', 90000],
+    ['Egg', '2 portions', 170000],
+    ['Egg', '4 portions', 330000],
   ].map(([option1, option2, priceMinor], sortOrder) => ({
     entity: 'product_variant',
-    row: { id: `v-kottu-${sortOrder}`, productId: 'p-kottu', name: `${option1} · ${option2}`, priceMinor, sortOrder, option1, option2, archivedAt: null },
+    row: {
+      id: `v-kottu-${sortOrder}`,
+      productId: 'p-kottu',
+      name: `${option1} · ${option2}`,
+      priceMinor,
+      sortOrder,
+      option1,
+      option2,
+      archivedAt: null,
+    },
   })),
 ];
 
@@ -95,7 +168,11 @@ const cloud = createServer(async (req, res) => {
     // Stage 10: like the real cloud, a paid order with an invoice request gets a tax invoice.
     const o = cloudOrders.get(new URL(req.url, 'http://x').searchParams.get('posOrderId'));
     if (!o?.invoiceRequest) return send(200, { request: null, documents: [] });
-    if (o.status !== 'PAID') return send(200, { request: { status: 'WAITING', problem: null }, documents: [] });
+    if (o.status !== 'PAID')
+      return send(200, {
+        request: { status: 'WAITING', problem: null },
+        documents: [],
+      });
     const r = o.invoiceRequest;
     const doc = {
       id: `doc-${o.id.slice(-8)}`,
@@ -106,9 +183,24 @@ const cloud = createServer(async (req, res) => {
       issueDate: '12/04/2026',
       supplyDate: '12/04/2026',
       issuedAt: new Date().toISOString(),
-      supplier: { tin: '123456789', name: 'Lanka Bites (Pvt) Ltd', address: '12 Galle Road, Colombo 3' },
+      supplier: {
+        tin: '123456789',
+        name: 'Lanka Bites (Pvt) Ltd',
+        address: '12 Galle Road, Colombo 3',
+      },
       buyer: { tin: r.buyerTin, name: r.buyerName, address: r.buyerAddress },
-      lines: o.lines.filter((l) => !l.voidedAt).map((l) => ({ description: l.name, quantity: l.quantity, unitCode: l.unitCode, netMinor: l.totalMinor - l.taxMinor, taxMinor: l.taxMinor, totalMinor: l.totalMinor, rateBasisPoints: 1800, taxCategory: l.taxCategory })),
+      lines: o.lines
+        .filter((l) => !l.voidedAt)
+        .map((l) => ({
+          description: l.name,
+          quantity: l.quantity,
+          unitCode: l.unitCode,
+          netMinor: l.totalMinor - l.taxMinor,
+          taxMinor: l.taxMinor,
+          totalMinor: l.totalMinor,
+          rateBasisPoints: 1800,
+          taxCategory: l.taxCategory,
+        })),
       otherLines: [],
       breakdown: [{ rateBasisPoints: 1800, netMinor: o.netMinor, taxMinor: o.taxMinor }],
       netMinor: o.netMinor,
@@ -121,7 +213,10 @@ const cloud = createServer(async (req, res) => {
       filingStatus: 'ACCEPTED',
       packVersion: o.packVersion,
     };
-    return send(200, { request: { status: 'ISSUED', problem: null }, documents: [doc] });
+    return send(200, {
+      request: { status: 'ISSUED', problem: null },
+      documents: [doc],
+    });
   }
   if (req.url === '/terminals/me') return send(200, { id: PAIRED.terminalId, status: 'ACTIVE' });
   if (req.url.startsWith('/sync/pull')) {
@@ -130,7 +225,18 @@ const cloud = createServer(async (req, res) => {
       changes: menuLog.slice(from),
       cursor: String(menuLog.length),
       hasMore: false,
-      settings: { currencyCode: 'LKR', countryCode: 'LK', timeZone: 'Asia/Colombo', taxPackVersion: 'lk-2026.12.1', receiptHeader: { businessName: 'Lanka Bites', branchName: 'Colombo 3', address: '12 Galle Road, Colombo 3', phone: '011 234 5678' } },
+      settings: {
+        currencyCode: 'LKR',
+        countryCode: 'LK',
+        timeZone: 'Asia/Colombo',
+        taxPackVersion: 'lk-2026.12.1',
+        receiptHeader: {
+          businessName: 'Lanka Bites',
+          branchName: 'Colombo 3',
+          address: '12 Galle Road, Colombo 3',
+          phone: '011 234 5678',
+        },
+      },
       serverTime: new Date().toISOString(),
     });
   }
@@ -152,7 +258,11 @@ const userData = mkdtempSync(join(tmpdir(), 'dineflow-smoke-'));
 const args = ['.'];
 if (process.platform === 'linux' && process.getuid?.() === 0) args.unshift('--no-sandbox');
 
-let app = await electron.launch({ executablePath, args, env: { ...process.env, DINEFLOW_USER_DATA: userData } });
+let app = await electron.launch({
+  executablePath,
+  args,
+  env: { ...process.env, DINEFLOW_USER_DATA: userData },
+});
 // Waits (up to 10 s) until get() returns something: a slow CI machine prints later than a fast one.
 const waitFor = async (get, ms = 10_000) => {
   const until = Date.now() + ms;
@@ -176,10 +286,15 @@ try {
     bridge: Object.keys(window.dineflow).sort().join(','),
   }));
   check(exposure.require === 'undefined' && exposure.process === 'undefined', 'No Node.js in the screens');
-  check(exposure.bridge === 'backupNow,checkIn,getMenu,getState,kitchen,listBackups,listStaff,orders,pair,payments,printer,pullMenu,restoreBackup,shifts,signIn,signOut,updates', 'Only the POS bridge is exposed');
+  check(exposure.bridge === 'backupNow,checkIn,customers,getMenu,getState,kitchen,listBackups,listStaff,orders,pair,payments,printer,pullMenu,restoreBackup,shifts,signIn,signOut,updates', 'Only the POS bridge is exposed');
   const prefs = await app.evaluate(({ BrowserWindow }) => {
     const p = BrowserWindow.getAllWindows()[0].webContents.getLastWebPreferences();
-    return { contextIsolation: p.contextIsolation, nodeIntegration: p.nodeIntegration, sandbox: p.sandbox, webSecurity: p.webSecurity };
+    return {
+      contextIsolation: p.contextIsolation,
+      nodeIntegration: p.nodeIntegration,
+      sandbox: p.sandbox,
+      webSecurity: p.webSecurity,
+    };
   });
   check(prefs.contextIsolation && !prefs.nodeIntegration && prefs.sandbox && prefs.webSecurity, `Window security settings ${JSON.stringify(prefs)}`);
   const csp = await page.evaluate(() => document.querySelector('meta[http-equiv="Content-Security-Policy"]')?.getAttribute('content') ?? '');
@@ -236,8 +351,11 @@ try {
   // The quick entry box: type part of the name and press Enter.
   await page.getByLabel('Quick entry').fill('bir');
   await page.getByLabel('Quick entry').press('Enter');
-  await page.getByRole('button', { name: 'Details' }).click();
+  await page.getByRole('button', { name: 'Customer / details' }).click();
   await page.getByLabel('Customer name').fill('Saman');
+  await page.getByLabel('Phone (optional)').fill('0771234567');
+  await page.getByRole('button', { name: 'Register / update customer' }).click();
+  await page.getByText('Saved on this till; will sync when online.').waitFor();
   await page.getByRole('button', { name: 'Save details' }).click();
   await page.getByTestId('cart-who').getByText('Saman').waitFor();
   await page.getByTestId('cart-total').getByText('LKR 3,900.00').waitFor();
@@ -278,7 +396,12 @@ try {
   // A manager sets the receipt printer (through the bridge, as the settings screen does).
   const printerSet = await page.evaluate(async (port) => {
     await window.dineflow.signIn('staff0000002', '1357');
-    const r = await window.dineflow.printer.set({ type: 'NETWORK', host: '127.0.0.1', port, columns: 48 });
+    const r = await window.dineflow.printer.set({
+      type: 'NETWORK',
+      host: '127.0.0.1',
+      port,
+      columns: 48,
+    });
     await window.dineflow.signIn('staff0000001', '2580');
     return r.ok;
   }, printer.address().port);
@@ -312,7 +435,10 @@ try {
   await page.getByTestId('invoice-status').getByText('Tax invoice 26DEC_BR1_00001 issued by DineFlow Cloud').waitFor();
   const invoice = (await waitFor(() => printed[0])) ?? '';
   check(invoice.includes('TAX INVOICE') && invoice.includes('26DEC_BR1_00001') && invoice.includes('TIN 987654321'), 'The tax invoice the cloud issued was printed instead of a receipt');
-  check(printed.some((p) => p.includes('\x1bp\x00')), 'Cash drawer opened');
+  check(
+    printed.some((p) => p.includes('\x1bp\x00')),
+    'Cash drawer opened',
+  );
   await page.getByRole('button', { name: 'Print receipt again' }).click();
   const receipt = (await waitFor(() => printed.find((p) => p.includes('RECEIPT T1-000001')))) ?? '';
   check(receipt.includes('TOTAL LKR (incl. VAT)') && receipt.includes('This is not a tax invoice.'), 'Receipt printed on the network printer, marked not a tax invoice');
@@ -322,9 +448,15 @@ try {
   const taken = await page.evaluate(async () => {
     const o = window.dineflow.orders;
     for (let i = 0; i < 50; i++) {
-      const r = await o.create({ channel: 'TAKEAWAY', customerName: `Guest ${i}` });
+      const r = await o.create({
+        channel: 'TAKEAWAY',
+        customerName: `Guest ${i}`,
+      });
       if (!r.ok) return r.message;
-      const l = await o.addLine(r.order.id, { productId: 'p-fried-rice', quantity: 1 });
+      const l = await o.addLine(r.order.id, {
+        productId: 'p-fried-rice',
+        quantity: 1,
+      });
       if (!l.ok) return l.message;
     }
     return (await o.listOpen()).length;
@@ -342,7 +474,9 @@ try {
   const pid = app.process().pid;
   if (process.platform === 'win32') {
     try {
-      execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' });
+      execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], {
+        stdio: 'ignore',
+      });
     } catch {
       app.process().kill('SIGKILL');
     }
@@ -357,7 +491,11 @@ try {
   cloudDown = true;
   for (let attempt = 1; ; attempt++) {
     try {
-      app = await electron.launch({ executablePath, args, env: { ...process.env, DINEFLOW_USER_DATA: userData } });
+      app = await electron.launch({
+        executablePath,
+        args,
+        env: { ...process.env, DINEFLOW_USER_DATA: userData },
+      });
       break;
     } catch (error) {
       if (attempt >= 10) throw error;
@@ -383,7 +521,10 @@ try {
   await again.getByText('All orders uploaded').waitFor({ timeout: 90_000 });
   check(cloudOrders.size === 51, `Back online: the cloud has all 51 orders (got ${cloudOrders.size})`);
   check([...cloudOrders.values()][0]?.status === 'PAID', 'The paid order reached the cloud as PAID');
-  check([...cloudOrders.values()].every((o) => o.lines.length >= 1 && o.totalMinor > 0), 'Each order arrived with its items and total');
+  check(
+    [...cloudOrders.values()].every((o) => o.lines.length >= 1 && o.totalMinor > 0),
+    'Each order arrived with its items and total',
+  );
 
   // A small till screen (1024x768): pick a type and a portion with big buttons.
   await app.evaluate(({ BrowserWindow }) => {

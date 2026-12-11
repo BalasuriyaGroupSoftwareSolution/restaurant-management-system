@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type ComponentType } from 'react';
 import { Armchair, Bike, ChefHat, CreditCard, Minus, Pencil, Plus, Printer, ReceiptText, Search, ShoppingBag, Trash2 } from 'lucide-react';
-import { findVariant, type BranchMenu, type BranchMenuProduct, type BranchMenuVariant } from '@dineflow/shared-types';
+import { findVariant, type BranchMenu, type BranchMenuProduct, type BranchMenuVariant, type CustomerRecord } from '@dineflow/shared-types';
 import { formatMinor } from '@dineflow/tax-core';
 import type { InvoiceOutcome, PayResult, StaffTile } from '../../shared/ipc-contract';
 import { PayDialog } from './PayDialog';
@@ -10,8 +10,16 @@ import { popularProducts, recordSale } from '../popularity';
 import { ALL_ITEMS, CategoryRail, POPULAR, ProductTile, categoryColours } from './MenuTiles';
 import type { Approval, NewOrderInput, OrderChannel, OrderResult, OrderSummary, PosOrder } from '../../shared/orders';
 
-const CHANNEL_TEXT: Record<OrderChannel, string> = { DINE_IN: 'Dine in', TAKEAWAY: 'Takeaway', DELIVERY: 'Delivery' };
-const CHANNEL_ICON: Record<OrderChannel, ComponentType<{ size?: number }>> = { DINE_IN: Armchair, TAKEAWAY: ShoppingBag, DELIVERY: Bike };
+const CHANNEL_TEXT: Record<OrderChannel, string> = {
+  DINE_IN: 'Dine in',
+  TAKEAWAY: 'Takeaway',
+  DELIVERY: 'Delivery',
+};
+const CHANNEL_ICON: Record<OrderChannel, ComponentType<{ size?: number }>> = {
+  DINE_IN: Armchair,
+  TAKEAWAY: ShoppingBag,
+  DELIVERY: Bike,
+};
 const btn = 'df-btn';
 /** Shown for an order with no customer name or table: most sales are walk-ins. */
 const WALK_IN = 'Walk-in';
@@ -19,9 +27,16 @@ const WALK_IN = 'Walk-in';
 const MODE_KEY = 'dineflow.till.mode';
 
 /** An action that may need a manager's PIN. It is retried with the approval once given. */
-type Pending = { title: string; run: (approval?: Approval) => Promise<OrderResult> };
+type Pending = {
+  title: string;
+  run: (approval?: Approval) => Promise<OrderResult>;
+};
 /** The details dialog, either for the order on screen or for a new delivery order (orderId null). */
-type Details = { input: NewOrderInput; orderId: string | null; then?: (order: PosOrder) => void };
+type Details = {
+  input: NewOrderInput;
+  orderId: string | null;
+  then?: (order: PosOrder) => void;
+};
 
 const isEditable = (o: PosOrder | null): o is PosOrder => !!o && (o.status === 'OPEN' || o.status === 'SENT_TO_KITCHEN');
 const detailsOf = (o: PosOrder): NewOrderInput => ({
@@ -34,8 +49,7 @@ const detailsOf = (o: PosOrder): NewOrderInput => ({
   note: o.note,
 });
 /** "Table 4", the customer's name, or "Walk-in". */
-export const orderWho = (o: { tableLabel: string | null; customerName: string | null }) =>
-  [o.tableLabel ? `Table ${o.tableLabel}` : null, o.customerName].filter(Boolean).join(' · ') || WALK_IN;
+export const orderWho = (o: { tableLabel: string | null; customerName: string | null }) => [o.tableLabel ? `Table ${o.tableLabel}` : null, o.customerName].filter(Boolean).join(' · ') || WALK_IN;
 
 /**
  * The till's selling screen. Built for continuous selling: there is no
@@ -54,7 +68,10 @@ export function OrderScreen({ menuVersion, online, cardProvider }: { menuVersion
   const [order, setOrder] = useState<PosOrder | null>(null);
   const [mode, setMode] = useState<OrderChannel>(() => (localStorage.getItem(MODE_KEY) as OrderChannel | null) ?? 'TAKEAWAY');
   const [details, setDetails] = useState<Details | null>(null);
-  const [picking, setPicking] = useState<{ product: BranchMenuProduct; quantity: number } | null>(null);
+  const [picking, setPicking] = useState<{
+    product: BranchMenuProduct;
+    quantity: number;
+  } | null>(null);
   const [pending, setPending] = useState<Pending | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
@@ -137,7 +154,12 @@ export function OrderScreen({ menuVersion, online, cardProvider }: { menuVersion
    */
   const withOrder = async (then: (o: PosOrder) => void) => {
     if (isEditable(order)) return then(order);
-    if (mode === 'DELIVERY') return setDetails({ input: { channel: 'DELIVERY' }, orderId: null, then });
+    if (mode === 'DELIVERY')
+      return setDetails({
+        input: { channel: 'DELIVERY' },
+        orderId: null,
+        then,
+      });
     const started = await startOrder({ channel: mode });
     if (started) then(started);
   };
@@ -145,7 +167,14 @@ export function OrderScreen({ menuVersion, online, cardProvider }: { menuVersion
   const addLine = (productId: string, quantity: number, variantId: string | null = null, modifierIds: string[] = []) =>
     void withOrder((o) => {
       recordSale(productId, quantity);
-      void apply('Add item', () => window.dineflow.orders.addLine(o.id, { productId, variantId, modifierIds, quantity }));
+      void apply('Add item', () =>
+        window.dineflow.orders.addLine(o.id, {
+          productId,
+          variantId,
+          modifierIds,
+          quantity,
+        }),
+      );
       focusEntry();
     });
 
@@ -160,8 +189,17 @@ export function OrderScreen({ menuVersion, online, cardProvider }: { menuVersion
     setMode(c);
     localStorage.setItem(MODE_KEY, c);
     if (!isEditable(order) || order.channel === c) return;
-    if (c === 'DELIVERY') return setDetails({ input: { ...detailsOf(order), channel: c }, orderId: order.id });
-    void apply('Change order type', () => window.dineflow.orders.updateDetails(order.id, { ...detailsOf(order), channel: c }));
+    if (c === 'DELIVERY')
+      return setDetails({
+        input: { ...detailsOf(order), channel: c },
+        orderId: order.id,
+      });
+    void apply('Change order type', () =>
+      window.dineflow.orders.updateDetails(order.id, {
+        ...detailsOf(order),
+        channel: c,
+      }),
+    );
   };
 
   /** Parks the order on screen in the queue and clears the screen for the next customer. */
@@ -211,13 +249,7 @@ export function OrderScreen({ menuVersion, online, cardProvider }: { menuVersion
             {(['TAKEAWAY', 'DINE_IN', 'DELIVERY'] as const).map((c) => {
               const Icon = CHANNEL_ICON[c];
               return (
-                <button
-                  key={c}
-                  type="button"
-                  aria-pressed={shownMode === c}
-                  className={cn('flex h-10 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold', shownMode === c ? 'bg-ink text-white shadow' : 'text-gray-600')}
-                  onClick={() => chooseMode(c)}
-                >
+                <button key={c} type="button" aria-pressed={shownMode === c} className={cn('flex h-10 items-center gap-1.5 rounded-lg px-3 text-sm font-semibold', shownMode === c ? 'bg-ink text-white shadow' : 'text-gray-600')} onClick={() => chooseMode(c)}>
                   <span className="hidden xl:inline">
                     <Icon size={16} />
                   </span>
@@ -264,13 +296,7 @@ export function OrderScreen({ menuVersion, online, cardProvider }: { menuVersion
           <div className="flex min-w-0 flex-1 gap-1.5 overflow-x-auto">
             {list.length === 0 && <span className="px-2 text-sm text-gray-400">{showPaid ? 'No paid orders yet.' : 'No open orders. Tap an item to start one.'}</span>}
             {list.map((o) => (
-              <button
-                key={o.id}
-                type="button"
-                data-testid="open-order"
-                className={cn('shrink-0 rounded-xl border px-2.5 py-1 text-left', order?.id === o.id ? 'border-ink bg-ink text-white' : 'border-gray-200 bg-white hover:bg-gray-50')}
-                onClick={() => void window.dineflow.orders.get(o.id).then(setOrder)}
-              >
+              <button key={o.id} type="button" data-testid="open-order" className={cn('shrink-0 rounded-xl border px-2.5 py-1 text-left', order?.id === o.id ? 'border-ink bg-ink text-white' : 'border-gray-200 bg-white hover:bg-gray-50')} onClick={() => void window.dineflow.orders.get(o.id).then(setOrder)}>
                 <div className="text-sm font-bold">{o.receiptNo}</div>
                 <div className="text-xs whitespace-nowrap opacity-75">
                   {CHANNEL_TEXT[o.channel]} · {orderWho(o)} · {money(o.totalMinor)}
@@ -425,32 +451,12 @@ export function OrderScreen({ menuVersion, online, cardProvider }: { menuVersion
           </div>
         </div>
       )}
-      {pending && (
-        <ApprovalDialog
-          title={pending.title}
-          onCancel={() => setPending(null)}
-          onApprove={(approval) => void apply(pending.title, pending.run, approval)}
-        />
-      )}
+      {pending && <ApprovalDialog title={pending.title} onCancel={() => setPending(null)} onApprove={(approval) => void apply(pending.title, pending.run, approval)} />}
     </section>
   );
 }
 
-function Cart({
-  order,
-  money,
-  apply,
-  onPay,
-  onDetails,
-  onSent,
-}: {
-  order: PosOrder;
-  money: (n: number) => string;
-  apply: (title: string, run: (a?: Approval) => Promise<OrderResult>) => Promise<boolean>;
-  onPay: () => void;
-  onDetails: () => void;
-  onSent: (order: PosOrder) => void;
-}) {
+function Cart({ order, money, apply, onPay, onDetails, onSent }: { order: PosOrder; money: (n: number) => string; apply: (title: string, run: (a?: Approval) => Promise<OrderResult>) => Promise<boolean>; onPay: () => void; onDetails: () => void; onSent: (order: PosOrder) => void }) {
   const [discount, setDiscount] = useState('');
   const [reason, setReason] = useState('');
   const o = window.dineflow.orders;
@@ -471,7 +477,7 @@ function Cart({
           {editable && (
             <button type="button" className="flex items-center gap-1 rounded-lg px-2 py-1 text-xs font-semibold text-ink hover:bg-gray-100" onClick={onDetails}>
               <Pencil size={13} />
-              Details
+              Customer / details
             </button>
           )}
         </div>
@@ -501,11 +507,34 @@ function Cart({
               <div className="mt-1.5 flex items-center gap-1.5">
                 {!l.sentAt && (
                   <>
-                    <button type="button" className="grid h-8 w-8 place-items-center rounded-lg bg-gray-100 active:scale-90 disabled:opacity-40" aria-label={`Less ${l.name}`} disabled={l.quantity <= 1} onClick={() => void apply('Change quantity', () => o.updateLine(order.id, l.id, { quantity: l.quantity - 1 }))}>
+                    <button
+                      type="button"
+                      className="grid h-8 w-8 place-items-center rounded-lg bg-gray-100 active:scale-90 disabled:opacity-40"
+                      aria-label={`Less ${l.name}`}
+                      disabled={l.quantity <= 1}
+                      onClick={() =>
+                        void apply('Change quantity', () =>
+                          o.updateLine(order.id, l.id, {
+                            quantity: l.quantity - 1,
+                          }),
+                        )
+                      }
+                    >
                       <Minus size={14} />
                     </button>
                     <span className="w-6 text-center font-bold">{l.quantity}</span>
-                    <button type="button" className="grid h-8 w-8 place-items-center rounded-lg bg-ink text-white active:scale-90" aria-label={`More ${l.name}`} onClick={() => void apply('Change quantity', () => o.updateLine(order.id, l.id, { quantity: l.quantity + 1 }))}>
+                    <button
+                      type="button"
+                      className="grid h-8 w-8 place-items-center rounded-lg bg-ink text-white active:scale-90"
+                      aria-label={`More ${l.name}`}
+                      onClick={() =>
+                        void apply('Change quantity', () =>
+                          o.updateLine(order.id, l.id, {
+                            quantity: l.quantity + 1,
+                          }),
+                        )
+                      }
+                    >
                       <Plus size={14} />
                     </button>
                   </>
@@ -576,7 +605,13 @@ function Cart({
                 className={`${btn} df-btn-light h-11 flex-1`}
                 onClick={() => {
                   const pct = Number(discount);
-                  const d = discount.trim() === '' || pct === 0 ? null : ({ type: 'PERCENT', basisPoints: Math.round(pct * 100) } as const);
+                  const d =
+                    discount.trim() === '' || pct === 0
+                      ? null
+                      : ({
+                          type: 'PERCENT',
+                          basisPoints: Math.round(pct * 100),
+                        } as const);
                   void apply('Discount', (a) => o.setOrderDiscount(order.id, d, a));
                 }}
               >
@@ -607,6 +642,36 @@ function Cart({
 /** Optional order details: table, customer, phone, address, note. Delivery needs a phone and an address. */
 function DetailsDialog({ input, isNew, onSave, onCancel }: { input: NewOrderInput; isNew: boolean; onSave: (i: NewOrderInput) => void; onCancel: () => void }) {
   const [v, setV] = useState(input);
+  const [customers, setCustomers] = useState<CustomerRecord[]>([]);
+  const [customerMessage, setCustomerMessage] = useState<string | null>(null);
+  const [savingCustomer, setSavingCustomer] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    const phone = v.customerPhone?.trim() ?? '';
+    const timer = window.setTimeout(
+      () => {
+        if (phone.replace(/\D/g, '').length < 3) {
+          setCustomers([]);
+          return;
+        }
+        void window.dineflow.customers
+          .search(phone)
+          .then((rows) => {
+            if (active) setCustomers(rows);
+          })
+          .catch(() => {
+            if (active) setCustomers([]);
+          });
+      },
+      phone.replace(/\D/g, '').length < 3 ? 0 : 120,
+    );
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [v.customerPhone]);
+
   const field = (key: keyof NewOrderInput, label: string, placeholder = '') => (
     <label className="df-label">
       {label}
@@ -620,12 +685,87 @@ function DetailsDialog({ input, isNew, onSave, onCancel }: { input: NewOrderInpu
           {field('tableLabel', 'Table', 'Optional')}
           <label className="df-label">
             Guests
-            <input className="df-input" inputMode="numeric" placeholder="Optional" value={v.guests ?? ''} onChange={(e) => setV({ ...v, guests: e.target.value ? Number(e.target.value) : null })} />
+            <input
+              className="df-input"
+              inputMode="numeric"
+              placeholder="Optional"
+              value={v.guests ?? ''}
+              onChange={(e) =>
+                setV({
+                  ...v,
+                  guests: e.target.value ? Number(e.target.value) : null,
+                })
+              }
+            />
           </label>
         </div>
       )}
       {field('customerName', 'Customer name', WALK_IN)}
-      {(v.channel === 'DELIVERY' || v.customerPhone) && field('customerPhone', 'Phone')}
+      {field('customerPhone', 'Phone (optional)', 'Enter phone to find a customer')}
+      {customers.length > 0 && (
+        <div className="max-h-40 overflow-y-auto rounded-xl border border-gray-200 bg-white" role="listbox" aria-label="Saved customers">
+          {customers.map((customer) => (
+            <button
+              key={customer.id}
+              type="button"
+              role="option"
+              aria-selected="false"
+              className="flex w-full flex-col items-start border-b border-gray-100 px-3 py-2 text-left last:border-0 hover:bg-gray-50"
+              onClick={() => {
+                setV({
+                  ...v,
+                  customerName: customer.name,
+                  customerPhone: customer.phone,
+                  deliveryAddress: customer.deliveryAddress,
+                });
+                setCustomers([]);
+                setCustomerMessage(`${customer.name} selected.`);
+              }}
+            >
+              <span className="font-semibold">{customer.name}</span>
+              <span className="text-xs text-gray-500">
+                {customer.phone}
+                {customer.deliveryAddress ? ` · ${customer.deliveryAddress}` : ''}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+      {v.customerName?.trim() && v.customerPhone?.trim() && (
+        <button
+          type="button"
+          className={`${btn} df-btn-light w-full`}
+          disabled={savingCustomer}
+          onClick={() => {
+            setSavingCustomer(true);
+            setCustomerMessage(null);
+            void window.dineflow.customers
+              .save({
+                name: v.customerName!.trim(),
+                phone: v.customerPhone!.trim(),
+                deliveryAddress: v.deliveryAddress,
+              })
+              .then((result) => {
+                setSavingCustomer(false);
+                if (!result.ok) return setCustomerMessage(result.message);
+                setV({
+                  ...v,
+                  customerName: result.customer.name,
+                  customerPhone: result.customer.phone,
+                  deliveryAddress: result.customer.deliveryAddress,
+                });
+                setCustomerMessage(result.synced ? 'Customer saved and shared with this restaurant’s tills.' : 'Saved on this till; will sync when online.');
+              });
+          }}
+        >
+          {savingCustomer ? 'Saving customer…' : 'Register / update customer'}
+        </button>
+      )}
+      {customerMessage && (
+        <p className="text-xs text-gray-600" role="status">
+          {customerMessage}
+        </p>
+      )}
       {v.channel === 'DELIVERY' && field('deliveryAddress', 'Delivery address')}
       {field('note', 'Note', 'Optional')}
       <p className="text-xs text-gray-500">For a VAT tax invoice, the buyer's details are asked for at Pay.</p>
@@ -649,21 +789,7 @@ function DetailsDialog({ input, isNew, onSave, onCancel }: { input: NewOrderInpu
  * - plus any extras (modifier groups).
  * When a single tap settles everything (one option row or plain sizes, no extras), it adds at once.
  */
-function PickDialog({
-  product,
-  quantity,
-  menu,
-  money,
-  onAdd,
-  onCancel,
-}: {
-  product: BranchMenuProduct;
-  quantity: number;
-  menu: BranchMenu;
-  money: (n: number) => string;
-  onAdd: (variantId: string | null, modifierIds: string[], quantity: number) => void;
-  onCancel: () => void;
-}) {
+function PickDialog({ product, quantity, menu, money, onAdd, onCancel }: { product: BranchMenuProduct; quantity: number; menu: BranchMenu; money: (n: number) => string; onAdd: (variantId: string | null, modifierIds: string[], quantity: number) => void; onCancel: () => void }) {
   const rows = product.options;
   const groups = menu.modifierGroups.filter((g) => product.modifierGroupIds.includes(g.id));
   const [picked, setPicked] = useState<(string | null)[]>(() => rows.map((r) => (r.values.length === 1 ? r.values[0]! : null)));
@@ -682,7 +808,11 @@ function PickDialog({
   const oneTap = groups.length === 0 && rows.length <= 1;
 
   /** The variant this value would give, with the other rows as picked (null if not sold). */
-  const wouldBe = (row: number, value: string) => findVariant(product, picked.map((x, i) => (i === row ? value : x)));
+  const wouldBe = (row: number, value: string) =>
+    findVariant(
+      product,
+      picked.map((x, i) => (i === row ? value : x)),
+    );
   const pickValue = (row: number, value: string) => {
     const next = picked.map((x, i) => (i === row ? value : x));
     setPicked(next);
@@ -701,8 +831,7 @@ function PickDialog({
       const without = max === 1 ? c.filter((x) => !group.modifiers.some((m) => m.id === x)) : c;
       return [...without, id];
     });
-  const big = (on: boolean, disabled = false) =>
-    cn('flex min-h-16 min-w-28 flex-1 flex-col items-center justify-center rounded-2xl border-2 px-3 py-2 text-base font-bold transition active:scale-95', on ? 'border-ink bg-ink text-white' : 'border-gray-200 bg-white', disabled && 'opacity-30');
+  const big = (on: boolean, disabled = false) => cn('flex min-h-16 min-w-28 flex-1 flex-col items-center justify-center rounded-2xl border-2 px-3 py-2 text-base font-bold transition active:scale-95', on ? 'border-ink bg-ink text-white' : 'border-gray-200 bg-white', disabled && 'opacity-30');
 
   return (
     <Dialog title={product.name} width="w-[44rem] max-w-[96vw]">
@@ -815,12 +944,7 @@ function InvoiceStatus({ invoice }: { invoice: InvoiceOutcome }) {
       </p>
     );
   }
-  const text =
-    invoice.status === 'BLOCKED'
-      ? `Invoice not issued: ${invoice.problem}. A manager can fix it in the dashboard.`
-      : invoice.status === 'CANCELLED'
-        ? 'Invoice request cancelled.'
-        : 'Tax invoice to follow: DineFlow Cloud issues it when this sale reaches it. The receipt says so.';
+  const text = invoice.status === 'BLOCKED' ? `Invoice not issued: ${invoice.problem}. A manager can fix it in the dashboard.` : invoice.status === 'CANCELLED' ? 'Invoice request cancelled.' : 'Tax invoice to follow: DineFlow Cloud issues it when this sale reaches it. The receipt says so.';
   return (
     <p className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900" data-testid="invoice-status">
       {text}
