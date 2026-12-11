@@ -655,12 +655,21 @@ function Cart({
       </ul>
       <div className="space-y-2 border-t bg-gray-50 p-4 text-sm">
         <dl className="grid grid-cols-2 gap-1">
-          {order.discountMinor > 0 && (
+          {(order.promotions?.totalDiscountMinor ?? 0) > 0 && (
             <>
-              <dt className="text-gray-500">Discount</dt>
-              <dd className="text-right text-red-600">−{money(order.discountMinor)}</dd>
+              <dt className="text-emerald-700" data-testid="cart-promo-total">
+                Promotions
+              </dt>
+              <dd className="text-right text-emerald-700">−{money(order.promotions!.totalDiscountMinor)}</dd>
             </>
           )}
+          {order.discountMinor - (order.promotions?.totalDiscountMinor ?? 0) > 0 && (
+            <>
+              <dt className="text-gray-500">Discount</dt>
+              <dd className="text-right text-red-600">−{money(order.discountMinor - (order.promotions?.totalDiscountMinor ?? 0))}</dd>
+            </>
+          )}
+          {order.promotions?.paused === 'STALE' && <dd className="col-span-2 text-xs text-amber-800">Promotions paused: no contact with the cloud for 24 hours</dd>}
           <dt className="text-xl font-bold">Total</dt>
           <dd className="text-right text-xl font-bold" data-testid="cart-total">
             {money(order.totalMinor)}

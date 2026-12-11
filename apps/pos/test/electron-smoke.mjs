@@ -130,6 +130,9 @@ const menuLog = [
 const cloudOrders = new Map();
 const seenKeys = new Set();
 let cloudDown = false;
+/** Approved promotions the fake cloud sends (customer intelligence, Stage 7), and how often the till asked. */
+let promotions = [];
+let promotionPulls = 0;
 
 const cloud = createServer(async (req, res) => {
   if (cloudDown) return req.socket.destroy();
@@ -217,6 +220,10 @@ const cloud = createServer(async (req, res) => {
       request: { status: 'ISSUED', problem: null },
       documents: [doc],
     });
+  }
+  if (req.url === '/sync/promotions') {
+    promotionPulls++;
+    return send(200, { promotions, usage: {}, serverTime: new Date().toISOString() });
   }
   if (req.url === '/terminals/me') return send(200, { id: PAIRED.terminalId, status: 'ACTIVE' });
   if (req.url.startsWith('/sync/pull')) {
@@ -573,6 +580,40 @@ try {
   await again.getByLabel('Remove customer from order').click();
   await again.getByTestId('cart-add-customer').waitFor();
   check(true, 'The customer can be taken off the order again (walk-in)');
+
+  // Automatic promotion (Stage 7): approved in the cloud, reaches the till on its own, free item added by itself.
+  promotions = [
+    {
+      id: 'promo-free-biryani',
+      version: 1,
+      name: 'Free biryani with 3 fried rice',
+      type: 'FREE_PRODUCT',
+      priority: 0,
+      stacking: 'COMBINE',
+      reward: { kind: 'BUY_GET', buy: [{ productId: 'p-fried-rice' }], buyQuantity: 3, get: [{ productId: 'p-biryani' }], getQuantity: 1, percentBp: 10000, addAutomatically: true, maxPerOrder: 1 },
+    },
+  ];
+  const pullsBefore = promotionPulls;
+  const deadline = Date.now() + 60_000;
+  while (promotionPulls <= pullsBefore && Date.now() < deadline) await new Promise((r) => setTimeout(r, 500));
+  check(promotionPulls > pullsBefore, 'The till downloaded the approved promotion within a minute');
+  await again.getByLabel('Quick entry').fill('1*fried');
+  await again.getByLabel('Quick entry').press('Enter');
+  await again.getByTestId('line-free').waitFor();
+  await again.getByTestId('cart-promotions').getByText('Free biryani with 3 fried rice').waitFor();
+  // Kottu 2,300 + 3 fried rice 3,600 + free biryani = 5,900.00
+  await again.getByTestId('cart-total').getByText('LKR 5,900.00').waitFor();
+  check(true, 'Buying 3 fried rice added a free biryani by itself; total LKR 5,900.00 at 1024x768');
+  if (shots) await again.screenshot({ path: join(shots, 'till-1024-promotion.png') });
+  // A cashier without discount rights needs a manager's PIN to take a promotion off.
+  await again.getByLabel('Take off Free biryani with 3 fried rice').click();
+  const approve = again.getByRole('dialog', { name: /Approval needed/ });
+  await approve.getByRole('button', { name: /Kumari/ }).click();
+  await approve.getByLabel('Approver PIN').fill('1357');
+  await approve.getByRole('button', { name: 'Approve' }).click();
+  await again.getByRole('button', { name: /Put back/ }).waitFor();
+  await again.getByTestId('cart-total').getByText('LKR 5,900.00').waitFor();
+  check((await again.getByTestId('line-free').count()) === 0, 'A manager approved taking the promotion off: free item gone, total unchanged, "Put back" offered');
 } catch (error) {
   check(false, String(error));
   const page = app.windows()[0];
