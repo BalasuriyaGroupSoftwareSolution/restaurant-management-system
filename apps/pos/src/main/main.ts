@@ -172,6 +172,8 @@ void app.whenReady().then(() => {
 
   try {
     pos = startPos();
+    // The branch hub (kitchen screens on Wi-Fi) starts again if a manager turned it on.
+    void pos.startHub();
   } catch (error) {
     dialog.showErrorBox('DineFlow POS cannot start', error instanceof Error ? error.message : String(error));
     app.exit(1);

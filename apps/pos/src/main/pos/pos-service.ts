@@ -30,6 +30,8 @@ import { kitchenDoc, receiptDoc, shiftDoc, taxDocumentDoc, type PrintDoc } from 
 import { toHtml } from '../printing/receipt-html.js';
 import type { Approval, InvoiceRequestInput, PayInput, PosOrder, TaxDocumentView, VoucherPayInput } from '../../shared/orders.js';
 import type { InvoiceOutcome } from '../../shared/ipc-contract.js';
+import { HubDevices, type HubDevice, type HubDeviceView } from '../hub/hub-devices.js';
+import { HubServer, lanAddresses } from '../hub/hub-server.js';
 import { DEFAULT_KITCHEN_STATION, type BranchMenu, type CustomerRecord, type TillFloorPlan, type TillReservation } from '@dineflow/shared-types';
 
 const HOUR_MS = 3_600_000;
@@ -68,6 +70,9 @@ export interface PayOutcome {
  * sign-in, the 72-hour check-in rule, disabled-device handling, and backups.
  * Selling (Stage 6) asks `state().canSell` before every sale.
  */
+/** Port the branch hub listens on unless a manager picks another. */
+export const HUB_PORT = 7420;
+
 export class PosService {
   private db: PosDatabase;
   private terminals: TerminalStore;
@@ -85,6 +90,8 @@ export class PosService {
   private readonly cloud: CloudClient;
   private readonly now: () => number;
   private online = false;
+  private readonly hubDevices: HubDevices;
+  private readonly hub: HubServer;
 
   constructor(private readonly options: PosServiceOptions) {
     this.now = options.now ?? Date.now;
@@ -109,6 +116,23 @@ export class PosService {
     this.outbox = new OutboxPusher(this.db, this.cloud, this.now);
     this.orderService = this.makeOrders();
     this.shiftService = this.makeShifts();
+    // Branch hub: screens are kept in the till database, so they survive a restart (and a restore).
+    this.hubDevices = new HubDevices(
+      {
+        load: () => JSON.parse(getMeta(this.db, 'hub_devices') ?? '[]') as HubDevice[],
+        save: (devices) => setMeta(this.db, 'hub_devices', JSON.stringify(devices)),
+      },
+      this.now,
+    );
+    this.hub = new HubServer(
+      this.hubDevices,
+      {
+        list: (station) => this.orders.kitchenTickets(station),
+        setStatus: (ticketId, status) => this.orders.setTicketStatus(ticketId, status),
+        stations: () => this.kitchenStations(),
+      },
+      this.now,
+    );
   }
 
   get database(): PosDatabase {
@@ -510,7 +534,59 @@ export class PosService {
   }
 
   close(): void {
+    void this.hub.stop();
     this.db.close();
+  }
+
+  // ---------- branch hub (kitchen screens on the shop Wi-Fi) ----------
+
+  /** Starts the hub if a manager turned it on. A port already in use is reported in hubStatus, not thrown. */
+  async startHub(): Promise<void> {
+    if (getMeta(this.db, 'hub_enabled') !== '1') return;
+    try {
+      await this.hub.start(Number(getMeta(this.db, 'hub_port') ?? HUB_PORT));
+      setMeta(this.db, 'hub_error', null);
+    } catch (error) {
+      setMeta(this.db, 'hub_error', error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  hubStatus(): { enabled: boolean; running: boolean; port: number; addresses: string[]; error: string | null; pairingOpen: boolean; devices: HubDeviceView[] } {
+    return {
+      enabled: getMeta(this.db, 'hub_enabled') === '1',
+      running: this.hub.running,
+      port: this.hub.port ?? Number(getMeta(this.db, 'hub_port') ?? HUB_PORT),
+      addresses: lanAddresses(),
+      error: getMeta(this.db, 'hub_error'),
+      pairingOpen: this.hubDevices.pairingOpen(),
+      devices: this.hubDevices.list(),
+    };
+  }
+
+  /** Turns the hub on or off (managers with settings rights). */
+  async setHub(enabled: boolean, port = HUB_PORT): Promise<ActionResult> {
+    if (!this.auth.can('settings.manage')) return { ok: false, message: 'Only a manager with settings permission can change this' };
+    if (!Number.isInteger(port) || port < 1024 || port > 65535) return { ok: false, message: 'Port: 1024 to 65535' };
+    setMeta(this.db, 'hub_enabled', enabled ? '1' : '0');
+    setMeta(this.db, 'hub_port', String(port));
+    if (!enabled) {
+      await this.hub.stop();
+      return { ok: true };
+    }
+    await this.startHub();
+    const error = getMeta(this.db, 'hub_error');
+    return error ? { ok: false, message: `Could not start: ${error}` } : { ok: true };
+  }
+
+  hubPairingCode(): { ok: true; code: string; expiresAt: string } | { ok: false; message: string } {
+    if (!this.auth.can('settings.manage')) return { ok: false, message: 'Only a manager with settings permission can connect screens' };
+    if (!this.hub.running) return { ok: false, message: 'Turn kitchen screens on Wi-Fi on first' };
+    return { ok: true, ...this.hubDevices.startPairing() };
+  }
+
+  hubRemoveDevice(deviceId: string): ActionResult {
+    if (!this.auth.can('settings.manage')) return { ok: false, message: 'Only a manager with settings permission can remove screens' };
+    return this.hubDevices.revoke(deviceId) ? { ok: true } : { ok: false, message: 'That screen is not connected' };
   }
 
   state(): PosState {

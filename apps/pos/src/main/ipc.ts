@@ -359,6 +359,13 @@ export function registerIpc(ipcMain: IpcMain, pos: () => PosService, appUrl: () 
   handle(IpcChannel.KITCHEN_REPRINT, (ticketId) => pos().reprintKitchenTicket(id(ticketId)));
   handle(IpcChannel.KITCHEN_PRINTERS, () => pos().kitchenPrinters());
   handle(IpcChannel.KITCHEN_STATIONS, () => pos().kitchenStations());
+  handle(IpcChannel.HUB_STATUS, () => pos().hubStatus());
+  handle(IpcChannel.HUB_SET, (enabled, port) => {
+    if (typeof enabled !== 'boolean' || (port !== undefined && (typeof port !== 'number' || !Number.isInteger(port)))) throw new Error('Invalid input');
+    return pos().setHub(enabled, port);
+  });
+  handle(IpcChannel.HUB_PAIR, () => pos().hubPairingCode());
+  handle(IpcChannel.HUB_REMOVE, (deviceId) => pos().hubRemoveDevice(text(deviceId, 40)));
   handle(IpcChannel.TABLES_PLANS, () => pos().floorPlans());
   handle(IpcChannel.TABLES_BOOKINGS, () => pos().reservations());
   handle(IpcChannel.KITCHEN_PRINTER_SET, (station, config) => pos().setKitchenPrinter(text(station, 40), obj(config)));

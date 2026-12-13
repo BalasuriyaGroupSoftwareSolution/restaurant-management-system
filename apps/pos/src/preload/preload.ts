@@ -24,6 +24,12 @@ const bridge: DineflowBridge = {
     check: () => ipcRenderer.invoke(IpcChannel.UPDATE_CHECK),
     install: () => ipcRenderer.invoke(IpcChannel.UPDATE_INSTALL),
   }),
+  hub: Object.freeze({
+    status: () => ipcRenderer.invoke(IpcChannel.HUB_STATUS),
+    set: (enabled, port) => ipcRenderer.invoke(IpcChannel.HUB_SET, enabled, port),
+    pairingCode: () => ipcRenderer.invoke(IpcChannel.HUB_PAIR),
+    remove: (deviceId) => ipcRenderer.invoke(IpcChannel.HUB_REMOVE, deviceId),
+  }),
   orders: Object.freeze({
     listOpen: () => ipcRenderer.invoke(IpcChannel.ORDER_LIST_OPEN),
     floorPlans: () => ipcRenderer.invoke(IpcChannel.TABLES_PLANS),

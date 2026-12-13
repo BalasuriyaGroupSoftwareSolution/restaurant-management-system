@@ -88,6 +88,10 @@ export const IpcChannel = {
   INVOICE_PRINT: 'pos:invoice-print',
   UPDATE_CHECK: 'pos:update-check',
   UPDATE_INSTALL: 'pos:update-install',
+  HUB_STATUS: 'pos:hub-status',
+  HUB_SET: 'pos:hub-set',
+  HUB_PAIR: 'pos:hub-pair',
+  HUB_REMOVE: 'pos:hub-remove',
 } as const;
 export type IpcChannel = (typeof IpcChannel)[keyof typeof IpcChannel];
 
@@ -232,6 +236,14 @@ export interface DineflowBridge {
     check(): Promise<ActionResult>;
     install(): Promise<ActionResult>;
   };
+  /** Branch hub: kitchen screens on the shop Wi-Fi connect to this till. */
+  hub: {
+    status(): Promise<HubStatus>;
+    set(enabled: boolean, port?: number): Promise<ActionResult>;
+    /** A six-digit code a screen types in within ten minutes. */
+    pairingCode(): Promise<{ ok: true; code: string; expiresAt: string } | { ok: false; message: string }>;
+    remove(deviceId: string): Promise<ActionResult>;
+  };
   orders: {
     listOpen(): Promise<OrderSummary[]>;
     /** This branch's floor plans and tables (tables module); empty when there are none. */
@@ -315,4 +327,16 @@ export interface DineflowBridge {
     test(): Promise<ActionResult>;
     listSystem(): Promise<string[]>;
   };
+}
+
+/** The branch hub on this till (kitchen screens on Wi-Fi). */
+export interface HubStatus {
+  enabled: boolean;
+  running: boolean;
+  port: number;
+  /** This till's addresses on the shop network. */
+  addresses: string[];
+  error: string | null;
+  pairingOpen: boolean;
+  devices: { id: string; name: string; kind: 'KDS'; createdAt: string; lastSeenAt: string | null }[];
 }

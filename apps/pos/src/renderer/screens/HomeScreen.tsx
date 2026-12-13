@@ -9,6 +9,7 @@ import { OrderScreen } from './OrderScreen';
 import { ShiftPanel } from './ShiftPanel';
 import { KitchenScreen } from './KitchenScreen';
 import { PrinterSettings } from './PrinterSettings';
+import { HubSettings } from './HubSettings';
 
 const BLOCK_TEXT: Record<SellBlock, string> = {
   NOT_PAIRED: 'This till is not paired.',
@@ -253,6 +254,7 @@ function TillSettings({
         </div>
       </section>
       {canManage && <PrinterSettings />}
+      {canManage && <HubSettings />}
       <section className="df-card p-6">
         <h3 className="mb-3 text-lg font-bold">Backups on this till</h3>
         {backups.length === 0 && <p className="text-gray-500">None yet.</p>}
