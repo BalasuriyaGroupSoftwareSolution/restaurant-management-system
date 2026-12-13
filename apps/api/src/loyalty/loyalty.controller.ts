@@ -1,4 +1,4 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Query } from '@nestjs/common';
 import { Type } from 'class-transformer';
 import { IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, Length, Matches, Max, Min, ValidateIf, ValidateNested, ArrayMaxSize } from 'class-validator';
 import { LoyaltyRuleKind } from '@dineflow/loyalty-core';
@@ -7,7 +7,7 @@ import { TenantFeature } from '../entitlements/feature.guard.js';
 import { TenantPermission } from '../tenancy/context/tenant-scoped.decorator.js';
 import { CurrentTenant } from '../tenancy/context/current-tenant.decorator.js';
 import type { TenantContext } from '../tenancy/context/tenant-context.js';
-import { LoyaltyService } from './loyalty.service.js';
+import { ADJUST_REASONS, LoyaltyService } from './loyalty.service.js';
 
 export class LoyaltyTierDto {
   @IsString()
@@ -81,6 +81,13 @@ export class LoyaltyProgramDto {
   @Min(1)
   @Max(120)
   expiryMonths?: number | null;
+
+  @IsOptional()
+  @ValidateIf((_o, v) => v !== null)
+  @IsInt()
+  @Min(1)
+  @Max(1_000_000)
+  adjustApprovalPoints?: number | null;
 }
 
 const ID = /^[A-Za-z0-9_-]{1,12}$/;
@@ -169,6 +176,26 @@ export class AdjustPointsDto {
   @IsString()
   @Length(1, 300)
   reason!: string;
+
+  @IsOptional()
+  @IsIn(ADJUST_REASONS)
+  reasonCode?: string | null;
+}
+
+export class DecideAdjustmentDto {
+  @IsBoolean()
+  approve!: boolean;
+
+  @IsOptional()
+  @IsString()
+  @Length(0, 300)
+  note?: string | null;
+}
+
+export class AdjustmentsQuery {
+  @IsOptional()
+  @IsIn(['PENDING', 'APPROVED', 'REJECTED', 'CANCELLED'])
+  status?: string;
 }
 
 /** Loyalty programme settings, reports, and each customer's points. */
@@ -225,6 +252,25 @@ export class LoyaltyController {
   @Post('customers/:id/loyalty/adjust')
   @TenantPermission(Permission.LOYALTY_MANAGE)
   adjust(@CurrentTenant() ctx: TenantContext, @Param('id') id: string, @Body() dto: AdjustPointsDto) {
-    return this.loyalty.adjust(ctx, id, dto.points, dto.reason);
+    return this.loyalty.adjust(ctx, id, dto.points, dto.reason, dto.reasonCode ?? null);
+  }
+
+  /** Large manual changes waiting for a second person. */
+  @Get('loyalty/adjustments')
+  @TenantPermission(Permission.CUSTOMER_VIEW)
+  adjustments(@CurrentTenant() ctx: TenantContext, @Query() q: AdjustmentsQuery) {
+    return this.loyalty.adjustments(ctx, q.status ?? 'PENDING');
+  }
+
+  @Post('loyalty/adjustments/:id/decide')
+  @TenantPermission(Permission.LOYALTY_APPROVE)
+  decideAdjustment(@CurrentTenant() ctx: TenantContext, @Param('id') id: string, @Body() dto: DecideAdjustmentDto) {
+    return this.loyalty.decideAdjustment(ctx, id, dto.approve, dto.note ?? null);
+  }
+
+  @Post('loyalty/adjustments/:id/cancel')
+  @TenantPermission(Permission.LOYALTY_MANAGE)
+  cancelAdjustment(@CurrentTenant() ctx: TenantContext, @Param('id') id: string) {
+    return this.loyalty.cancelAdjustment(ctx, id);
   }
 }

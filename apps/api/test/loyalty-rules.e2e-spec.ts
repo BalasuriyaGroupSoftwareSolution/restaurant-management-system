@@ -247,4 +247,36 @@ runE2e('Loyalty v2: rules and expiry (e2e)', () => {
     expect((await account()).points).toBe(before + 13);
     await api().post('/loyalty/rules').set(as(owner, tenantId)).send(rule({})).expect(403);
   });
+
+  it('a large manual change waits for a second person; small ones apply at once; nobody can take more than the balance', async () => {
+    const manager = await makeUser(app, 'lr-manager@example.com');
+    await api().post('/staff').set(as(owner, tenantId)).send({ displayName: 'Nadeesha', role: 'MANAGER', userEmail: manager.email }).expect(201);
+    await api().put('/loyalty').set(as(owner, tenantId)).send({ ...program, adjustApprovalPoints: 500 }).expect(200);
+    const start = (await account()).points;
+
+    await api().post(`/customers/${customerId}/loyalty/adjust`).set(as(owner, tenantId)).send({ points: 100, reason: 'Birthday cake mix-up', reasonCode: 'GOODWILL' }).expect(201);
+    expect((await account()).points).toBe(start + 100);
+
+    const asked = (await api().post(`/customers/${customerId}/loyalty/adjust`).set(as(owner, tenantId)).send({ points: 600, reason: 'Old card points', reasonCode: 'MIGRATION' }).expect(201)).body;
+    expect(asked.pendingAdjustment).toMatchObject({ points: 600, status: 'PENDING' });
+    expect((await account()).points).toBe(start + 100);
+    const queue = (await api().get('/loyalty/adjustments').set(as(manager, tenantId)).expect(200)).body;
+    expect(queue).toEqual([expect.objectContaining({ id: asked.pendingAdjustment.id, customerName: 'Ruwani Perera', points: 600, reasonCode: 'MIGRATION' })]);
+
+    await api().post(`/loyalty/adjustments/${asked.pendingAdjustment.id}/decide`).set(as(owner, tenantId)).send({ approve: true }).expect(403);
+    await api().post(`/loyalty/adjustments/${asked.pendingAdjustment.id}/decide`).set(as(cashier, tenantId)).send({ approve: true }).expect(403);
+    await api().post(`/loyalty/adjustments/${asked.pendingAdjustment.id}/decide`).set(as(rival, rivalTenant)).send({ approve: true }).expect(404);
+    await api().post(`/loyalty/adjustments/${asked.pendingAdjustment.id}/decide`).set(as(manager, tenantId)).send({ approve: true, note: 'Checked the old card' }).expect(201);
+    await api().post(`/loyalty/adjustments/${asked.pendingAdjustment.id}/decide`).set(as(manager, tenantId)).send({ approve: true }).expect(409);
+    const a = await account();
+    expect(a.points).toBe(start + 700);
+    expect(a.history[0]).toMatchObject({ kind: 'ADJUST', points: 600, note: 'Moved from old system: Old card points' });
+
+    const take = (await api().post(`/customers/${customerId}/loyalty/adjust`).set(as(owner, tenantId)).send({ points: -500, reason: 'Wrong customer' }).expect(201)).body;
+    await api().post(`/loyalty/adjustments/${take.pendingAdjustment.id}/decide`).set(as(manager, tenantId)).send({ approve: false, note: 'It was the right customer' }).expect(201);
+    expect((await account()).points).toBe(start + 700);
+    expect((await api().get('/loyalty/adjustments?status=REJECTED').set(as(owner, tenantId)).expect(200)).body).toEqual([expect.objectContaining({ decisionNote: 'It was the right customer' })]);
+
+    await api().post(`/customers/${customerId}/loyalty/adjust`).set(as(owner, tenantId)).send({ points: -(start + 701), reason: 'Too much' }).expect(400);
+  });
 });

@@ -6,6 +6,7 @@ import { ErrorBanner, Field, FieldRow, Loading, Notice, PageHeader, Panel, StatC
 import { money, toMinor } from '../UI/format';
 import { LoyaltyRulesPanel } from './LoyaltyRulesPanel';
 import { FeatureGate } from '../Modules/FeatureGate';
+import { LoyaltyApprovalsPanel } from './LoyaltyApprovalsPanel';
 import './Customers.scss';
 
 interface Tier {
@@ -26,6 +27,7 @@ interface Program {
   combine: 'HIGHEST' | 'ADD';
   maxBonusPerOrder: number | null;
   expiryMonths: number | null;
+  adjustApprovalPoints?: number | null;
 }
 interface Report {
   program: Program;
@@ -54,6 +56,7 @@ interface Form {
   combine: 'HIGHEST' | 'ADD';
   maxBonus: string;
   expiryMonths: string;
+  approvalPoints: string;
 }
 
 const toForm = (p: Program): Form => ({
@@ -68,6 +71,7 @@ const toForm = (p: Program): Form => ({
   combine: p.combine ?? 'HIGHEST',
   maxBonus: p.maxBonusPerOrder === null || p.maxBonusPerOrder === undefined ? '' : String(p.maxBonusPerOrder),
   expiryMonths: p.expiryMonths ? String(p.expiryMonths) : '',
+  approvalPoints: p.adjustApprovalPoints ? String(p.adjustApprovalPoints) : '',
 });
 
 /** Loyalty points: off until switched on here. Points are earned on what customers pay and used as a discount at the till. */
@@ -104,6 +108,7 @@ export const LoyaltyPage = () => {
       combine: form.combine,
       maxBonusPerOrder: form.maxBonus.trim() === '' ? null : Number(form.maxBonus),
       expiryMonths: form.expiryMonths.trim() === '' ? null : Number(form.expiryMonths),
+      adjustApprovalPoints: form.approvalPoints.trim() === '' ? null : Number(form.approvalPoints),
     };
     setBusy(true);
     try {
@@ -182,7 +187,12 @@ export const LoyaltyPage = () => {
         <Field label="Points expire after (months)" hint="Leave empty and points never expire. Oldest points are used first; points expire overnight.">
           <input aria-label="Points expire after months" inputMode="numeric" value={form.expiryMonths} onChange={(e) => set({ expiryMonths: e.target.value.replace(/\D/g, '') })} />
         </Field>
+        <Field label="A second person approves changes by hand of (points)" hint="For example 500: adding or taking away 500 points or more waits for a manager to approve. Leave empty to never ask.">
+          <input aria-label="Approval needed from points" inputMode="numeric" value={form.approvalPoints} onChange={(e) => set({ approvalPoints: e.target.value.replace(/\D/g, '') })} />
+        </Field>
       </Panel>
+
+      {tenantId && <LoyaltyApprovalsPanel tenantId={tenantId} onError={setError} />}
 
       {tenantId && (
         <FeatureGate feature="loyalty.advanced_rewards" name="Advanced loyalty (bonus rules)">

@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Award } from 'lucide-react';
 import { dfApi } from '../../../API/dineflowApi';
-import { Badge, Drawer, ErrorBanner, Field, Panel } from '../UI/ui';
+import { Badge, Drawer, ErrorBanner, Field, Notice, Panel } from '../UI/ui';
 import { dayTime, money } from '../UI/format';
 
 interface Account {
@@ -14,10 +14,10 @@ interface Account {
   lifetimeExpired?: number;
   expiring?: { points: number; by: string } | null;
   tier: { key: string; name: string } | null;
-  history: { id: string; at: string; kind: 'EARN' | 'REDEEM' | 'REVERSE' | 'ADJUST'; points: number; balanceAfter: number; receiptNo: string | null; note: string | null }[];
+  history: { id: string; at: string; kind: 'EARN' | 'REDEEM' | 'REVERSE' | 'ADJUST' | 'EXPIRE' | 'CONVERT'; points: number; balanceAfter: number; receiptNo: string | null; note: string | null }[];
 }
 
-const KIND: Record<Account['history'][number]['kind'], string> = { EARN: 'Earned', REDEEM: 'Used', REVERSE: 'Refund', ADJUST: 'Changed by hand' };
+const KIND: Record<Account['history'][number]['kind'], string> = { EARN: 'Earned', REDEEM: 'Used', REVERSE: 'Refund', ADJUST: 'Changed by hand', EXPIRE: 'Expired', CONVERT: 'From voucher' };
 
 /** A customer's loyalty points on their profile: balance, tier, every change, and a manual change with a reason. */
 export function LoyaltyCard({ tenantId, customerId, currency }: { tenantId: string; customerId: string; currency: string }) {
@@ -26,6 +26,8 @@ export function LoyaltyCard({ tenantId, customerId, currency }: { tenantId: stri
   const [open, setOpen] = useState(false);
   const [points, setPoints] = useState('');
   const [reason, setReason] = useState('');
+  const [reasonCode, setReasonCode] = useState('GOODWILL');
+  const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(() => {
@@ -38,7 +40,9 @@ export function LoyaltyCard({ tenantId, customerId, currency }: { tenantId: stri
   const adjust = async () => {
     setBusy(true);
     try {
-      setA(await dfApi<Account>('post', `/customers/${customerId}/loyalty/adjust`, tenantId, { points: Number(points), reason }));
+      const next = await dfApi<Account & { pendingAdjustment?: { points: number } }>('post', `/customers/${customerId}/loyalty/adjust`, tenantId, { points: Number(points), reason, reasonCode });
+      setA(next);
+      setNotice(next.pendingAdjustment ? `This change of ${next.pendingAdjustment.points} points is waiting for a manager to approve it (Loyalty points page).` : null);
       setOpen(false);
       setPoints('');
       setReason('');
@@ -67,6 +71,11 @@ export function LoyaltyCard({ tenantId, customerId, currency }: { tenantId: stri
       flush
     >
       <ErrorBanner error={error} onClose={() => setError(null)} />
+      {notice && (
+        <Notice tone="info" onClose={() => setNotice(null)}>
+          {notice}
+        </Notice>
+      )}
       {a.history.length > 0 && (
         <table className="ui-table" data-testid="loyalty-history">
           <thead>
@@ -96,7 +105,7 @@ export function LoyaltyCard({ tenantId, customerId, currency }: { tenantId: stri
       <Drawer
         open={open}
         title="Change points by hand"
-        description="Add points (e.g. 50) or take them away (e.g. -50). The reason is kept with the change and in the audit log. Needs the loyalty manage right."
+        description="Add points (e.g. 50) or take them away (e.g. -50). The reason is kept with the change and in the audit log. Large changes may wait for a manager to approve them."
         onClose={() => setOpen(false)}
         footer={
           <>
@@ -111,6 +120,16 @@ export function LoyaltyCard({ tenantId, customerId, currency }: { tenantId: stri
       >
         <Field label="Points">
           <input aria-label="Points to add or take away" inputMode="numeric" value={points} onChange={(e) => setPoints(e.target.value.replace(/[^\d-]/g, ''))} />
+        </Field>
+        <Field label="Why">
+          <select aria-label="Reason type" value={reasonCode} onChange={(e) => setReasonCode(e.target.value)}>
+            <option value="GOODWILL">Goodwill</option>
+            <option value="CORRECTION">Correction</option>
+            <option value="COMPLAINT">Complaint</option>
+            <option value="MIGRATION">Moved from old system</option>
+            <option value="STAFF_ERROR">Staff error</option>
+            <option value="OTHER">Other</option>
+          </select>
         </Field>
         <Field label="Reason">
           <input aria-label="Reason" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />

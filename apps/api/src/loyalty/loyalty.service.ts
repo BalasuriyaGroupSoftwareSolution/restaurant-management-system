@@ -1,5 +1,5 @@
 import { EntitlementsService } from '../entitlements/entitlements.service.js';
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource, In, IsNull, type EntityManager } from 'typeorm';
 import { FeatureKey, type LoyaltyRules, type PosOrder } from '@dineflow/shared-types';
 import type { TenantContext } from '../tenancy/context/tenant-context.js';
@@ -9,7 +9,7 @@ import { CustomerStatsEntity } from '../customers/entities/customer-stats.entity
 import { AuditService } from '../audit/audit.service.js';
 import { generateShortId } from '../utils/id-generator.util.js';
 import { birthdayYear, calculateEarn, expiryCutoff, pointsToExpire, ruleProblems, LoyaltyRuleKind, type EarnLine, type LoyaltyRule } from '@dineflow/loyalty-core';
-import { LoyaltyAccountEntity, LoyaltyKind, LoyaltyProgramEntity, LoyaltyRuleEntity, LoyaltyTransactionEntity, type LoyaltyTier } from './entities/loyalty.entities.js';
+import { LoyaltyAccountEntity, LoyaltyAdjustmentEntity, LoyaltyKind, LoyaltyProgramEntity, LoyaltyRuleEntity, LoyaltyTransactionEntity, type LoyaltyTier } from './entities/loyalty.entities.js';
 
 export interface LoyaltyProgramInput {
   enabled: boolean;
@@ -24,6 +24,7 @@ export interface LoyaltyProgramInput {
   combine?: 'HIGHEST' | 'ADD';
   maxBonusPerOrder?: number | null;
   expiryMonths?: number | null;
+  adjustApprovalPoints?: number | null;
 }
 
 export type LoyaltyProgram = Required<LoyaltyProgramInput>;
@@ -40,7 +41,17 @@ const DEFAULTS: LoyaltyProgram = {
   combine: 'HIGHEST',
   maxBonusPerOrder: null,
   expiryMonths: null,
+  adjustApprovalPoints: null,
 };
+
+/** Reasons a manual change can be given, shown in the back office. */
+export const ADJUST_REASONS = ['GOODWILL', 'CORRECTION', 'COMPLAINT', 'MIGRATION', 'STAFF_ERROR', 'OTHER'] as const;
+const REASON_LABEL: Record<string, string> = { GOODWILL: 'Goodwill', CORRECTION: 'Correction', COMPLAINT: 'Complaint', MIGRATION: 'Moved from old system', STAFF_ERROR: 'Staff error', OTHER: 'Other' };
+
+function reasonText(code: string | null, reason: string): string {
+  const label = code ? REASON_LABEL[code] : null;
+  return (label ? `${label}: ${reason.trim()}` : reason.trim()).slice(0, 300);
+}
 
 /** A bonus rule as the API takes it. */
 export type LoyaltyRuleInput = Omit<LoyaltyRule, 'id' | 'active'> & { active?: boolean };
@@ -92,6 +103,7 @@ export function loyaltyProblems(p: LoyaltyProgramInput): string[] {
   if (p.combine !== undefined && p.combine !== 'HIGHEST' && p.combine !== 'ADD') out.push('Bonus rules combine as HIGHEST or ADD');
   if (p.maxBonusPerOrder !== undefined && p.maxBonusPerOrder !== null && !whole(p.maxBonusPerOrder, 0, 1_000_000)) out.push('Most bonus points per order must be 0 or more');
   if (p.expiryMonths !== undefined && p.expiryMonths !== null && !whole(p.expiryMonths, 1, 120)) out.push('Points expire after 1 to 120 months, or never');
+  if (p.adjustApprovalPoints !== undefined && p.adjustApprovalPoints !== null && !whole(p.adjustApprovalPoints, 1, 1_000_000)) out.push('Approval is needed from 1 point or more, or never');
   if (!Array.isArray(p.tiers) || p.tiers.length > 10) out.push('Up to 10 tiers');
   else {
     const keys = new Set<string>();
@@ -143,6 +155,7 @@ export class LoyaltyService {
           combine: row.combine,
           maxBonusPerOrder: row.maxBonusPerOrder,
           expiryMonths: row.expiryMonths,
+          adjustApprovalPoints: row.adjustApprovalPoints,
         }
       : { ...DEFAULTS };
   }
@@ -167,6 +180,7 @@ export class LoyaltyService {
       combine: input.combine ?? saved.combine,
       maxBonusPerOrder: input.maxBonusPerOrder === undefined ? saved.maxBonusPerOrder : input.maxBonusPerOrder,
       expiryMonths: input.expiryMonths === undefined ? saved.expiryMonths : input.expiryMonths,
+      adjustApprovalPoints: input.adjustApprovalPoints === undefined ? saved.adjustApprovalPoints : input.adjustApprovalPoints,
     };
     const problems = loyaltyProblems(clean);
     if (problems.length) throw new BadRequestException(problems.join('. '));
@@ -260,18 +274,89 @@ export class LoyaltyService {
 
   /* -------------------------------- back office -------------------------------- */
 
-  async adjust(ctx: TenantContext, customerId: string, points: number, reason: string) {
+  /**
+   * A manual change. Below the restaurant's approval size it is applied at
+   * once; at or above it, it waits for a second person (returns pending).
+   * Taking away more points than the customer has is refused.
+   */
+  async adjust(ctx: TenantContext, customerId: string, points: number, reason: string, reasonCode: string | null = null) {
     if (!Number.isSafeInteger(points) || points === 0 || Math.abs(points) > 1_000_000) throw new BadRequestException('Enter a whole number of points, not 0');
     if (!reason?.trim()) throw new BadRequestException('Give a reason');
     const customer = await this.dataSource.getRepository(CustomerEntity).findOne({ where: { tenantId: ctx.tenantId, id: customerId } });
     if (!customer || customer.status === 'ERASED') throw new NotFoundException('Customer not found');
+    await this.refuseOverdraw(this.dataSource.manager, ctx.tenantId, customerId, points);
+    const program = await this.program(ctx.tenantId);
+    if (program.adjustApprovalPoints !== null && Math.abs(points) >= program.adjustApprovalPoints) {
+      const row = await this.dataSource.transaction(async (m) => {
+        const saved = await m.save(
+          LoyaltyAdjustmentEntity,
+          m.create(LoyaltyAdjustmentEntity, { tenantId: ctx.tenantId, customerId, points, reason: reason.trim(), reasonCode, status: 'PENDING', requestedBy: ctx.userId }),
+        );
+        await this.audit.record(ctx, { action: 'loyalty.adjust_requested', entityType: 'customer', entityId: customerId, detail: { adjustmentId: saved.id, points, reasonCode, reason: reason.trim() } }, m);
+        return saved;
+      });
+      return { ...(await this.account(ctx, customerId)), pendingAdjustment: { id: row.id, points, status: row.status } };
+    }
     await this.dataSource.transaction(async (m) => {
-      const done = await this.apply(m, ctx.tenantId, customerId, LoyaltyKind.Adjust, points, `adjust:${generateShortId()}`, null, reason.trim(), ctx.staffMemberId);
-      await this.audit.record(ctx, { action: 'loyalty.adjust', entityType: 'customer', entityId: customerId, detail: { points, reason: reason.trim(), balanceAfter: done?.balanceAfter } }, m);
+      const done = await this.apply(m, ctx.tenantId, customerId, LoyaltyKind.Adjust, points, `adjust:${generateShortId()}`, null, reasonText(reasonCode, reason), ctx.staffMemberId);
+      await this.audit.record(ctx, { action: 'loyalty.adjust', entityType: 'customer', entityId: customerId, detail: { points, reasonCode, reason: reason.trim(), balanceAfter: done?.balanceAfter } }, m);
     });
     // A new member goes straight into the tier their spending reaches.
     await this.refreshTiers(ctx.tenantId, [customerId]);
     return this.account(ctx, customerId);
+  }
+
+  /** Manual changes waiting for approval (or answered), newest first, with the customer's name. */
+  async adjustments(ctx: TenantContext, status: string = 'PENDING') {
+    return this.dataSource.query(
+      `SELECT a.id, a."customerId", c.name AS "customerName", a.points, a."reasonCode", a.reason, a.status, a."requestedBy",
+              trim(concat(ru."firstName", ' ', ru."lastName")) AS "requestedByName", a."decidedBy", a."decidedAt", a."decisionNote", a."createdAt"
+         FROM loyalty_adjustment a
+         JOIN customer c ON c.id = a."customerId" AND c."tenantId" = a."tenantId"
+         LEFT JOIN "user" ru ON ru.id = a."requestedBy"
+        WHERE a."tenantId" = $1 AND a.status = $2
+        ORDER BY a."createdAt" DESC LIMIT 200`,
+      [ctx.tenantId, status],
+    ) as Promise<unknown[]>;
+  }
+
+  /** Approve or reject a waiting change. The person who asked cannot answer their own request. */
+  async decideAdjustment(ctx: TenantContext, id: string, approve: boolean, note: string | null) {
+    const done = await this.dataSource.transaction(async (m) => {
+      const row = await m.findOne(LoyaltyAdjustmentEntity, { where: { tenantId: ctx.tenantId, id }, lock: { mode: 'pessimistic_write' } });
+      if (!row) throw new NotFoundException('Request not found');
+      if (row.status !== 'PENDING') throw new ConflictException('This request has already been answered');
+      if (row.requestedBy === ctx.userId) throw new ForbiddenException('Someone else must approve a change you asked for');
+      if (approve) await this.refuseOverdraw(m, ctx.tenantId, row.customerId, row.points);
+      Object.assign(row, { status: approve ? 'APPROVED' : 'REJECTED', decidedBy: ctx.userId, decidedAt: new Date(), decisionNote: note?.trim() || null });
+      await m.save(row);
+      let balanceAfter: number | null = null;
+      if (approve) {
+        const applied = await this.apply(m, ctx.tenantId, row.customerId, LoyaltyKind.Adjust, row.points, `adjust:${row.id}`, null, reasonText(row.reasonCode, row.reason), ctx.staffMemberId);
+        balanceAfter = applied?.balanceAfter ?? null;
+      }
+      await this.audit.record(ctx, { action: approve ? 'loyalty.adjust_approved' : 'loyalty.adjust_rejected', entityType: 'customer', entityId: row.customerId, detail: { adjustmentId: row.id, points: row.points, note: row.decisionNote, balanceAfter } }, m);
+      return row;
+    });
+    if (approve) await this.refreshTiers(ctx.tenantId, [done.customerId]);
+    return { id: done.id, status: done.status };
+  }
+
+  /** The person who asked takes the request back. */
+  async cancelAdjustment(ctx: TenantContext, id: string) {
+    const row = await this.dataSource.getRepository(LoyaltyAdjustmentEntity).findOne({ where: { tenantId: ctx.tenantId, id } });
+    if (!row) throw new NotFoundException('Request not found');
+    if (row.status !== 'PENDING') throw new ConflictException('This request has already been answered');
+    if (row.requestedBy !== ctx.userId) throw new ForbiddenException('Only the person who asked can cancel it');
+    await this.dataSource.getRepository(LoyaltyAdjustmentEntity).update({ id, status: 'PENDING' }, { status: 'CANCELLED', decidedBy: ctx.userId, decidedAt: new Date() });
+    return { id, status: 'CANCELLED' };
+  }
+
+  private async refuseOverdraw(m: EntityManager, tenantId: string, customerId: string, points: number) {
+    if (points >= 0) return;
+    const account = await m.findOne(LoyaltyAccountEntity, { where: { tenantId, customerId } });
+    const balance = account?.points ?? 0;
+    if (balance + points < 0) throw new BadRequestException(`The customer has only ${balance} points; you cannot take away ${-points}`);
   }
 
   async account(ctx: TenantContext, customerId: string) {

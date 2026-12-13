@@ -21,6 +21,7 @@ export interface LoyaltyTier {
 @Unique('UQ_LOYALTY_PROGRAM_TENANT', ['tenantId'])
 @Check('CHK_LOYALTY_PROGRAM_RATES', `"spendPerPointMinor" > 0 AND "pointValueMinor" > 0 AND "minRedeemPoints" >= 1 AND "maxRedeemBp" BETWEEN 1 AND 10000`)
 @Check('CHK_LOYALTY_PROGRAM_V2', `"combine" IN ('HIGHEST', 'ADD') AND ("maxBonusPerOrder" IS NULL OR "maxBonusPerOrder" >= 0) AND ("expiryMonths" IS NULL OR "expiryMonths" BETWEEN 1 AND 120)`)
+@Check('CHK_LOYALTY_PROGRAM_APPROVAL', `"adjustApprovalPoints" IS NULL OR "adjustApprovalPoints" >= 1`)
 export class LoyaltyProgramEntity extends TenantOwnedEntity {
   @Column({ type: 'boolean', default: false })
   enabled!: boolean;
@@ -59,6 +60,10 @@ export class LoyaltyProgramEntity extends TenantOwnedEntity {
   /** Points expire this many months after they were earned; null = never. */
   @Column({ type: 'int', nullable: true })
   expiryMonths!: number | null;
+
+  /** A manual change of this many points or more (either way) waits for a second person with loyalty.approve; null = never. */
+  @Column({ type: 'int', nullable: true })
+  adjustApprovalPoints!: number | null;
 
   @Column({ type: 'varchar', length: 40, nullable: true })
   updatedBy!: string | null;
@@ -192,4 +197,43 @@ export class LoyaltyRuleEntity extends TenantOwnedEntity {
   updatedBy!: string | null;
 }
 
-export const LOYALTY_ENTITIES = [LoyaltyProgramEntity, LoyaltyAccountEntity, LoyaltyTransactionEntity, LoyaltyRuleEntity];
+/**
+ * A manual points change waiting for a second person (loyalty v2, 6.6).
+ * Nothing touches the balance until it is approved; then one ADJUST line
+ * with key adjust:<id> is written, so approving twice changes nothing.
+ */
+@Entity('loyalty_adjustment')
+@Index('IDX_LOYALTY_ADJUSTMENT_STATUS', ['tenantId', 'status', 'createdAt'])
+@Check('CHK_LOYALTY_ADJUSTMENT_STATUS', `"status" IN ('PENDING', 'APPROVED', 'REJECTED', 'CANCELLED')`)
+@Check('CHK_LOYALTY_ADJUSTMENT_POINTS', `"points" <> 0`)
+export class LoyaltyAdjustmentEntity extends TenantOwnedEntity {
+  @Column({ type: 'varchar', length: ID_LENGTH })
+  customerId!: string;
+
+  @Column({ type: 'int' })
+  points!: number;
+
+  @Column({ type: 'varchar', length: 20, nullable: true })
+  reasonCode!: string | null;
+
+  @Column({ type: 'varchar', length: 300 })
+  reason!: string;
+
+  @Column({ type: 'varchar', length: 10, default: 'PENDING' })
+  status!: 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+
+  /** User id of the person who asked. */
+  @Column({ type: 'varchar', length: ID_LENGTH })
+  requestedBy!: string;
+
+  @Column({ type: 'varchar', length: ID_LENGTH, nullable: true })
+  decidedBy!: string | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  decidedAt!: Date | null;
+
+  @Column({ type: 'varchar', length: 300, nullable: true })
+  decisionNote!: string | null;
+}
+
+export const LOYALTY_ENTITIES = [LoyaltyProgramEntity, LoyaltyAccountEntity, LoyaltyTransactionEntity, LoyaltyRuleEntity, LoyaltyAdjustmentEntity];

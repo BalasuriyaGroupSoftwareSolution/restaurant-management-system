@@ -117,6 +117,8 @@ export const Permission = {
   PROMOTION_APPROVE: 'promotion.approve',
   /** Loyalty settings and manual point adjustments. */
   LOYALTY_MANAGE: 'loyalty.manage',
+  /** Approve a large manual points change asked for by someone else. */
+  LOYALTY_APPROVE: 'loyalty.approve',
   /** See the Modules & Add-ons catalogue and this restaurant's add-ons. */
   MARKETPLACE_VIEW: 'marketplace.view',
   /** Request, buy, renew or cancel add-ons. */
