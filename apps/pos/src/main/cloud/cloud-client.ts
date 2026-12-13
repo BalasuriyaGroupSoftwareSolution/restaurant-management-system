@@ -1,5 +1,5 @@
 import type { PromotionFeed } from '@dineflow/promotion-core';
-import { DEVICE_AUTH_SCHEME, type PosUpdateManifest, type SyncPullResponse, type SyncPushEvent, type SyncPushResponse, type CustomerRecord, type CustomerSummary, type TerminalPairingResult, type TaxDocumentView, type TerminalStaffSnapshot, type TillVoucherAnswer, type TillVoucherFeed, type TillFloorPlan } from '@dineflow/shared-types';
+import { DEVICE_AUTH_SCHEME, type PosUpdateManifest, type SyncPullResponse, type SyncPushEvent, type SyncPushResponse, type CustomerRecord, type CustomerSummary, type TerminalPairingResult, type TaxDocumentView, type TerminalStaffSnapshot, type TillVoucherAnswer, type TillVoucherFeed, type TillVoucherSale, type TillFloorPlan } from '@dineflow/shared-types';
 
 /** The cloud said this till's credentials are no longer valid (disabled, lost or unpaired). */
 export class DeviceRevokedError extends Error {}
@@ -142,6 +142,16 @@ export class CloudClient {
 
   voucherRelease(creds: DeviceCredentials, idempotencyKey: string): Promise<{ ok: boolean }> {
     return this.post<{ ok: boolean }>(creds, '/sync/vouchers/release', { idempotencyKey });
+  }
+
+  /** Sells a gift voucher (the Cloud makes the code). Sending the same saleId again returns the same voucher. */
+  voucherSell(creds: DeviceCredentials, body: { saleId: string; campaignId: string; amountMinor: number; method: 'CASH' | 'CARD'; staffMemberId: string; shiftId: string; issuedTo?: string | null; soldAt: string }): Promise<TillVoucherSale> {
+    return this.post<TillVoucherSale>(creds, '/sync/vouchers/sell', body);
+  }
+
+  /** Takes back a sale while its voucher is untouched. A sale the Cloud never got answers notFound. */
+  voucherSaleVoid(creds: DeviceCredentials, saleId: string, reason: string, staffMemberId: string | null): Promise<{ ok: boolean; voided: boolean; notFound?: boolean }> {
+    return this.post(creds, `/sync/vouchers/sales/${encodeURIComponent(saleId)}/void`, { reason, staffMemberId });
   }
 
   private post<T>(creds: DeviceCredentials, path: string, body: unknown): Promise<T> {

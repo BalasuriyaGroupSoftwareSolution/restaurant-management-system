@@ -16,6 +16,7 @@ import { CustomerDirectory } from '../cloud/customer-directory.js';
 import { localCustomerSummary } from './customer-summary.js';
 import { PromotionCache } from './promotion-cache.js';
 import { VoucherCache, billLines, offlineAnswer, OVERRIDABLE, type VoucherAnswer } from './vouchers.js';
+import { GiftVoucherSales, voucherSlipDoc, type LocalVoucherSale, type SellVoucherInput, type SoldVoucher } from './voucher-sales.js';
 import { parseCode } from '@dineflow/voucher-core';
 import { Permission } from '@dineflow/shared-types';
 import { uuidv7 } from '../ids.js';
@@ -27,7 +28,7 @@ import { NoCardProvider, type CardProvider } from './card-provider.js';
 import { NetworkPrinter, NoPrinter, validPrinterConfig, type Printer, type PrinterConfig } from '../printing/printers.js';
 import { kitchenDoc, receiptDoc, shiftDoc, taxDocumentDoc, type PrintDoc } from '../printing/receipt.js';
 import { toHtml } from '../printing/receipt-html.js';
-import type { InvoiceRequestInput, PayInput, PosOrder, TaxDocumentView, VoucherPayInput } from '../../shared/orders.js';
+import type { Approval, InvoiceRequestInput, PayInput, PosOrder, TaxDocumentView, VoucherPayInput } from '../../shared/orders.js';
 import type { InvoiceOutcome } from '../../shared/ipc-contract.js';
 import { DEFAULT_KITCHEN_STATION, type BranchMenu, type CustomerRecord, type TillFloorPlan } from '@dineflow/shared-types';
 
@@ -75,6 +76,7 @@ export class PosService {
   private customers: CustomerDirectory;
   private promotions: PromotionCache;
   private vouchers: VoucherCache;
+  private giftSales!: GiftVoucherSales;
   private outbox: OutboxPusher;
   private orderService: OrderService;
   private shiftService: ShiftService;
@@ -103,6 +105,7 @@ export class PosService {
     this.customers = new CustomerDirectory(this.db, this.cloud, this.now);
     this.promotions = new PromotionCache(this.db, this.cloud);
     this.vouchers = new VoucherCache(this.db, this.cloud);
+    this.giftSales = this.makeGiftSales();
     this.outbox = new OutboxPusher(this.db, this.cloud, this.now);
     this.orderService = this.makeOrders();
     this.shiftService = this.makeShifts();
@@ -690,6 +693,7 @@ export class PosService {
       // An older cloud without vouchers, or a network blip: the old list stays.
       if (error instanceof DeviceRevokedError) throw error;
     }
+    await this.giftSales.clearAbandoned(creds);
   }
 
   // ---------- vouchers ----------
@@ -821,6 +825,57 @@ export class PosService {
   /** A refunded or voided order gives its vouchers' value back to the till's offline count. */
   voucherOrderClosed(orderId: string): void {
     this.vouchers.removeLocalUses(orderId);
+  }
+
+  // ---------- gift voucher sales (online; the money is owed to the customer, not a sale) ----------
+
+  private makeGiftSales(): GiftVoucherSales {
+    return new GiftVoucherSales(this.db, this.cloud, this.auth, {
+      credentials: () => this.terminals.credentials(),
+      online: () => this.online,
+      openShiftId: () => this.shiftService.current()?.id ?? null,
+      features: () => JSON.parse(getMeta(this.db, 'features') ?? 'null') as string[] | null,
+      now: this.now,
+    });
+  }
+
+  giftVoucherSaleStatus() {
+    return this.giftSales.status();
+  }
+
+  giftVoucherSales(): LocalVoucherSale[] {
+    const shift = this.shiftService.current();
+    return shift ? this.giftSales.list(shift.id) : [];
+  }
+
+  /** Sells a gift voucher and prints its slip (opening the drawer for cash). The code is shown on screen too, in case the printer fails. */
+  async sellGiftVoucher(input: SellVoucherInput): Promise<SoldVoucher & { printed: boolean; printMessage: string | null }> {
+    const sold = await this.giftSales.sell(input);
+    const printed = await this.printGiftVoucherSlip(sold);
+    return { ...sold, printed: printed.ok, printMessage: printed.ok ? null : (printed.message ?? null) };
+  }
+
+  async printGiftVoucherSlip(sold: SoldVoucher): Promise<ActionResult> {
+    try {
+      const settings = this.menus.settings();
+      if (!settings?.receiptHeader) return { ok: false, message: 'Connect to DineFlow Cloud once to download the receipt header' };
+      const cashier = this.db.prepare('SELECT display_name AS n FROM staff WHERE id = ?').get(sold.sale.soldBy) as { n: string } | undefined;
+      await this.printer().print(voucherSlipDoc(sold, { header: settings.receiptHeader, currencyCode: settings.currencyCode, timeZone: settings.timeZone, cashierName: cashier?.n ?? '' }));
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, message: describe(error) };
+    }
+  }
+
+  abandonGiftVoucherSale(saleId: string): void {
+    this.giftSales.abandon(saleId);
+  }
+
+  /** Takes back a sale of this shift while the voucher is untouched; opens the drawer to give cash back. */
+  async voidGiftVoucherSale(saleId: string, reason: string, approval?: Approval): Promise<LocalVoucherSale> {
+    const sale = await this.giftSales.voidSale(saleId, reason, approval);
+    if (sale.method === 'CASH') await this.openDrawer();
+    return sale;
   }
 
   /** Whether automatic promotions are on, for the status bar. */
@@ -962,6 +1017,7 @@ export class PosService {
       this.menus = new MenuSync(this.db, this.cloud);
       this.promotions = new PromotionCache(this.db, this.cloud);
       this.vouchers = new VoucherCache(this.db, this.cloud);
+      this.giftSales = this.makeGiftSales();
       this.outbox = new OutboxPusher(this.db, this.cloud, this.now);
       this.orderService = this.makeOrders();
       this.shiftService = this.makeShifts();

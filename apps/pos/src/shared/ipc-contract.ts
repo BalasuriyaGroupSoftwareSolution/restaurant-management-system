@@ -7,6 +7,7 @@ import type { TillVoucherAnswer } from '@dineflow/shared-types';
 /** A voucher check as the Pay screen shows it. */
 export type VoucherCheckResult = (TillVoucherAnswer & { mode: 'ONLINE' | 'OFFLINE' }) | { ok: false; reason: 'ERROR'; message: string; voucher: null; overridable: false; mode: 'OFFLINE' };
 import type { PrinterConfig } from './printer.js';
+import type { GiftVoucherSaleStatus, GiftVoucherVoidResult, LocalVoucherSale, SellGiftVoucherResult, SellVoucherInput } from './voucher-sales.js';
 import type { CustomerRecord, CustomerSummary } from '@dineflow/shared-types';
 
 /**
@@ -62,6 +63,11 @@ export const IpcChannel = {
   SHIFT_CLOSE: 'pos:shift-close',
   SHIFT_CASH: 'pos:shift-cash',
   SHIFT_PRINT: 'pos:shift-print',
+  GIFT_SALE_STATUS: 'pos:gift-sale-status',
+  GIFT_SALE_LIST: 'pos:gift-sale-list',
+  GIFT_SALE_SELL: 'pos:gift-sale-sell',
+  GIFT_SALE_ABANDON: 'pos:gift-sale-abandon',
+  GIFT_SALE_VOID: 'pos:gift-sale-void',
   PRINTER_GET: 'pos:printer-get',
   PRINTER_SET: 'pos:printer-set',
   PRINTER_TEST: 'pos:printer-test',
@@ -277,6 +283,17 @@ export interface DineflowBridge {
     close(countedCashMinor: number, note: string | null): Promise<ShiftResult>;
     cash(type: 'PAY_IN' | 'PAY_OUT' | 'NO_SALE', amountMinor: number, reason: string, approval?: Approval): Promise<ShiftResult>;
     print(shiftId: string): Promise<ActionResult>;
+  };
+  /** Gift vouchers sold on the till (online only; the money is owed to the customer, not a sale). */
+  giftVouchers: {
+    status(): Promise<GiftVoucherSaleStatus>;
+    /** This shift's sales, newest first. */
+    list(): Promise<LocalVoucherSale[]>;
+    sell(input: SellVoucherInput): Promise<SellGiftVoucherResult>;
+    /** Gives up on a sale that was never confirmed. */
+    abandon(saleId: string): Promise<ActionResult>;
+    /** Takes back an untouched sale of this shift (needs refund rights or a manager's PIN). */
+    void(saleId: string, reason: string, approval?: Approval): Promise<GiftVoucherVoidResult>;
   };
   kitchen: {
     list(station?: string): Promise<KitchenTicketView[]>;

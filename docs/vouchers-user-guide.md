@@ -60,6 +60,32 @@ If two tills used the same voucher while offline, the earlier one counts. The la
 
 A refund or void on the till gives the voucher's value back.
 
+## Cashier: sell a gift voucher on the till
+
+First a manager turns it on in Cloud: **Vouchers > New campaign**, type
+"Gift / money voucher", used for "Gift" or "General", who pays "The customer
+buys it", then tick **Sell these vouchers on the till**. The campaign must be
+**Active**. Only gift vouchers the customer pays for can be sold on the till.
+
+1. The till must be online, and a shift must be open.
+2. Press **Shift**, then **Gift vouchers**.
+3. Choose the voucher. A voucher with a fixed value (for example 5,000) sells only at that value; an "any amount" one lets you type the amount.
+4. Type who it is for if the customer wants (optional), choose **Cash** or **Card machine**, take the money, then press **Sell and print**.
+5. The slip prints with the full code, a QR code text, the value and the end date. It says "This is not a tax invoice". Cash opens the drawer. The code is also shown once on screen: if the slip did not print, write it down for the customer now. The till keeps only the last 4 characters.
+6. If the till says the sale was **not confirmed** (the internet dropped), do not hand over a voucher. Press **Try again** (it never sells twice), or **Cancel this sale** and give the money back. DineFlow Cloud is told at the next sync.
+
+Taking a sale back (same shift, voucher not used yet): in **Gift vouchers**,
+press **Take back** on the sale, give a reason, and a manager approves with
+their PIN (a manager can do it alone). Give the money back: the drawer opens
+for cash. A voucher that has already been used cannot be taken back on the
+till; a manager deals with it in Cloud.
+
+The money is owed to the customer, not a sale. The shift shows **Gift vouchers
+sold (not sales)** with cash and card amounts. Cash from vouchers is counted
+in **Cash expected**, and the X and Z reports print the same line. Cloud's
+**Voucher reports** shows vouchers sold on tills by cash and card, and how
+many were taken back.
+
 ## Manager: voucher uses that need a decision
 
 Go to **Vouchers > Voucher uses**, tab **Needs a decision**. For each use, choose one of:
@@ -109,12 +135,20 @@ Go to **Vouchers > Voucher uses**, tab **Needs a decision**. For each use, choos
 | Cancel, correct balance, decide on flagged uses | Yes | Yes | No | No |
 | Export CSV, print | Yes | Yes | Yes | No |
 | Take a voucher on the till | Yes | Yes | No | Yes |
+| Sell a gift voucher on the till | Yes | Yes | No | Yes |
 | Manager override on the till | Yes | Yes | No | No |
 | Voucher reports | Yes | Yes | Yes | No |
-| Companies, agreements, employees, allowances | Yes | Yes | No | No |
+| Companies, agreements, employees, allowances | Yes | Yes | See only | No |
 | Prepaid money and statements | Yes | No | Yes | No |
 
-The owner can change these defaults through the role permissions API
-(`PUT /role-permissions/:role`). There is no Cloud page for this yet.
+The owner (and an admin, for roles below admin) can change these defaults in
+Cloud at **Staff > Roles & permissions**. Pick a role, tick or untick what it
+may do, and press **Save**. Sensitive rights are marked. **Back to starting
+permissions** restores the defaults. The Owner role cannot be changed, and
+every change is written to the audit log. Staff get the new rights the next
+time they sign in on a till.
+
+The accountant can open companies and agreements to check the money rules,
+but cannot change them; the buttons they may not use are hidden.
 Everyone sees only their own restaurant. Staff limited to one branch see only
 that branch.

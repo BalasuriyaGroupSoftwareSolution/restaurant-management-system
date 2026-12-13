@@ -66,6 +66,13 @@ const bridge: DineflowBridge = {
     cash: (type, amountMinor, reason, approval) => ipcRenderer.invoke(IpcChannel.SHIFT_CASH, type, amountMinor, reason, approval),
     print: (shiftId) => ipcRenderer.invoke(IpcChannel.SHIFT_PRINT, shiftId),
   }),
+  giftVouchers: Object.freeze({
+    status: () => ipcRenderer.invoke(IpcChannel.GIFT_SALE_STATUS),
+    list: () => ipcRenderer.invoke(IpcChannel.GIFT_SALE_LIST),
+    sell: (input) => ipcRenderer.invoke(IpcChannel.GIFT_SALE_SELL, input),
+    abandon: (saleId) => ipcRenderer.invoke(IpcChannel.GIFT_SALE_ABANDON, saleId),
+    void: (saleId, reason, approval) => ipcRenderer.invoke(IpcChannel.GIFT_SALE_VOID, saleId, reason, approval),
+  }),
   kitchen: Object.freeze({
     list: (station) => ipcRenderer.invoke(IpcChannel.KITCHEN_LIST, station),
     done: () => ipcRenderer.invoke(IpcChannel.KITCHEN_DONE),

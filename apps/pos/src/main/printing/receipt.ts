@@ -127,6 +127,14 @@ export function shiftDoc(shift: PosShift, o: { header: ReceiptHeader; currencyCo
     { kind: 'row', left: 'Cash', right: money(t.byMethod.CASH) },
     { kind: 'row', left: 'Card (bank machine)', right: money(t.byMethod.CARD_TERMINAL) },
     { kind: 'row', left: 'Card', right: money(t.byMethod.CARD_INTEGRATED) },
+    ...(t.giftVoucherSales?.count
+      ? ([
+          { kind: 'rule' },
+          { kind: 'text', text: `Gift vouchers sold: ${t.giftVoucherSales.count} (not sales)` },
+          { kind: 'row', left: '  Cash', right: money(t.giftVoucherSales.cashMinor) },
+          { kind: 'row', left: '  Card', right: money(t.giftVoucherSales.cardMinor) },
+        ] as DocPart[])
+      : []),
     { kind: 'rule' },
     { kind: 'row', left: 'Opening float', right: money(shift.openingFloatMinor) },
     { kind: 'row', left: 'Paid in', right: money(t.payInsMinor) },

@@ -40,6 +40,7 @@ export class VoucherCache {
       setMeta(this.db, 'vouchers_enabled', feed.enabled ? '1' : '0');
       setMeta(this.db, 'vouchers_hash_key', feed.hashKey ?? null);
       setMeta(this.db, 'vouchers_pulled_at', now.toISOString());
+      setMeta(this.db, 'voucher_sale_campaigns', JSON.stringify(feed.saleCampaigns ?? []));
       // The cloud's balances now include every use whose order it has received.
       this.db
         .prepare(`DELETE FROM voucher_local_use WHERE order_id NOT IN (SELECT aggregate_id FROM outbox WHERE status = 'PENDING')`)

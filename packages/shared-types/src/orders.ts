@@ -329,7 +329,9 @@ export interface ShiftTotals {
   byMethod: Record<PaymentMethod, number>;
   payInsMinor: number;
   payOutsMinor: number;
-  /** Float + cash sales - cash refunds + pay-ins - pay-outs. */
+  /** Gift vouchers sold on the till (money owed to customers, not sales). Missing on older tills. */
+  giftVoucherSales?: { count: number; cashMinor: number; cardMinor: number };
+  /** Float + cash sales - cash refunds + pay-ins - pay-outs + gift vouchers sold for cash. */
   expectedCashMinor: number;
 }
 

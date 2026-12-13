@@ -436,7 +436,7 @@ tables.
 3. Expired prepaid value **stays owed** to the company until the restaurant decides.
 4. Unused monthly allowance **ends with the month**. Carry-over is a setting.
 5. Starter = Basic (no vouchers), Business = Professional, Chain = Enterprise. Promotions, coupons and loyalty are not gated. Add-on prices come later.
-6. Gift vouchers are issued and paid for in Cloud. Selling them on the till comes later.
+6. Gift vouchers can be sold on the till, online only (the Cloud makes the code). The campaign must allow it, and only paid gift vouchers qualify.
 
 ### Commits
 
@@ -451,9 +451,14 @@ tables.
 | `156e3df` | Cloud pages: campaigns, print sheet with QR and barcode, voucher uses, corporate |
 | `d8f2da5` | Voucher reports |
 | `fc26313` | Role matrix and tenant isolation tests; reports count value turned into loyalty points |
+| `335bedc` | Accountant can open companies and agreements and check their money rules |
+| `aaea5be` | Cloud page for role permissions; role changes are audited; new permission `voucher.sell` |
+| `2a95139` | Gift voucher sales on the till, Cloud side: sell and take-back routes, campaign setting, report lines |
+| `feat(pos): sell gift vouchers on the till` | Gift voucher sales on the till, till side: screen, slip, shift cash, retry and cancel |
 
 Migrations: API `1797200000000-AddFeatureEntitlements` and
-`1797210000000-AddVouchersAndCorporate`; till migration 11 `vouchers`.
+`1797210000000-AddVouchersAndCorporate`, `1797220000000-AddVoucherTillSales`;
+till migrations 11 `vouchers` and 12 `voucher-sales`.
 Migrations `17973xxxxxxxx` belong to the loyalty and modules work that
 shares this branch.
 
@@ -463,11 +468,11 @@ shares this branch.
 | --- | --- |
 | `voucher-core` unit | 26 passed |
 | `entitlements.e2e-spec.ts` + `tenancy.e2e-spec.ts` | 11 passed |
-| `vouchers.e2e-spec.ts` | 15 passed |
+| `vouchers.e2e-spec.ts` | 16 passed (adds selling on the till) |
 | `corporate.e2e-spec.ts` | 9 passed |
-| `voucher-roles.e2e-spec.ts` | 10 passed (5 roles × every route, plus isolation) |
+| `voucher-roles.e2e-spec.ts` | 11 passed (5 roles × every route, isolation, role page rules) |
 | `platform` e2e | 9 passed after the `/terminals/me` change |
-| Till (`apps/pos`, vitest) | all files passed, including `vouchers.spec.ts` (6) |
+| Till (`apps/pos`, vitest) | 113 passed, including `vouchers.spec.ts` (6) and `voucher-sales.spec.ts` (4) |
 | Web typecheck and lint (voucher and corporate pages) | clean |
 
 ### Security notes
@@ -481,10 +486,9 @@ shares this branch.
 
 ### Not done yet, and known limits
 
-- Selling gift vouchers on the till (decision 6).
 - Add-on prices and payment.
-- There is no Cloud page to change role permissions (only the API).
-- An accountant can open statements and money, but not the agreement page itself, which needs `corporate.manage`. For now the owner shares the figures, or adds that permission to the Accountant role.
+- A gift voucher sold on the till cannot be reprinted from the till (the till keeps only the last 4 characters); a manager reprints it from Cloud.
+- Taking back a till sale works only in the same shift; older ones are cancelled by a manager in Cloud.
 - No end-to-end browser test (Playwright) of the new pages, and no 1024×768 till smoke test on real hardware.
 - The report adds up corporate figures one agreement at a time. That is fine for hundreds of agreements, not for many thousands.
 - Nothing here is an approved tax document. How vouchers and prepaid money are taxed and booked stays with the restaurant's accountant.

@@ -3,6 +3,8 @@ import { IpcChannel } from '../shared/ipc-contract.js';
 import { isTrustedSender } from './security.js';
 import type { PayOutcome, PosService } from './pos/pos-service.js';
 import { OrderError } from './pos/order-service.js';
+import { SaleNotConfirmedError } from './pos/voucher-sales.js';
+import type { SellGiftVoucherResult } from '../shared/voucher-sales.js';
 import type { AddLineInput, Approval, InvoiceRequestInput, NewOrderInput, OrderDiscountInput, OrderResult, PayInput, PosOrder, VoucherPayInput } from '../shared/orders.js';
 import type { CustomerRegistrationInput, CustomerSaveResult, PayResult, ShiftResult } from '../shared/ipc-contract.js';
 import type { PosShift } from '@dineflow/shared-types';
@@ -297,6 +299,45 @@ export function registerIpc(ipcMain: IpcMain, pos: () => PosService, appUrl: () 
     }),
   );
   handle(IpcChannel.SHIFT_PRINT, (shiftId) => pos().printShift(id(shiftId)));
+  handle(IpcChannel.GIFT_SALE_STATUS, () => pos().giftVoucherSaleStatus());
+  handle(IpcChannel.GIFT_SALE_LIST, () => pos().giftVoucherSales());
+  handle(IpcChannel.GIFT_SALE_SELL, async (input): Promise<SellGiftVoucherResult> => {
+    const v = obj<Record<string, unknown>>(input);
+    if (v.method !== 'CASH' && v.method !== 'CARD') throw new Error('Invalid input');
+    try {
+      return {
+        ok: true,
+        ...(await pos().sellGiftVoucher({
+          campaignId: id(v.campaignId),
+          amountMinor: int(v.amountMinor),
+          method: v.method,
+          issuedTo: optText(v.issuedTo, 120) ?? null,
+          retrySaleId: v.retrySaleId === undefined || v.retrySaleId === null ? undefined : id(v.retrySaleId),
+        })),
+      };
+    } catch (error) {
+      if (error instanceof SaleNotConfirmedError) return { ok: false, message: error.message, pendingSaleId: error.saleId };
+      if (error instanceof OrderError) return { ok: false, message: error.message, pendingSaleId: null };
+      throw error;
+    }
+  });
+  handle(IpcChannel.GIFT_SALE_ABANDON, (saleId) => {
+    try {
+      pos().abandonGiftVoucherSale(id(saleId));
+      return { ok: true };
+    } catch (error) {
+      if (error instanceof OrderError) return { ok: false, message: error.message };
+      throw error;
+    }
+  });
+  handle(IpcChannel.GIFT_SALE_VOID, async (saleId, reason, appr) => {
+    try {
+      return { ok: true, sale: await pos().voidGiftVoucherSale(id(saleId), text(reason, 200), approval(appr)) };
+    } catch (error) {
+      if (error instanceof OrderError) return { ok: false, message: error.message, needsApproval: error.needsApproval };
+      throw error;
+    }
+  });
   handle(IpcChannel.PRINTER_GET, () => pos().printerConfig());
   handle(IpcChannel.PRINTER_SET, (config) => pos().setPrinter(obj(config)));
   handle(IpcChannel.PRINTER_TEST, () => pos().testPrint());

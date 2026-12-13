@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { formatMinor, parseToMinor } from '@dineflow/tax-core';
 import type { PosShift } from '@dineflow/shared-types';
 import type { Approval } from '../../shared/orders';
+import { GiftVoucherDialog } from './GiftVoucherDialog';
 
 const btn = 'df-btn';
 
@@ -14,6 +15,7 @@ export function ShiftPanel({ currency, onClose, onChanged }: { currency: string;
   const [message, setMessage] = useState<string | null>(null);
   const [approval, setApproval] = useState<Approval | null>(null);
   const [tick, setTick] = useState(0);
+  const [gift, setGift] = useState(false);
   const money = (n: number) => `${currency} ${formatMinor(n, 2)}`;
 
   useEffect(() => {
@@ -44,6 +46,17 @@ export function ShiftPanel({ currency, onClose, onChanged }: { currency: string;
   };
 
   const t = (closed ?? shift)?.totals;
+  if (gift)
+    return (
+      <GiftVoucherDialog
+        currency={currency}
+        onClose={() => {
+          setGift(false);
+          setTick((n) => n + 1);
+        }}
+        onChanged={onChanged}
+      />
+    );
   return (
     <div className="df-dialog-backdrop" role="dialog" aria-label="Shift">
       <div className="df-dialog w-[34rem]">
@@ -78,6 +91,14 @@ export function ShiftPanel({ currency, onClose, onChanged }: { currency: string;
             <dd className="text-right">{money(t.byMethod.CARD_TERMINAL)}</dd>
             <dt>Refunds</dt>
             <dd className="text-right">{money(t.refundsMinor)}</dd>
+            {!!t.giftVoucherSales?.count && (
+              <>
+                <dt>Gift vouchers sold (not sales)</dt>
+                <dd className="text-right">
+                  {t.giftVoucherSales.count}: cash {money(t.giftVoucherSales.cashMinor)}, card {money(t.giftVoucherSales.cardMinor)}
+                </dd>
+              </>
+            )}
             <dt className="font-bold">Cash expected</dt>
             <dd className="text-right font-bold">{money(t.expectedCashMinor)}</dd>
             {closed && (
@@ -119,6 +140,9 @@ export function ShiftPanel({ currency, onClose, onChanged }: { currency: string;
               <button type="button" className={`${btn} df-btn-light`} onClick={() => void window.dineflow.shifts.print(shift.id).then((r) => setMessage(r.ok ? 'Report printed' : r.message))}>
                 Print X report
               </button>
+              <button type="button" className={`${btn} df-btn-light`} onClick={() => setGift(true)}>
+                Gift vouchers
+              </button>
             </div>
             <button
               type="button"
@@ -156,7 +180,7 @@ export function ShiftPanel({ currency, onClose, onChanged }: { currency: string;
   );
 }
 
-function ApprovalFields({ onChange }: { onChange: (a: Approval | null) => void }) {
+export function ApprovalFields({ onChange }: { onChange: (a: Approval | null) => void }) {
   const [staffId, setStaffId] = useState('');
   const [pin, setPin] = useState('');
   const [staff, setStaff] = useState<{ id: string; displayName: string }[]>([]);

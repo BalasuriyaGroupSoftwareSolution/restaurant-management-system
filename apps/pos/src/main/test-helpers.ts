@@ -2,7 +2,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import bcrypt from 'bcryptjs';
-import type { MenuChange, PosOrder, CustomerRecord, CustomerSummary, SyncPullResponse, SyncPushEvent, SyncPushResult, TaxDocumentView, TerminalPairingResult, TerminalStaffSnapshot, TillVoucherAnswer, TillVoucherFeed } from '@dineflow/shared-types';
+import type { MenuChange, PosOrder, CustomerRecord, CustomerSummary, SyncPullResponse, SyncPushEvent, SyncPushResult, TaxDocumentView, TerminalPairingResult, TerminalStaffSnapshot, TillVoucherAnswer, TillVoucherFeed, TillVoucherSale } from '@dineflow/shared-types';
 import { CustomerStatus, customerCode, normalizeCustomerPhone } from '@dineflow/shared-types';
 import { KeyStore, type Protector } from './secrets.js';
 import { PosService } from './pos/pos-service.js';
@@ -138,6 +138,10 @@ export class FakeCloud {
   /** What POST /sync/vouchers/lookup and /reserve answer; set by a test. */
   voucherAnswer: ((body: Record<string, unknown>, path: 'lookup' | 'reserve') => TillVoucherAnswer) | null = null;
   voucherCalls: { path: string; body: Record<string, unknown> }[] = [];
+  /** Gift vouchers sold on tills, by the till's sale id (POST /sync/vouchers/sell). */
+  voucherSales = new Map<string, TillVoucherSale & { body: Record<string, unknown> }>();
+  /** 'lose-answer': the cloud records the sale but the answer never reaches the till. 'used': a void is refused (voucher used). */
+  voucherSaleMode: 'ok' | 'lose-answer' | 'used' = 'ok';
   /** Purchase summaries the fake cloud answers with, by customer id. */
   summaries = new Map<string, CustomerSummary>();
   private clock = Date.parse('2026-12-01T00:00:00.000Z');
@@ -175,6 +179,31 @@ export class FakeCloud {
       }
       if (u.endsWith('/terminals/me/staff')) return json(200, this.snapshot);
       if (u.endsWith('/sync/vouchers')) return json(200, this.voucherFeed);
+      if (u.endsWith('/sync/vouchers/sell')) {
+        const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        const camp = this.voucherFeed.saleCampaigns?.find((c) => c.id === body.campaignId);
+        if (!camp) return json(403, { message: 'This voucher campaign is not sold on the till' });
+        const saleId = String(body.saleId);
+        let sale = this.voucherSales.get(saleId);
+        if (!sale) {
+          const code = `GV${String(this.voucherSales.size + 1).padStart(10, '0')}`;
+          sale = { saleId, status: 'VALID', voucherId: `vouch-sold-${this.voucherSales.size + 1}`, code, displayCode: `${code.slice(0, 4)}-${code.slice(4, 8)}-${code.slice(8)}`, qrPayload: code, campaignName: camp.name, amountMinor: Number(body.amountMinor), balanceMinor: Number(body.amountMinor), expiresOn: camp.expiresOn, partialUse: camp.partialUse, body };
+          this.voucherSales.set(saleId, sale);
+        }
+        if (this.voucherSaleMode === 'lose-answer') {
+          this.voucherSaleMode = 'ok';
+          throw new TypeError('fetch failed');
+        }
+        return json(200, { ...sale, body: undefined });
+      }
+      const saleVoid = /\/sync\/vouchers\/sales\/([^/]+)\/void$/.exec(u);
+      if (saleVoid) {
+        const sale = this.voucherSales.get(decodeURIComponent(saleVoid[1]!));
+        if (!sale) return json(200, { ok: true, voided: false, notFound: true });
+        if (this.voucherSaleMode === 'used') return json(409, { message: 'This voucher has already been used, so the sale cannot be taken back' });
+        sale.status = 'VOIDED';
+        return json(200, { ok: true, voided: true });
+      }
       const voucherPath = /\/sync\/vouchers\/(lookup|reserve|release)$/.exec(u);
       if (voucherPath) {
         const body = JSON.parse(String(init?.body)) as Record<string, unknown>;

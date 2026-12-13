@@ -304,6 +304,59 @@ nothing; another restaurant cannot reach the vouchers, companies, agreements
 or figures from Cloud or from its till, and its report is empty; a branch
 manager's report shows only their branch and no company money.
 
+## Remaining items: accountant access, roles page, selling gift vouchers on the till
+
+### Files
+
+| File | What it does |
+| --- | --- |
+| `apps/api/src/corporate/corporate.controller.ts` | Accountants (`corporate.settle`) may open companies and agreements and check money rules |
+| `apps/api/src/entitlements/feature.guard.ts` | `TenantFeatureAny`: any one of several permissions |
+| `apps/web/src/Components/Portal/Roles/RolesPage.tsx` | Staff > Roles & permissions |
+| `apps/api/src/vouchers/voucher-sales.service.ts` | `POST /sync/vouchers/sell` and `/sync/vouchers/sales/:saleId/void` |
+| `apps/api/src/database/migrations/1797220000000-AddVoucherTillSales.ts` | `voucher_sale` table, `voucher_campaign.tillSale` |
+| `apps/pos/src/main/pos/voucher-sales.ts` | Selling, retry, cancel and take back on the till; the slip |
+| `apps/pos/src/main/db/migrations.ts` | Till migration 12 `voucher-sales` |
+| `apps/pos/src/renderer/screens/GiftVoucherDialog.tsx` | The till's Gift vouchers screen (from the Shift panel) |
+| `apps/pos/src/main/pos/voucher-sales.spec.ts` | 4 till tests |
+
+### Step by step (PowerShell)
+
+1. Cloud tests (they drop and rebuild the test database's tables; use a test database only).
+
+   ```powershell
+   cd C:\dev\BalasuriyaGroup\dineflow\apps\api
+   pnpm test:e2e -- test/vouchers.e2e-spec.ts test/voucher-roles.e2e-spec.ts test/corporate.e2e-spec.ts
+   ```
+
+   Expected: `Tests  36 passed (36)`.
+
+2. Till tests.
+
+   ```powershell
+   cd C:\dev\BalasuriyaGroup\dineflow\apps\pos
+   npx vitest run src/main/pos/voucher-sales.spec.ts
+   ```
+
+   Expected: `Tests  4 passed (4)`.
+
+3. By hand.
+   1. Run the database migrations (`cd apps\api; pnpm migration:run`), then start the API, the web app and the till as usual.
+   2. Cloud, as the owner: **Staff > Roles & permissions**, choose **Accountant**. Untick and tick a permission, press **Save**, then **Back to starting permissions**. Expected: the audit log has "role_permissions.updated" lines.
+   3. Sign in as an accountant: **Corporate** opens companies and agreements; there are no Edit or New buttons; **Check money rules** works.
+   4. As the owner: **Vouchers > New campaign**, gift voucher, the customer buys it, value 5,000, tick **Sell these vouchers on the till**, save and make it **Active**.
+   5. On the till: check in (or wait for the next sync), open a shift with a float of 1,000, then **Shift > Gift vouchers**. Choose the campaign, **Cash**, **Sell and print**.
+      Expected: the slip shows GIFT VOUCHER, the full code, 5,000.00, the end date and "This is not a tax invoice"; the drawer opens; **Cash expected** is 6,000.00 and the shift shows "Gift vouchers sold (not sales)".
+   6. Pay a bill with that voucher's code (Pay > Voucher). Expected: it is accepted.
+   7. Sell another, then **Take back** with a reason and a manager's PIN. Expected: the drawer opens; in Cloud the voucher is Cancelled; **Voucher reports** shows 2 sold on tills and 1 taken back.
+   8. Turn the internet off and try to sell. Expected: "Selling a gift voucher needs the internet".
+
+What it proves: an accountant reads agreements but cannot change them; the
+owner changes role rights on a page, with an audit trail; a till sells a
+gift voucher only online, only for a campaign set up for it, never twice for
+one sale (a lost answer is retried with the same sale id), and the money is
+counted as owed to the customer and as cash in the drawer, never as a sale.
+
 ## All voucher tests at once
 
 ```powershell

@@ -347,4 +347,34 @@ export const POS_MIGRATIONS: readonly PosMigration[] = [
       ALTER TABLE orders ADD COLUMN vouchers TEXT NOT NULL DEFAULT '[]';
     `,
   },
+  {
+    id: 12,
+    name: 'voucher-sales',
+    sql: `
+      -- Gift vouchers sold on this till. The Cloud makes the code (always
+      -- online). PENDING: sent, answer not seen yet (safe to send again with
+      -- the same id); SOLD; VOIDED: taken back; ABANDONED: the cashier gave
+      -- up on a PENDING one, so the Cloud is told to take it back if it got it.
+      -- The money is owed to the customer, never a sale; cash sold here is
+      -- counted in the shift's expected cash.
+      CREATE TABLE voucher_sales (
+        id             TEXT PRIMARY KEY,
+        shift_id       TEXT NOT NULL,
+        campaign_id    TEXT NOT NULL,
+        campaign_name  TEXT NOT NULL,
+        amount_minor   INTEGER NOT NULL,
+        method         TEXT NOT NULL CHECK (method IN ('CASH', 'CARD')),
+        status         TEXT NOT NULL CHECK (status IN ('PENDING', 'SOLD', 'VOIDED', 'ABANDONED')),
+        voucher_id     TEXT,
+        code_last4     TEXT,
+        expires_on     TEXT,
+        sold_by        TEXT NOT NULL,
+        created_at     TEXT NOT NULL,
+        voided_at      TEXT,
+        void_reason    TEXT,
+        cloud_cleared  INTEGER NOT NULL DEFAULT 0
+      );
+      CREATE INDEX idx_voucher_sales_shift ON voucher_sales(shift_id, status);
+    `,
+  },
 ];

@@ -3,6 +3,7 @@ import { audit, type PosDatabase } from '../db/database.js';
 import { localDate, uuidv7 } from '../ids.js';
 import type { PinAuth } from './pin-auth.js';
 import { OrderError } from './order-service.js';
+import { voucherSaleTotals } from './voucher-sales.js';
 import type { Approval } from '../../shared/orders.js';
 
 interface ShiftRow {
@@ -160,6 +161,8 @@ export class ShiftService {
       )
       .get(shiftId) as { ins: number; outs: number };
     const voided = this.db.prepare(`SELECT count(*) AS n FROM orders WHERE status = 'VOIDED' AND updated_at >= ?`).get(openedAt) as { n: number };
+    // Gift vouchers sold here: not sales, but their cash is in the drawer.
+    const giftVoucherSales = voucherSaleTotals(this.db, shiftId);
     return {
       orders: sales.n,
       salesMinor: sales.total,
@@ -170,7 +173,8 @@ export class ShiftService {
       byMethod,
       payInsMinor: moves.ins,
       payOutsMinor: moves.outs,
-      expectedCashMinor: openingFloatMinor + cashNet.c + moves.ins - moves.outs,
+      giftVoucherSales,
+      expectedCashMinor: openingFloatMinor + cashNet.c + moves.ins - moves.outs + giftVoucherSales.cashMinor,
     };
   }
 
