@@ -1,7 +1,8 @@
-import { Column, Entity, Index } from 'typeorm';
+import { Column, Entity, Index, JoinColumn, ManyToOne } from 'typeorm';
 import type { PosOrder } from '@dineflow/shared-types';
 import { ID_LENGTH } from '../../base.entity.js';
 import { TenantOwnedEntity } from '../../tenancy/entities/tenant-owned.entity.js';
+import { CustomerEntity } from '../../tenancy/entities/customer.entity.js';
 import { moneyTransformer } from '../../catalog/entities/money.transformer.js';
 
 /** Whether the cloud's own tax calculation agrees with the till's. */
@@ -56,6 +57,10 @@ export class SalesOrderEntity extends TenantOwnedEntity {
   /** The saved customer, found from the till's customer id or phone. null = walk-in. */
   @Column({ type: 'varchar', length: ID_LENGTH, nullable: true })
   customerId!: string | null;
+
+  @ManyToOne(() => CustomerEntity, { onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'customerId', foreignKeyConstraintName: 'FK_SALES_ORDER_CUSTOMER' })
+  customer?: CustomerEntity;
 
   @Column({ type: 'bigint', transformer: moneyTransformer })
   netMinor!: number;

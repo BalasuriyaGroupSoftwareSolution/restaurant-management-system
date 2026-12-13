@@ -1,6 +1,8 @@
-import { Column, Entity, Index } from 'typeorm';
+import { Check, Column, Entity, Index, JoinColumn, ManyToOne, Unique } from 'typeorm';
 import { ID_LENGTH } from '../../base.entity.js';
 import { TenantOwnedEntity } from '../../tenancy/entities/tenant-owned.entity.js';
+import { CustomerEntity } from '../../tenancy/entities/customer.entity.js';
+import { SalesOrderEntity } from '../../sync/entities/sales-order.entity.js';
 import { moneyTransformer } from '../../catalog/entities/money.transformer.js';
 
 /** A loyalty tier, reached by spending in the last 365 days. */
@@ -15,7 +17,8 @@ export interface LoyaltyTier {
 
 /** The restaurant's loyalty programme. Off until a manager switches it on. */
 @Entity('loyalty_program')
-@Index('UQ_LOYALTY_PROGRAM_TENANT', ['tenantId'], { unique: true })
+@Unique('UQ_LOYALTY_PROGRAM_TENANT', ['tenantId'])
+@Check('CHK_LOYALTY_PROGRAM_RATES', `"spendPerPointMinor" > 0 AND "pointValueMinor" > 0 AND "minRedeemPoints" >= 1 AND "maxRedeemBp" BETWEEN 1 AND 10000`)
 export class LoyaltyProgramEntity extends TenantOwnedEntity {
   @Column({ type: 'boolean', default: false })
   enabled!: boolean;
@@ -41,10 +44,14 @@ export class LoyaltyProgramEntity extends TenantOwnedEntity {
 
 /** A customer's points. Changed only through loyalty_transaction. */
 @Entity('loyalty_account')
-@Index('UQ_LOYALTY_ACCOUNT_CUSTOMER', ['customerId'], { unique: true })
+@Unique('UQ_LOYALTY_ACCOUNT_CUSTOMER', ['customerId'])
 export class LoyaltyAccountEntity extends TenantOwnedEntity {
   @Column({ type: 'varchar', length: ID_LENGTH })
   customerId!: string;
+
+  @ManyToOne(() => CustomerEntity, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'customerId', foreignKeyConstraintName: 'FK_LOYALTY_ACCOUNT_CUSTOMER' })
+  customer?: CustomerEntity;
 
   @Column({ type: 'int', default: 0 })
   points!: number;
@@ -64,10 +71,17 @@ export type LoyaltyKind = (typeof LoyaltyKind)[keyof typeof LoyaltyKind];
 
 /** One change to a customer's points. `key` is unique per tenant, so the same order can never be counted twice. */
 @Entity('loyalty_transaction')
-@Index('UQ_LOYALTY_TRANSACTION_KEY', ['tenantId', 'key'], { unique: true })
+@Unique('UQ_LOYALTY_TRANSACTION_KEY', ['tenantId', 'key'])
+@Index('IDX_LOYALTY_TRANSACTION_CUSTOMER', ['tenantId', 'customerId', 'createdAt'])
+@Index('IDX_LOYALTY_TRANSACTION_ORDER', ['salesOrderId'])
+@Check('CHK_LOYALTY_TRANSACTION_KIND', `"kind" IN ('EARN', 'REDEEM', 'REVERSE', 'ADJUST')`)
 export class LoyaltyTransactionEntity extends TenantOwnedEntity {
   @Column({ type: 'varchar', length: ID_LENGTH })
   customerId!: string;
+
+  @ManyToOne(() => CustomerEntity, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'customerId', foreignKeyConstraintName: 'FK_LOYALTY_TRANSACTION_CUSTOMER' })
+  customer?: CustomerEntity;
 
   @Column({ type: 'varchar', length: 12 })
   kind!: LoyaltyKind;
@@ -81,6 +95,10 @@ export class LoyaltyTransactionEntity extends TenantOwnedEntity {
 
   @Column({ type: 'varchar', length: ID_LENGTH, nullable: true })
   salesOrderId!: string | null;
+
+  @ManyToOne(() => SalesOrderEntity, { onDelete: 'SET NULL' })
+  @JoinColumn({ name: 'salesOrderId', foreignKeyConstraintName: 'FK_LOYALTY_TRANSACTION_ORDER' })
+  salesOrder?: SalesOrderEntity;
 
   @Column({ type: 'varchar', length: 80 })
   key!: string;

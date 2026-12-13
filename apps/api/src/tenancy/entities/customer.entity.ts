@@ -11,6 +11,9 @@ import { TenantOwnedEntity } from './tenant-owned.entity.js';
   unique: true,
 })
 @Index('UQ_CUSTOMER_TENANT_SEQ', ['tenantId', 'seq'], { unique: true })
+@Index('IDX_CUSTOMER_TENANT_STATUS', ['tenantId', 'status'])
+// ("tenantId", lower(name)): an expression index TypeORM cannot describe, kept as the migration made it.
+@Index('IDX_CUSTOMER_TENANT_NAME', { synchronize: false })
 export class CustomerEntity extends TenantOwnedEntity {
   /** 1, 2, 3... per tenant. Shown to staff as the customer code (C00001). */
   @Column({ type: 'int' })

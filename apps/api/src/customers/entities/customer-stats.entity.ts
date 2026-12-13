@@ -1,6 +1,7 @@
-import { Column, Entity, Index } from 'typeorm';
+import { Column, Entity, Index, JoinColumn, ManyToOne, Unique } from 'typeorm';
 import { ID_LENGTH } from '../../base.entity.js';
 import { TenantOwnedEntity } from '../../tenancy/entities/tenant-owned.entity.js';
+import { CustomerEntity } from '../../tenancy/entities/customer.entity.js';
 import { moneyTransformer } from '../../catalog/entities/money.transformer.js';
 import type { RankedItem } from '../customer-stats.js';
 
@@ -10,10 +11,16 @@ import type { RankedItem } from '../customer-stats.js';
  * never edited by hand.
  */
 @Entity('customer_stats')
-@Index('UQ_CUSTOMER_STATS_CUSTOMER', ['customerId'], { unique: true })
+@Unique('UQ_CUSTOMER_STATS_CUSTOMER', ['customerId'])
+// GIN index on segments, kept as the migration made it.
+@Index('IDX_CUSTOMER_STATS_SEGMENTS', { synchronize: false })
 export class CustomerStatsEntity extends TenantOwnedEntity {
   @Column({ type: 'varchar', length: ID_LENGTH })
   customerId!: string;
+
+  @ManyToOne(() => CustomerEntity, { onDelete: 'CASCADE' })
+  @JoinColumn({ name: 'customerId', foreignKeyConstraintName: 'FK_CUSTOMER_STATS_CUSTOMER' })
+  customer?: CustomerEntity;
 
   @Column({ type: 'int', default: 0 })
   orders!: number;

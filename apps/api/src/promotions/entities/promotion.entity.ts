@@ -1,4 +1,4 @@
-import { Column, Entity, Index } from 'typeorm';
+import { Check, Column, Entity, Index } from 'typeorm';
 import type { PromotionReward, PromotionStatus, PromotionType, StackingPolicy } from '@dineflow/promotion-core';
 import { ID_LENGTH } from '../../base.entity.js';
 import { TenantOwnedEntity } from '../../tenancy/entities/tenant-owned.entity.js';
@@ -15,6 +15,9 @@ import { moneyTransformer } from '../../catalog/entities/money.transformer.js';
  */
 @Entity('promotion')
 @Index('IDX_PROMOTION_TENANT_STATUS', ['tenantId', 'status'])
+// Partial unique index (coupon code among promotions not archived), kept as the migration made it.
+@Index('UQ_PROMOTION_COUPON', { synchronize: false })
+@Check('CHK_PROMOTION_MONEY', `coalesce("minOrderMinor", 0) >= 0 AND coalesce("budgetMinor", 0) >= 0`)
 export class PromotionEntity extends TenantOwnedEntity {
   @Column({ type: 'varchar', length: 120 })
   name!: string;
