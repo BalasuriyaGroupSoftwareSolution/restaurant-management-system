@@ -111,3 +111,24 @@
   flex-wrap: wrap;
   gap: 0.4rem;
 }
+
+/* Loyalty bonus rules: pick lists and day chips */
+.cust-pick {
+  max-height: 180px;
+  overflow-y: auto;
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: 8px;
+  padding: 6px 10px;
+  display: grid;
+  gap: 4px;
+}
+.cust-days {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+.cust-subhead {
+  margin: 1rem 0 0.5rem;
+  font-size: 0.9rem;
+  font-weight: 600;
+}

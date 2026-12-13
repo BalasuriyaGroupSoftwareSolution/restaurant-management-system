@@ -4,6 +4,7 @@ import { dfApi } from '../../../API/dineflowApi';
 import { useTenantBranch } from '../BackOffice/useTenantBranch';
 import { ErrorBanner, Field, FieldRow, Loading, Notice, PageHeader, Panel, StatCard, StatGrid } from '../UI/ui';
 import { money, toMinor } from '../UI/format';
+import { LoyaltyRulesPanel } from './LoyaltyRulesPanel';
 import './Customers.scss';
 
 interface Tier {
@@ -19,6 +20,11 @@ interface Program {
   minRedeemPoints: number;
   maxRedeemBp: number;
   tiers: Tier[];
+  includeTax: boolean;
+  excludeVoucherPaid: boolean;
+  combine: 'HIGHEST' | 'ADD';
+  maxBonusPerOrder: number | null;
+  expiryMonths: number | null;
 }
 interface Report {
   program: Program;
@@ -30,6 +36,7 @@ interface Report {
   redeemed: number;
   reversed: number;
   adjusted: number;
+  expired?: number;
   byTier: { key: string; name: string; members: number }[];
 }
 
@@ -41,6 +48,11 @@ interface Form {
   minRedeemPoints: string;
   maxRedeemPercent: string;
   tiers: { key: string; name: string; minSpend: string; rate: string }[];
+  includeTax: boolean;
+  excludeVoucherPaid: boolean;
+  combine: 'HIGHEST' | 'ADD';
+  maxBonus: string;
+  expiryMonths: string;
 }
 
 const toForm = (p: Program): Form => ({
@@ -50,6 +62,11 @@ const toForm = (p: Program): Form => ({
   minRedeemPoints: String(p.minRedeemPoints),
   maxRedeemPercent: String(p.maxRedeemBp / 100),
   tiers: p.tiers.map((t) => ({ key: t.key, name: t.name, minSpend: String(t.minSpendMinor / 100), rate: String(t.earnBp / 10000) })),
+  includeTax: p.includeTax ?? true,
+  excludeVoucherPaid: p.excludeVoucherPaid ?? true,
+  combine: p.combine ?? 'HIGHEST',
+  maxBonus: p.maxBonusPerOrder === null || p.maxBonusPerOrder === undefined ? '' : String(p.maxBonusPerOrder),
+  expiryMonths: p.expiryMonths ? String(p.expiryMonths) : '',
 });
 
 /** Loyalty points: off until switched on here. Points are earned on what customers pay and used as a discount at the till. */
@@ -81,6 +98,11 @@ export const LoyaltyPage = () => {
       minRedeemPoints: Number(form.minRedeemPoints) || 0,
       maxRedeemBp: Math.round(Number(form.maxRedeemPercent) * 100) || 0,
       tiers: form.tiers.map((t) => ({ key: t.key || t.name.toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 24), name: t.name, minSpendMinor: toMinor(t.minSpend) ?? 0, earnBp: Math.round(Number(t.rate) * 10000) || 0 })),
+      includeTax: form.includeTax,
+      excludeVoucherPaid: form.excludeVoucherPaid,
+      combine: form.combine,
+      maxBonusPerOrder: form.maxBonus.trim() === '' ? null : Number(form.maxBonus),
+      expiryMonths: form.expiryMonths.trim() === '' ? null : Number(form.expiryMonths),
     };
     setBusy(true);
     try {
@@ -112,7 +134,7 @@ export const LoyaltyPage = () => {
         <StatCard label="Members" value={report.members.toLocaleString()} icon={Users} />
         <StatCard label="Points not used yet" value={report.outstandingPoints.toLocaleString()} hint={`Worth ${money(report.outstandingValueMinor, currency)}`} icon={Coins} />
         <StatCard label={`Earned, last ${report.days} days`} value={report.earned.toLocaleString()} icon={Award} />
-        <StatCard label={`Used, last ${report.days} days`} value={report.redeemed.toLocaleString()} hint={report.reversed ? `${report.reversed.toLocaleString()} given back or taken back on refunds` : undefined} icon={Award} />
+        <StatCard label={`Used, last ${report.days} days`} value={report.redeemed.toLocaleString()} hint={[report.reversed ? `${report.reversed.toLocaleString()} given back or taken back on refunds` : null, report.expired ? `${report.expired.toLocaleString()} expired` : null].filter(Boolean).join(' · ') || undefined} icon={Award} />
       </StatGrid>
 
       <Panel title="Settings" actions={<button type="button" className="btn btn-primary btn-sm" disabled={busy} onClick={() => void save()}>Save</button>}>
@@ -136,7 +158,32 @@ export const LoyaltyPage = () => {
             <input aria-label="Most of a bill paid with points" inputMode="decimal" value={form.maxRedeemPercent} onChange={(e) => set({ maxRedeemPercent: e.target.value })} />
           </Field>
         </FieldRow>
+        <h3 className="cust-subhead">What points are earned on</h3>
+        <label className="cust-check">
+          <input type="checkbox" checked={form.includeTax} onChange={(e) => set({ includeTax: e.target.checked })} />
+          Include VAT and other taxes in the amount
+        </label>
+        <label className="cust-check">
+          <input type="checkbox" checked={form.excludeVoucherPaid} onChange={(e) => set({ excludeVoucherPaid: e.target.checked })} />
+          Leave out the part of a bill paid with a gift or company voucher
+        </label>
+        <FieldRow>
+          <Field label="When several bonus rules fit one order">
+            <select aria-label="Combine bonus rules" value={form.combine} onChange={(e) => set({ combine: e.target.value as Form['combine'] })}>
+              <option value="HIGHEST">Give only the biggest bonus</option>
+              <option value="ADD">Add the bonuses together</option>
+            </select>
+          </Field>
+          <Field label="Most bonus points on one order" hint="Leave empty for no limit.">
+            <input aria-label="Most bonus points on one order" inputMode="numeric" value={form.maxBonus} onChange={(e) => set({ maxBonus: e.target.value.replace(/\D/g, '') })} />
+          </Field>
+        </FieldRow>
+        <Field label="Points expire after (months)" hint="Leave empty and points never expire. Oldest points are used first; points expire overnight.">
+          <input aria-label="Points expire after months" inputMode="numeric" value={form.expiryMonths} onChange={(e) => set({ expiryMonths: e.target.value.replace(/\D/g, '') })} />
+        </Field>
       </Panel>
+
+      {tenantId && <LoyaltyRulesPanel tenantId={tenantId} currency={currency} tiers={report.program.tiers} combine={report.program.combine ?? 'HIGHEST'} onError={setError} />}
 
       <Panel
         title="Tiers"

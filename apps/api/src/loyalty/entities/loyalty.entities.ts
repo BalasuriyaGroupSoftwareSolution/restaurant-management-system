@@ -4,6 +4,7 @@ import { TenantOwnedEntity } from '../../tenancy/entities/tenant-owned.entity.js
 import { CustomerEntity } from '../../tenancy/entities/customer.entity.js';
 import { SalesOrderEntity } from '../../sync/entities/sales-order.entity.js';
 import { moneyTransformer } from '../../catalog/entities/money.transformer.js';
+import type { LoyaltyRuleKind } from '@dineflow/loyalty-core';
 
 /** A loyalty tier, reached by spending in the last 365 days. */
 export interface LoyaltyTier {
@@ -19,6 +20,7 @@ export interface LoyaltyTier {
 @Entity('loyalty_program')
 @Unique('UQ_LOYALTY_PROGRAM_TENANT', ['tenantId'])
 @Check('CHK_LOYALTY_PROGRAM_RATES', `"spendPerPointMinor" > 0 AND "pointValueMinor" > 0 AND "minRedeemPoints" >= 1 AND "maxRedeemBp" BETWEEN 1 AND 10000`)
+@Check('CHK_LOYALTY_PROGRAM_V2', `"combine" IN ('HIGHEST', 'ADD') AND ("maxBonusPerOrder" IS NULL OR "maxBonusPerOrder" >= 0) AND ("expiryMonths" IS NULL OR "expiryMonths" BETWEEN 1 AND 120)`)
 export class LoyaltyProgramEntity extends TenantOwnedEntity {
   @Column({ type: 'boolean', default: false })
   enabled!: boolean;
@@ -37,6 +39,26 @@ export class LoyaltyProgramEntity extends TenantOwnedEntity {
 
   @Column({ type: 'jsonb', default: () => "'[]'" })
   tiers!: LoyaltyTier[];
+
+  /** Count tax in the amount points are earned on (true keeps the stage 10 behaviour). */
+  @Column({ type: 'boolean', default: true })
+  includeTax!: boolean;
+
+  /** Leave out the part of a bill paid with a gift or corporate voucher. */
+  @Column({ type: 'boolean', default: true })
+  excludeVoucherPaid!: boolean;
+
+  /** When several bonus rules match: HIGHEST gives the biggest only, ADD adds them up. */
+  @Column({ type: 'varchar', length: 8, default: 'HIGHEST' })
+  combine!: 'HIGHEST' | 'ADD';
+
+  /** Most bonus points one order can get from rules; null = no limit. */
+  @Column({ type: 'int', nullable: true })
+  maxBonusPerOrder!: number | null;
+
+  /** Points expire this many months after they were earned; null = never. */
+  @Column({ type: 'int', nullable: true })
+  expiryMonths!: number | null;
 
   @Column({ type: 'varchar', length: 40, nullable: true })
   updatedBy!: string | null;
@@ -62,11 +84,14 @@ export class LoyaltyAccountEntity extends TenantOwnedEntity {
   @Column({ type: 'int', default: 0 })
   lifetimeRedeemed!: number;
 
+  @Column({ type: 'int', default: 0 })
+  lifetimeExpired!: number;
+
   @Column({ type: 'varchar', length: 24, nullable: true })
   tier!: string | null;
 }
 
-export const LoyaltyKind = { Earn: 'EARN', Redeem: 'REDEEM', Reverse: 'REVERSE', Adjust: 'ADJUST' } as const;
+export const LoyaltyKind = { Earn: 'EARN', Redeem: 'REDEEM', Reverse: 'REVERSE', Adjust: 'ADJUST', Expire: 'EXPIRE', Convert: 'CONVERT' } as const;
 export type LoyaltyKind = (typeof LoyaltyKind)[keyof typeof LoyaltyKind];
 
 /** One change to a customer's points. `key` is unique per tenant, so the same order can never be counted twice. */
@@ -74,7 +99,7 @@ export type LoyaltyKind = (typeof LoyaltyKind)[keyof typeof LoyaltyKind];
 @Unique('UQ_LOYALTY_TRANSACTION_KEY', ['tenantId', 'key'])
 @Index('IDX_LOYALTY_TRANSACTION_CUSTOMER', ['tenantId', 'customerId', 'createdAt'])
 @Index('IDX_LOYALTY_TRANSACTION_ORDER', ['salesOrderId'])
-@Check('CHK_LOYALTY_TRANSACTION_KIND', `"kind" IN ('EARN', 'REDEEM', 'REVERSE', 'ADJUST')`)
+@Check('CHK_LOYALTY_TRANSACTION_KIND', `"kind" IN ('EARN', 'REDEEM', 'REVERSE', 'ADJUST', 'EXPIRE', 'CONVERT')`)
 export class LoyaltyTransactionEntity extends TenantOwnedEntity {
   @Column({ type: 'varchar', length: ID_LENGTH })
   customerId!: string;
@@ -110,4 +135,61 @@ export class LoyaltyTransactionEntity extends TenantOwnedEntity {
   createdBy!: string | null;
 }
 
-export const LOYALTY_ENTITIES = [LoyaltyProgramEntity, LoyaltyAccountEntity, LoyaltyTransactionEntity];
+/** A bonus rule: double points, item bonus, birthday, first purchase or an event bonus (loyalty v2). */
+@Entity('loyalty_rule')
+@Index('IDX_LOYALTY_RULE_TENANT', ['tenantId', 'active'])
+@Check('CHK_LOYALTY_RULE_KIND', `"kind" IN ('MULTIPLIER', 'PRODUCT_BONUS', 'BIRTHDAY', 'FIRST_PURCHASE', 'FIXED_BONUS')`)
+export class LoyaltyRuleEntity extends TenantOwnedEntity {
+  @Column({ type: 'varchar', length: 60 })
+  name!: string;
+
+  @Column({ type: 'varchar', length: 16 })
+  kind!: LoyaltyRuleKind;
+
+  @Column({ type: 'boolean', default: true })
+  active!: boolean;
+
+  @Column({ type: 'int', nullable: true })
+  multiplierBp!: number | null;
+
+  @Column({ type: 'int', nullable: true })
+  bonusPoints!: number | null;
+
+  @Column({ type: 'varchar', length: ID_LENGTH, array: true, default: () => "'{}'" })
+  productIds!: string[];
+
+  @Column({ type: 'varchar', length: ID_LENGTH, array: true, default: () => "'{}'" })
+  categoryIds!: string[];
+
+  @Column({ type: 'varchar', length: ID_LENGTH, array: true, default: () => "'{}'" })
+  branchIds!: string[];
+
+  @Column({ type: 'varchar', length: 24, array: true, default: () => "'{}'" })
+  tierKeys!: string[];
+
+  @Column({ type: 'date', nullable: true })
+  startsOn!: string | null;
+
+  @Column({ type: 'date', nullable: true })
+  endsOn!: string | null;
+
+  @Column({ type: 'smallint', array: true, default: () => "'{}'" })
+  days!: number[];
+
+  @Column({ type: 'int', nullable: true })
+  windowDays!: number | null;
+
+  @Column({ type: 'bigint', transformer: moneyTransformer, default: 0 })
+  minSpendMinor!: number;
+
+  @Column({ type: 'int', default: 0 })
+  sortOrder!: number;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  archivedAt!: Date | null;
+
+  @Column({ type: 'varchar', length: 40, nullable: true })
+  updatedBy!: string | null;
+}
+
+export const LOYALTY_ENTITIES = [LoyaltyProgramEntity, LoyaltyAccountEntity, LoyaltyTransactionEntity, LoyaltyRuleEntity];

@@ -11,6 +11,8 @@ interface Account {
   valueMinor: number;
   lifetimeEarned: number;
   lifetimeRedeemed: number;
+  lifetimeExpired?: number;
+  expiring?: { points: number; by: string } | null;
   tier: { key: string; name: string } | null;
   history: { id: string; at: string; kind: 'EARN' | 'REDEEM' | 'REVERSE' | 'ADJUST'; points: number; balanceAfter: number; receiptNo: string | null; note: string | null }[];
 }
@@ -56,7 +58,7 @@ export function LoyaltyCard({ tenantId, customerId, currency }: { tenantId: stri
           <Award size={16} /> Loyalty points {a.tier && <Badge tone="gold">{a.tier.name}</Badge>}
         </>
       }
-      description={a.member ? `${a.points.toLocaleString()} points, worth ${money(a.valueMinor, currency)}. Earned ${a.lifetimeEarned.toLocaleString()}, used ${a.lifetimeRedeemed.toLocaleString()} in all.` : 'No points yet. Points start with the first paid order.'}
+      description={a.member ? `${a.points.toLocaleString()} points, worth ${money(a.valueMinor, currency)}. Earned ${a.lifetimeEarned.toLocaleString()}, used ${a.lifetimeRedeemed.toLocaleString()}${a.lifetimeExpired ? `, expired ${a.lifetimeExpired.toLocaleString()}` : ''} in all.${a.expiring?.points ? ` ${a.expiring.points.toLocaleString()} points expire by ${a.expiring.by}.` : ''}` : 'No points yet. Points start with the first paid order.'}
       actions={
         <button type="button" className="btn btn-outline btn-sm" onClick={() => setOpen(true)}>
           Change points

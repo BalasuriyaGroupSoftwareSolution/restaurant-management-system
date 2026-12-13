@@ -1,6 +1,7 @@
-import { Body, Controller, Get, Param, Post, Put } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put } from '@nestjs/common';
 import { Type } from 'class-transformer';
-import { IsArray, IsBoolean, IsInt, IsString, Length, Max, Min, ValidateNested, ArrayMaxSize } from 'class-validator';
+import { IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, Length, Matches, Max, Min, ValidateIf, ValidateNested, ArrayMaxSize } from 'class-validator';
+import { LoyaltyRuleKind } from '@dineflow/loyalty-core';
 import { Permission } from '@dineflow/shared-types';
 import { TenantPermission } from '../tenancy/context/tenant-scoped.decorator.js';
 import { CurrentTenant } from '../tenancy/context/current-tenant.decorator.js';
@@ -52,6 +53,110 @@ export class LoyaltyProgramDto {
   @ValidateNested({ each: true })
   @Type(() => LoyaltyTierDto)
   tiers!: LoyaltyTierDto[];
+
+  /** Loyalty v2 settings. Left out = keep what is saved. */
+  @IsOptional()
+  @IsBoolean()
+  includeTax?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  excludeVoucherPaid?: boolean;
+
+  @IsOptional()
+  @IsIn(['HIGHEST', 'ADD'])
+  combine?: 'HIGHEST' | 'ADD';
+
+  @IsOptional()
+  @ValidateIf((_o, v) => v !== null)
+  @IsInt()
+  @Min(0)
+  @Max(1_000_000)
+  maxBonusPerOrder?: number | null;
+
+  @IsOptional()
+  @ValidateIf((_o, v) => v !== null)
+  @IsInt()
+  @Min(1)
+  @Max(120)
+  expiryMonths?: number | null;
+}
+
+const ID = /^[A-Za-z0-9_-]{1,12}$/;
+
+export class LoyaltyRuleDto {
+  @IsString()
+  @Length(1, 60)
+  name!: string;
+
+  @IsIn(Object.values(LoyaltyRuleKind))
+  kind!: LoyaltyRuleKind;
+
+  @IsOptional()
+  @IsBoolean()
+  active?: boolean;
+
+  @IsOptional()
+  @ValidateIf((_o, v) => v !== null)
+  @IsInt()
+  @Min(10001)
+  @Max(100000)
+  multiplierBp!: number | null;
+
+  @IsOptional()
+  @ValidateIf((_o, v) => v !== null)
+  @IsInt()
+  @Min(1)
+  @Max(100000)
+  bonusPoints!: number | null;
+
+  @IsArray()
+  @ArrayMaxSize(200)
+  @Matches(ID, { each: true })
+  productIds!: string[];
+
+  @IsArray()
+  @ArrayMaxSize(200)
+  @Matches(ID, { each: true })
+  categoryIds!: string[];
+
+  @IsArray()
+  @ArrayMaxSize(200)
+  @Matches(ID, { each: true })
+  branchIds!: string[];
+
+  @IsArray()
+  @ArrayMaxSize(10)
+  @Matches(/^[A-Z][A-Z0-9_]{1,23}$/, { each: true })
+  tierKeys!: string[];
+
+  @IsOptional()
+  @ValidateIf((_o, v) => v !== null)
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  startsOn!: string | null;
+
+  @IsOptional()
+  @ValidateIf((_o, v) => v !== null)
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  endsOn!: string | null;
+
+  @IsArray()
+  @ArrayMaxSize(7)
+  @IsInt({ each: true })
+  @Min(0, { each: true })
+  @Max(6, { each: true })
+  days!: number[];
+
+  @IsOptional()
+  @ValidateIf((_o, v) => v !== null)
+  @IsInt()
+  @Min(0)
+  @Max(31)
+  windowDays!: number | null;
+
+  @IsInt()
+  @Min(0)
+  minSpendMinor!: number;
 }
 
 export class AdjustPointsDto {
@@ -86,6 +191,33 @@ export class LoyaltyController {
   @TenantPermission(Permission.CUSTOMER_VIEW)
   account(@CurrentTenant() ctx: TenantContext, @Param('id') id: string) {
     return this.loyalty.account(ctx, id);
+  }
+
+  /** Bonus rules: double points, item bonuses, birthday, first purchase, events. */
+  @Get('loyalty/rules')
+  @TenantPermission(Permission.CUSTOMER_VIEW)
+  rules(@CurrentTenant() ctx: TenantContext) {
+    return this.loyalty.listRules(ctx);
+  }
+
+  @Post('loyalty/rules')
+  @TenantPermission(Permission.LOYALTY_MANAGE)
+  createRule(@CurrentTenant() ctx: TenantContext, @Body() dto: LoyaltyRuleDto) {
+    return this.loyalty.saveRule(ctx, null, dto);
+  }
+
+  @Patch('loyalty/rules/:id')
+  @TenantPermission(Permission.LOYALTY_MANAGE)
+  updateRule(@CurrentTenant() ctx: TenantContext, @Param('id') id: string, @Body() dto: LoyaltyRuleDto) {
+    return this.loyalty.saveRule(ctx, id, dto);
+  }
+
+  /** Archives the rule (points it already gave keep their reason). */
+  @Delete('loyalty/rules/:id')
+  @HttpCode(204)
+  @TenantPermission(Permission.LOYALTY_MANAGE)
+  async archiveRule(@CurrentTenant() ctx: TenantContext, @Param('id') id: string) {
+    await this.loyalty.archiveRule(ctx, id);
   }
 
   /** Add or take away points by hand, with a reason. Audited. */

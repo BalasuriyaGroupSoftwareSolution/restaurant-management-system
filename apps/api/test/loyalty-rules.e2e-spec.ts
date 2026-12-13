@@ -1,0 +1,231 @@
+/**
+ * Loyalty v2, stage 1: earn settings, bonus rules (double points, birthday)
+ * and points expiry, on orders synced from a till. Each bonus is its own
+ * ledger line, a refund takes every line back, a birthday bonus is given once
+ * a year, and expiry takes only old unused points, once. Real PostgreSQL.
+ */
+import type { INestApplication } from '@nestjs/common';
+import request from 'supertest';
+import { DataSource } from 'typeorm';
+import { orderTaxInput, type PosOrder, type SyncPushEvent } from '@dineflow/shared-types';
+import { calculateOrder, type OrderInput } from '@dineflow/tax-core';
+import { SRI_LANKA_PACK } from '@dineflow/tax-country-lk';
+import { TenancyModule } from '../src/tenancy/tenancy.module.js';
+import { CatalogModule } from '../src/catalog/catalog.module.js';
+import { AuditModule } from '../src/audit/audit.module.js';
+import { CustomersModule } from '../src/customers/customers.module.js';
+import { PromotionsModule } from '../src/promotions/promotions.module.js';
+import { LoyaltyModule } from '../src/loyalty/loyalty.module.js';
+import { LoyaltyService } from '../src/loyalty/loyalty.service.js';
+import { SyncModule } from '../src/sync/sync.module.js';
+import type { UserEntity } from '../src/user-domain/user/entities/user.entity.js';
+import { as, createTestApp, makeUser, pairTerminal, runE2e, setUpTenant } from './e2e-helpers.js';
+
+let seq = 0;
+const key = () => `lr-key-${process.pid}-${++seq}-${Math.random().toString(36).slice(2, 8)}`;
+const uuid = (n: number) => `01938a6e-0000-7000-8000-${String(710000000000 + n)}`;
+
+runE2e('Loyalty v2: rules and expiry (e2e)', () => {
+  let app: INestApplication;
+  let owner: UserEntity;
+  let cashier: UserEntity;
+  let rival: UserEntity;
+  let tenantId: string;
+  let rivalTenant: string;
+  let till: string;
+  let rice: string;
+  let rivalProduct: string;
+  let customerId: string;
+
+  const api = () => request(app.getHttpServer());
+  const db = () => app.get(DataSource);
+  const today = new Date().toISOString().slice(0, 10);
+  const weekday = new Date(`${today}T00:00:00Z`).getUTCDay();
+
+  /** A paid order for the customer: one fried rice at LKR 1,350 including tax (13 points at LKR 100 a point). */
+  const order = (n: number, status: PosOrder['status'] = 'PAID', version = 3): PosOrder => {
+    const id = uuid(n);
+    const at = new Date().toISOString();
+    const base: PosOrder = {
+      id,
+      receiptNo: `T1-${String(n).padStart(6, '0')}`,
+      status,
+      channel: 'TAKEAWAY',
+      tableLabel: null,
+      guests: null,
+      customerId,
+      customerName: 'Ruwani Perera',
+      customerPhone: '0775556677',
+      deliveryAddress: null,
+      note: null,
+      orderDiscount: null,
+      netMinor: 0,
+      taxMinor: 0,
+      totalMinor: 0,
+      discountMinor: 0,
+      taxBreakdown: [],
+      packVersion: SRI_LANKA_PACK.version,
+      businessDate: today,
+      openedBy: 'staff0000001',
+      openedAt: at,
+      updatedAt: at,
+      version,
+      voidReason: null,
+      payments: [],
+      paidAt: at,
+      shiftId: null,
+      kitchenTickets: [],
+      lines: [
+        {
+          id: `${id.slice(0, -2)}r1`,
+          position: 1,
+          productId: rice,
+          variantId: null,
+          name: 'Fried rice',
+          variantName: null,
+          modifiers: [],
+          quantity: 1,
+          unitPriceMinor: 135000,
+          priceMode: 'INCLUSIVE',
+          taxCategory: 'STANDARD',
+          unitCode: 'PLATE',
+          kitchenStation: null,
+          note: null,
+          lineDiscountMinor: 0,
+          taxMinor: 0,
+          totalMinor: 0,
+          sentAt: null,
+          voidedAt: null,
+          voidReason: null,
+        },
+      ],
+      promotions: null,
+      loyalty: null,
+    };
+    const r = calculateOrder(SRI_LANKA_PACK, orderTaxInput(base) as OrderInput);
+    return { ...base, netMinor: r.netMinor, taxMinor: r.taxMinor, totalMinor: r.totalMinor, discountMinor: r.discountMinor };
+  };
+  const push = async (o: PosOrder) => {
+    const events: SyncPushEvent[] = [{ idempotencyKey: key(), type: 'order.updated', aggregateId: o.id, payload: o, createdAt: o.updatedAt }];
+    const res = await api().post('/sync/push').set('Authorization', till).send({ events }).expect(200);
+    expect(res.body.results[0]).toMatchObject({ status: 'APPLIED' });
+  };
+  const account = async () => (await api().get(`/customers/${customerId}/loyalty`).set(as(owner, tenantId)).expect(200)).body;
+  const program = {
+    enabled: true,
+    spendPerPointMinor: 10000,
+    pointValueMinor: 100,
+    minRedeemPoints: 10,
+    maxRedeemBp: 5000,
+    tiers: [],
+  };
+  const rule = (over: Record<string, unknown>) => ({
+    name: 'Rule',
+    kind: 'FIXED_BONUS',
+    multiplierBp: null,
+    bonusPoints: 10,
+    productIds: [],
+    categoryIds: [],
+    branchIds: [],
+    tierKeys: [],
+    startsOn: null,
+    endsOn: null,
+    days: [],
+    windowDays: null,
+    minSpendMinor: 0,
+    ...over,
+  });
+
+  beforeAll(async () => {
+    app = await createTestApp([TenancyModule, CatalogModule, AuditModule, CustomersModule, PromotionsModule, LoyaltyModule, SyncModule]);
+    owner = await makeUser(app, 'lr-owner@example.com');
+    cashier = await makeUser(app, 'lr-cashier@example.com');
+    rival = await makeUser(app, 'lr-rival@example.com');
+    const t = await setUpTenant(app, owner, 'Rules Cafe', 'RC1');
+    tenantId = t.tenantId;
+    till = await pairTerminal(app, owner, tenantId, t.branchId, 'T1');
+    await api().post('/staff').set(as(owner, tenantId)).send({ displayName: 'Kamal', role: 'CASHIER', userEmail: cashier.email }).expect(201);
+    const category = (await api().post('/menu/categories').set(as(owner, tenantId)).send({ name: 'Mains', sortOrder: 0 }).expect(201)).body.id;
+    rice = (await api().post('/menu/products').set(as(owner, tenantId)).send({ name: 'Fried rice', priceMinor: 135000, taxCategory: 'STANDARD', priceMode: 'INCLUSIVE', unitCode: 'PLATE', categoryId: category }).expect(201)).body.id;
+    customerId = (await api().post('/customers').set(as(owner, tenantId)).send({ name: 'Ruwani Perera', phone: '0775556677' }).expect(201)).body.id;
+
+    const r = await setUpTenant(app, rival, 'Rival Cafe', 'RV1');
+    rivalTenant = r.tenantId;
+    const rivalCat = (await api().post('/menu/categories').set(as(rival, rivalTenant)).send({ name: 'Mains', sortOrder: 0 }).expect(201)).body.id;
+    rivalProduct = (await api().post('/menu/products').set(as(rival, rivalTenant)).send({ name: 'Rival rice', priceMinor: 100000, taxCategory: 'STANDARD', priceMode: 'INCLUSIVE', unitCode: 'PLATE', categoryId: rivalCat }).expect(201)).body.id;
+  });
+
+  afterAll(async () => {
+    await app?.close();
+  });
+
+  it('keeps the stage 10 behaviour by default and saves the new settings', async () => {
+    const saved = (await api().put('/loyalty').set(as(owner, tenantId)).send(program).expect(200)).body;
+    expect(saved).toMatchObject({ includeTax: true, excludeVoucherPaid: true, combine: 'HIGHEST', maxBonusPerOrder: null, expiryMonths: null });
+    await api().put('/loyalty').set(as(owner, tenantId)).send({ ...program, expiryMonths: 0 }).expect(400);
+    await api().put('/loyalty').set(as(cashier, tenantId)).send(program).expect(403);
+    await push(order(1));
+    expect((await account()).points).toBe(13);
+  });
+
+  it('lets only managers create rules, checks them, and refuses another restaurant\'s items', async () => {
+    await api().post('/loyalty/rules').set(as(cashier, tenantId)).send(rule({})).expect(403);
+    await api().post('/loyalty/rules').set(as(owner, tenantId)).send(rule({ kind: 'PRODUCT_BONUS' })).expect(400);
+    await api().post('/loyalty/rules').set(as(owner, tenantId)).send(rule({ kind: 'PRODUCT_BONUS', productIds: [rivalProduct] })).expect(400);
+    await api().post('/loyalty/rules').set(as(owner, tenantId)).send(rule({ kind: 'MULTIPLIER', multiplierBp: 10000, bonusPoints: null })).expect(400);
+    // The rival restaurant never sees this restaurant's rules.
+    expect((await api().get('/loyalty/rules').set(as(rival, rivalTenant)).expect(200)).body).toEqual([]);
+  });
+
+  it('double points today doubles the points, as its own ledger line', async () => {
+    const double = (await api().post('/loyalty/rules').set(as(owner, tenantId)).send(rule({ name: 'Double points', kind: 'MULTIPLIER', multiplierBp: 20000, bonusPoints: null, days: [weekday] })).expect(201)).body;
+    expect(double).toMatchObject({ kind: 'MULTIPLIER', multiplierBp: 20000, bonusPoints: null, active: true });
+    await push(order(2));
+    const a = await account();
+    expect(a.points).toBe(13 + 26);
+    expect(a.history.find((h: { note: string | null }) => h.note === 'Bonus: Double points')).toMatchObject({ kind: 'EARN', points: 13 });
+    // The same order sent again gives nothing more.
+    await push({ ...order(2), version: 4 });
+    expect((await account()).points).toBe(39);
+  });
+
+  it('gives a birthday bonus once a year, adds bonuses when set to ADD, and a refund takes every line back', async () => {
+    await api().patch(`/customers/${customerId}`).set(as(owner, tenantId)).send({ dateOfBirth: `1990-${today.slice(5)}` }).expect(200);
+    await api().put('/loyalty').set(as(owner, tenantId)).send({ ...program, combine: 'ADD' }).expect(200);
+    await api().post('/loyalty/rules').set(as(owner, tenantId)).send(rule({ name: 'Birthday', kind: 'BIRTHDAY', bonusPoints: 50, windowDays: 3 })).expect(201);
+
+    await push(order(3));
+    expect((await account()).points).toBe(39 + 13 + 13 + 50);
+    await push(order(4));
+    expect((await account()).points).toBe(115 + 26); // no second birthday bonus
+
+    await push(order(3, 'REFUNDED', 5));
+    const a = await account();
+    expect(a.points).toBe(141 - 76);
+    const reversals = a.history.filter((h: { kind: string }) => h.kind === 'REVERSE');
+    expect(reversals.map((h: { points: number }) => h.points).sort((x: number, y: number) => x - y)).toEqual([-50, -13, -13]);
+  });
+
+  it('expires only points older than the setting, oldest first, and only once', async () => {
+    const before = (await account()).points; // 65
+    await api().put('/loyalty').set(as(owner, tenantId)).send({ ...program, expiryMonths: 1 }).expect(200);
+    // Make the first order's 13 points two months old.
+    await db().query(`UPDATE loyalty_transaction SET "createdAt" = now() - interval '62 days' WHERE "tenantId" = $1 AND key = $2`, [tenantId, `order:${(await db().query(`SELECT id FROM sales_order WHERE "tenantId" = $1 AND "posOrderId" = $2`, [tenantId, uuid(1)]))[0].id}:earn`]);
+    const service = app.get(LoyaltyService);
+    expect(await service.expireTenant(tenantId)).toBe(13);
+    expect(await service.expireTenant(tenantId)).toBe(0);
+    const a = await account();
+    expect(a.points).toBe(before - 13);
+    expect(a.lifetimeExpired).toBe(13);
+    expect(a.history[0]).toMatchObject({ kind: 'EXPIRE', points: -13 });
+  });
+
+  it('archives a rule instead of deleting it', async () => {
+    const rules = (await api().get('/loyalty/rules').set(as(owner, tenantId)).expect(200)).body as { id: string }[];
+    await api().delete(`/loyalty/rules/${rules[0]!.id}`).set(as(rival, rivalTenant)).expect(404);
+    await api().delete(`/loyalty/rules/${rules[0]!.id}`).set(as(owner, tenantId)).expect(204);
+    expect((await api().get('/loyalty/rules').set(as(owner, tenantId)).expect(200)).body).toHaveLength(rules.length - 1);
+    const [{ n }] = await db().query(`SELECT count(*)::int AS n FROM loyalty_rule WHERE id = $1 AND "archivedAt" IS NOT NULL`, [rules[0]!.id]);
+    expect(n).toBe(1);
+  });
+});

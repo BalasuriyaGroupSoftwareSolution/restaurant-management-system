@@ -45,7 +45,7 @@ describe('SchedulerProcessor', () => {
         { provide: BackupService, useValue: mockBackups },
         { provide: CustomerIntelligenceService, useValue: mockCustomers },
         { provide: RecommendationsService, useValue: mockRecommendations },
-        { provide: LoyaltyService, useValue: { refreshAllTiers: vi.fn().mockResolvedValue(undefined) } },
+        { provide: LoyaltyService, useValue: { refreshAllTiers: vi.fn().mockResolvedValue(undefined), expireAll: vi.fn().mockResolvedValue(0) } },
       ],
     }).compile();
 

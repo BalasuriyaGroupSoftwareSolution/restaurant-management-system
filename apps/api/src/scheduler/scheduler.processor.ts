@@ -78,6 +78,9 @@ export class SchedulerProcessor extends WorkerHost {
           this.logger.log(`Customer figures refreshed: ${done.customers} customers in ${done.tenants} tenants`);
           // Loyalty tiers follow the last 365 days of spending.
           await this.loyalty.refreshAllTiers();
+          // Then points older than each restaurant's expiry setting expire (oldest first).
+          const expired = await this.loyalty.expireAll();
+          if (expired) this.logger.log(`Loyalty points expired: ${expired}`);
           // Then offer suggestions from the fresh figures; managers approve them in the back office.
           const suggested = await this.recommendations.generateAll();
           this.logger.log(`New offer suggestions: ${suggested}`);
