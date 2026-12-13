@@ -139,6 +139,8 @@ export const Permission = {
   VOUCHER_EXPORT: 'voucher.export',
   /** Redeem vouchers on the till. */
   VOUCHER_REDEEM: 'voucher.redeem',
+  /** Sell gift vouchers on the till (the money is owed to the customer, not a sale). */
+  VOUCHER_SELL: 'voucher.sell',
   /** Override a voucher restriction (manager PIN on the till), correct a balance, resolve a flagged redemption. */
   VOUCHER_OVERRIDE: 'voucher.override',
   /** Voucher reports and financial figures. */
@@ -199,6 +201,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Readonly<
       P.SHIFT_OPEN_CLOSE,
       P.TAX_INVOICE_REQUEST,
       P.VOUCHER_REDEEM,
+      P.VOUCHER_SELL,
     ],
     maxDiscountPercent: 10,
   },

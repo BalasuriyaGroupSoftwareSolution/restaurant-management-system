@@ -133,8 +133,8 @@ runE2e('Vouchers: roles and tenant isolation (e2e)', () => {
 
   it('the roles split the money work as agreed', () => {
     const p = (r: StaffRole) => new Set<string>(DEFAULT_ROLE_PERMISSIONS[r].permissions);
-    // Cashiers redeem on the till and nothing else of the module.
-    expect([...p('CASHIER')].filter((x) => x.startsWith('voucher.') || x.startsWith('corporate.'))).toEqual([Permission.VOUCHER_REDEEM]);
+    // Cashiers take and sell vouchers on the till, and nothing else of the module.
+    expect([...p('CASHIER')].filter((x) => x.startsWith('voucher.') || x.startsWith('corporate.'))).toEqual([Permission.VOUCHER_REDEEM, Permission.VOUCHER_SELL]);
     // Managers run campaigns and override on the till, but statements are money work.
     expect(p('MANAGER').has(Permission.VOUCHER_OVERRIDE)).toBe(true);
     expect(p('MANAGER').has(Permission.CORPORATE_SETTLE)).toBe(false);
@@ -185,5 +185,18 @@ runE2e('Vouchers: roles and tenant isolation (e2e)', () => {
     const r = (await api().get(`/voucher-reports?branchId=${t.branchId}`).set(as(mgr, t.tenantId)).expect(200)).body;
     expect(r.period.branchId).toBe(branch2); // the asked-for branch is ignored
     expect(r.corporate).toBeNull(); // company money is for the head office
+  });
+
+  it('the owner changes what a role may do; it takes effect at once and is in the audit log', async () => {
+    const mgr = DEFAULT_ROLE_PERMISSIONS.MANAGER;
+    const without = mgr.permissions.filter((p) => p !== Permission.VOUCHER_MANAGE);
+    await api().put('/role-permissions/ADMIN').set(as(users.ADMIN, t.tenantId)).send({ permissions: [], maxDiscountPercent: 0 }).expect(403); // not your own role
+    await api().put('/role-permissions/MANAGER').set(as(users.MANAGER, t.tenantId)).send({ permissions: without, maxDiscountPercent: 100 }).expect(403);
+    await api().put('/role-permissions/MANAGER').set(as(users.OWNER, t.tenantId)).send({ permissions: without, maxDiscountPercent: 100 }).expect(200);
+    await api().post('/vouchers/campaigns').set(as(users.MANAGER, t.tenantId)).send({}).expect(403);
+    const logged = (await db().query(`SELECT detail FROM audit_log WHERE "tenantId" = $1 AND action = 'role_permissions.updated' AND "entityId" = 'MANAGER'`, [t.tenantId])) as { detail: { removed: string[] } }[];
+    expect(logged[0]!.detail.removed).toEqual([Permission.VOUCHER_MANAGE]);
+    await api().put('/role-permissions/MANAGER').set(as(users.OWNER, t.tenantId)).send({ permissions: mgr.permissions, maxDiscountPercent: mgr.maxDiscountPercent }).expect(200);
+    await api().post('/vouchers/campaigns').set(as(users.MANAGER, t.tenantId)).send({}).expect(400);
   });
 });

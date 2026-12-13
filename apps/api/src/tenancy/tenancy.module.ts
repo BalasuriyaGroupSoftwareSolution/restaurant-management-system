@@ -1,3 +1,4 @@
+import { AuditModule } from '../audit/audit.module.js';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { UserEntity } from '../user-domain/user/entities/user.entity.js';
@@ -47,6 +48,8 @@ import { PlanLimitsService } from '../platform/plan-limits.service.js';
       PlanEntity,
       SubscriptionEntity,
     ]),
+    // Role permission changes are written to the audit log.
+    AuditModule,
   ],
   controllers: [
     TenantController,

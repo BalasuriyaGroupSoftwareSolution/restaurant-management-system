@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, Injectable, Optional } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import {
@@ -11,12 +11,14 @@ import { RolePermissionsEntity } from '../entities/role-permissions.entity.js';
 import type { TenantContext } from '../context/tenant-context.js';
 import { assertCanGrantRole } from '../context/roles.js';
 import type { UpdateRolePermissionsDto } from './role-permissions.dto.js';
+import { AuditService } from '../../audit/audit.service.js';
 
 @Injectable()
 export class RolePermissionsService {
   constructor(
     @InjectRepository(RolePermissionsEntity)
     private readonly repo: Repository<RolePermissionsEntity>,
+    @Optional() private readonly audit?: AuditService,
   ) {}
 
   /** The permission list in force for every role: the tenant's own, or the default (version 0). */
@@ -57,12 +59,24 @@ export class RolePermissionsService {
     assertCanGrantRole(ctx, role);
 
     const existing = await this.repo.findOne({ where: { tenantId: ctx.tenantId, role } });
+    const before = existing?.permissions ?? [...DEFAULT_ROLE_PERMISSIONS[role].permissions];
     const row =
       existing ?? this.repo.create({ tenantId: ctx.tenantId, role, version: 0 });
     row.permissions = sortPermissions(dto.permissions);
     row.maxDiscountPercent = dto.maxDiscountPercent;
     row.version = row.version + 1;
     const saved = await this.repo.save(row);
+    await this.audit?.record(ctx, {
+      action: 'role_permissions.updated',
+      entityType: 'role',
+      entityId: role,
+      detail: {
+        added: saved.permissions.filter((p) => !before.includes(p)),
+        removed: before.filter((p) => !saved.permissions.includes(p as never)),
+        maxDiscountPercent: saved.maxDiscountPercent,
+        version: saved.version,
+      },
+    });
     return {
       role,
       permissions: saved.permissions,

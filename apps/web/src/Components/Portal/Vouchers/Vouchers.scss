@@ -85,3 +85,19 @@
     padding: 0;
   }
 }
+
+/* Roles and permissions page */
+.role-group {
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: 8px;
+  padding: 8px 12px 12px;
+  margin: 0 0 12px;
+}
+.role-group legend {
+  font-weight: 600;
+  padding: 0 4px;
+}
+.role-perm {
+  display: block;
+  padding: 4px 0;
+}

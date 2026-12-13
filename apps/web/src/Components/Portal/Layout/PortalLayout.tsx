@@ -71,6 +71,7 @@ const NAV: NavGroup[] = [
     items: [
       { to: PORTAL_ROUTES.SETUP, label: 'Restaurant setup', icon: Store },
       { to: PORTAL_ROUTES.STAFF, label: 'Staff & PINs', icon: Users },
+      { to: PORTAL_ROUTES.STAFF_ROLES, label: 'Roles & permissions', icon: ShieldCheck },
       { to: PORTAL_ROUTES.BILLING, label: 'Billing', icon: CreditCard },
       { to: PORTAL_ROUTES.MODULES, label: 'Modules & Add-ons', icon: Blocks },
     ],
