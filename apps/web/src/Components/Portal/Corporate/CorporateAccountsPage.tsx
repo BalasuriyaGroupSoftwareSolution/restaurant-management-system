@@ -1,13 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Building2, Plus } from 'lucide-react';
-import { FeatureKey } from '@dineflow/shared-types';
+import { FeatureKey, Permission } from '@dineflow/shared-types';
 import { dfApi } from '../../../API/dineflowApi';
 import { useTenantBranch } from '../BackOffice/useTenantBranch';
 import { FeatureGate } from '../Modules/FeatureGate';
 import { Badge, Drawer, EmptyState, ErrorBanner, Field, FieldRow, Loading, PageHeader, Panel, Tabs } from '../UI/ui';
 import { day, errorText, money, toMinor } from '../UI/format';
 import { SETTLEMENT_TONE, type Account, type Settlement } from './corporate-api';
+import { useMyPermissions } from '../Roles/roles-api';
 import '../Vouchers/Vouchers.scss';
 import '../Customers/Customers.scss';
 
@@ -26,6 +27,7 @@ export const CorporateAccountsPage = () => (
 
 function Accounts() {
   const { tenantId, currency } = useTenantBranch();
+  const canManage = useMyPermissions()?.has(Permission.CORPORATE_MANAGE) ?? false;
   const navigate = useNavigate();
   const [tab, setTab] = useState<'COMPANIES' | 'STATEMENTS'>('COMPANIES');
   const [rows, setRows] = useState<Account[] | null>(null);
@@ -71,9 +73,11 @@ function Accounts() {
         title="Corporate"
         description="Companies whose employees eat here on the company. Each company has one or more agreements: prepaid, pay later, a monthly allowance, or amounts for chosen employees."
         actions={
-          <button type="button" className="btn btn-primary" onClick={() => setForm({ ...EMPTY })}>
-            <Plus size={16} /> Add company
-          </button>
+          canManage && (
+            <button type="button" className="btn btn-primary" onClick={() => setForm({ ...EMPTY })}>
+              <Plus size={16} /> Add company
+            </button>
+          )
         }
       />
       <ErrorBanner error={error} onClose={() => setError(null)} />

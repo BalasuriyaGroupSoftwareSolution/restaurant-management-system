@@ -30,7 +30,7 @@ import type { UserEntity } from '../src/user-domain/user/entities/user.entity.js
 import { addBranch, as, createTestApp, makeUser, pairTerminal, runE2e, setUpTenant, type TestTenant } from './e2e-helpers.js';
 
 const NO_SUCH = 'zzzzzzzzzzzz';
-type Call = { method: 'get' | 'post' | 'put'; path: string; permission: Permission };
+type Call = { method: 'get' | 'post' | 'put'; path: string; permission: Permission; or?: Permission };
 
 /** Every Cloud route of the module, with the permission it needs. */
 const CALLS: Call[] = [
@@ -50,10 +50,10 @@ const CALLS: Call[] = [
   { method: 'post', path: `/vouchers/${NO_SUCH}/cancel`, permission: Permission.VOUCHER_CANCEL },
   { method: 'post', path: `/vouchers/${NO_SUCH}/adjust`, permission: Permission.VOUCHER_OVERRIDE },
   { method: 'get', path: '/voucher-reports', permission: Permission.VOUCHER_REPORTS },
-  { method: 'get', path: '/corporate/accounts', permission: Permission.CORPORATE_MANAGE },
+  { method: 'get', path: '/corporate/accounts', permission: Permission.CORPORATE_MANAGE, or: Permission.CORPORATE_SETTLE },
   { method: 'post', path: '/corporate/accounts', permission: Permission.CORPORATE_MANAGE },
-  { method: 'get', path: `/corporate/agreements/${NO_SUCH}`, permission: Permission.CORPORATE_MANAGE },
-  { method: 'post', path: `/corporate/agreements/${NO_SUCH}/review-rules`, permission: Permission.CORPORATE_MANAGE },
+  { method: 'get', path: `/corporate/agreements/${NO_SUCH}`, permission: Permission.CORPORATE_MANAGE, or: Permission.CORPORATE_SETTLE },
+  { method: 'post', path: `/corporate/agreements/${NO_SUCH}/review-rules`, permission: Permission.CORPORATE_SETTLE },
   { method: 'post', path: `/corporate/accounts/${NO_SUCH}/employees/import`, permission: Permission.CORPORATE_MANAGE },
   { method: 'post', path: `/corporate/agreements/${NO_SUCH}/allowance-runs`, permission: Permission.CORPORATE_MANAGE },
   { method: 'get', path: `/corporate/agreements/${NO_SUCH}/summary`, permission: Permission.CORPORATE_SETTLE },
@@ -124,7 +124,7 @@ runE2e('Vouchers: roles and tenant isolation (e2e)', () => {
       const wrong: string[] = [];
       for (const c of CALLS) {
         const res = await send(c, users[role], t.tenantId);
-        const allowed = has.has(c.permission);
+        const allowed = has.has(c.permission) || (c.or !== undefined && has.has(c.or));
         if (allowed ? res.status === 403 : res.status !== 403) wrong.push(`${c.method.toUpperCase()} ${c.path}: got ${res.status}, ${allowed ? 'should pass' : 'should be 403'}`);
       }
       expect(wrong).toEqual([]);

@@ -138,7 +138,11 @@ runE2e('Corporate benefits (e2e)', () => {
     const a = (await api().post(`/corporate/accounts/${company}/agreements`).set(as(owner, tenantId)).send({ name: 'Draft deal', model: 'POSTPAID' }).expect(201)).body;
     expect(a).toMatchObject({ status: 'DRAFT', billingBasis: 'REDEEMED_AMOUNT', unusedValuePolicy: 'KEEP_LIABILITY', paymentTermsDays: 30 });
     await api().post(`/corporate/agreements/${a.id}/status`).set(as(owner, tenantId)).send({ status: 'ACTIVE' }).expect(409);
-    await api().post(`/corporate/agreements/${a.id}/review-rules`).set(as(owner, tenantId)).send({ accountingNote: 'Billed monthly, our accountant books it as a receivable' }).expect(200);
+    // The accountant opens the agreement and checks its money rules; a cashier cannot see it.
+    await api().get(`/corporate/agreements/${a.id}`).set(as(cashier, tenantId)).expect(403);
+    expect((await api().get(`/corporate/agreements/${a.id}`).set(as(accountant, tenantId)).expect(200)).body).toMatchObject({ id: a.id, rulesReviewed: false });
+    await api().put(`/corporate/agreements/${a.id}`).set(as(accountant, tenantId)).send({ name: 'Renamed', model: 'POSTPAID' }).expect(403);
+    await api().post(`/corporate/agreements/${a.id}/review-rules`).set(as(accountant, tenantId)).send({ accountingNote: 'Billed monthly, our accountant books it as a receivable' }).expect(200);
     const changed = (await api().put(`/corporate/agreements/${a.id}`).set(as(owner, tenantId)).send({ name: 'Draft deal', model: 'POSTPAID', paymentTermsDays: 14 }).expect(200)).body;
     expect(changed.rulesReviewedAt).toBeNull();
     await api().post(`/corporate/agreements/${a.id}/status`).set(as(owner, tenantId)).send({ status: 'ENDED' }).expect(200);

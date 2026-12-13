@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { Plus, Upload } from 'lucide-react';
-import { FeatureKey } from '@dineflow/shared-types';
+import { FeatureKey, Permission } from '@dineflow/shared-types';
 import { dfApi } from '../../../API/dineflowApi';
 import { useTenantBranch } from '../BackOffice/useTenantBranch';
 import { FeatureGate } from '../Modules/FeatureGate';
@@ -9,6 +9,7 @@ import { useHasFeature } from '../Modules/features';
 import { Badge, DetailList, Drawer, EmptyState, ErrorBanner, Field, FieldRow, Loading, Notice, PageHeader, Panel, RowMenu } from '../UI/ui';
 import { day, errorText, money, toMinor } from '../UI/format';
 import { MODEL_SHORT, MODEL_TEXT, UNUSED_TEXT, type Account, type Agreement, type AgreementModel, type Employee } from './corporate-api';
+import { useMyPermissions } from '../Roles/roles-api';
 import '../Vouchers/Vouchers.scss';
 import '../Customers/Customers.scss';
 
@@ -37,7 +38,9 @@ function AccountView() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
   const { tenantId, currency } = useTenantBranch();
-  const employeesOn = useHasFeature(FeatureKey.VOUCHER_EMPLOYEE_ALLOCATION);
+  const perms = useMyPermissions();
+  const canManage = perms?.has(Permission.CORPORATE_MANAGE) ?? false;
+  const employeesOn = useHasFeature(FeatureKey.VOUCHER_EMPLOYEE_ALLOCATION) && canManage;
   const [a, setA] = useState<(Account & { agreements: Agreement[]; activeEmployees: number }) | null>(null);
   const [employees, setEmployees] = useState<Employee[] | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -118,6 +121,7 @@ function AccountView() {
         eyebrow="Corporate"
         title={a.name}
         actions={
+          canManage && (
           <>
             <button
               type="button"
@@ -130,6 +134,7 @@ function AccountView() {
               {a.status === 'ACTIVE' ? 'Mark inactive' : 'Mark active'}
             </button>
           </>
+          )
         }
       />
       <ErrorBanner error={error} onClose={() => setError(null)} />

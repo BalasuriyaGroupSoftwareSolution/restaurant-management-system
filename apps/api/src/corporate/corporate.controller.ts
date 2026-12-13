@@ -5,7 +5,7 @@ import { ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsOptional, IsS
 import { FeatureKey, Permission } from '@dineflow/shared-types';
 import { CurrentTenant } from '../tenancy/context/current-tenant.decorator.js';
 import type { TenantContext } from '../tenancy/context/tenant-context.js';
-import { TenantFeature } from '../entitlements/feature.guard.js';
+import { TenantFeature, TenantFeatureAny } from '../entitlements/feature.guard.js';
 import { CorporateService } from './corporate.service.js';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -109,7 +109,7 @@ export class CorporateController {
 
   /* accounts */
   @Get('accounts')
-  @TenantFeature(CORP, Permission.CORPORATE_MANAGE)
+  @TenantFeatureAny(CORP, Permission.CORPORATE_MANAGE, Permission.CORPORATE_SETTLE)
   accounts(@CurrentTenant() ctx: TenantContext, @Query('status') status?: string, @Query('search') search?: string) {
     return this.corporate.listAccounts(ctx, { status, search });
   }
@@ -121,7 +121,7 @@ export class CorporateController {
   }
 
   @Get('accounts/:id')
-  @TenantFeature(CORP, Permission.CORPORATE_MANAGE)
+  @TenantFeatureAny(CORP, Permission.CORPORATE_MANAGE, Permission.CORPORATE_SETTLE)
   account(@CurrentTenant() ctx: TenantContext, @Param('id') id: string) {
     return this.corporate.getAccount(ctx, id);
   }
@@ -141,7 +141,7 @@ export class CorporateController {
 
   /* agreements */
   @Get('agreements')
-  @TenantFeature(CORP, Permission.CORPORATE_MANAGE)
+  @TenantFeatureAny(CORP, Permission.CORPORATE_MANAGE, Permission.CORPORATE_SETTLE)
   agreements(@CurrentTenant() ctx: TenantContext, @Query('accountId') accountId?: string, @Query('status') status?: string) {
     return this.corporate.listAgreements(ctx, { accountId, status });
   }
@@ -153,7 +153,7 @@ export class CorporateController {
   }
 
   @Get('agreements/:id')
-  @TenantFeature(CORP, Permission.CORPORATE_MANAGE)
+  @TenantFeatureAny(CORP, Permission.CORPORATE_MANAGE, Permission.CORPORATE_SETTLE)
   agreement(@CurrentTenant() ctx: TenantContext, @Param('id') id: string) {
     return this.corporate.getAgreement(ctx, id);
   }
@@ -166,7 +166,7 @@ export class CorporateController {
 
   @Post('agreements/:id/review-rules')
   @HttpCode(200)
-  @TenantFeature(CORP, Permission.CORPORATE_MANAGE)
+  @TenantFeature(CORP, Permission.CORPORATE_SETTLE)
   review(@CurrentTenant() ctx: TenantContext, @Param('id') id: string, @Body() dto: ReviewDto) {
     return this.corporate.reviewRules(ctx, id, dto.accountingNote);
   }
@@ -230,7 +230,7 @@ export class CorporateController {
   }
 
   @Get('agreements/:id/allocations')
-  @TenantFeature(CORP, Permission.CORPORATE_MANAGE)
+  @TenantFeatureAny(CORP, Permission.CORPORATE_MANAGE, Permission.CORPORATE_SETTLE)
   allocations(@CurrentTenant() ctx: TenantContext, @Param('id') id: string, @Query('period') period?: string) {
     return this.corporate.listAllocations(ctx, id, period);
   }

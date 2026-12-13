@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { Download, Plus } from 'lucide-react';
-import { FeatureKey } from '@dineflow/shared-types';
+import { FeatureKey, Permission } from '@dineflow/shared-types';
 import { dfApi } from '../../../API/dineflowApi';
 import { useTenantBranch } from '../BackOffice/useTenantBranch';
 import { FeatureGate } from '../Modules/FeatureGate';
@@ -10,6 +10,7 @@ import { Badge, DetailList, Drawer, EmptyState, ErrorBanner, Field, FieldRow, Lo
 import { day, dayTime, errorText, money, toMinor } from '../UI/format';
 import { downloadCsv, todayLocal } from '../Vouchers/vouchers-api';
 import { MODEL_TEXT, SETTLEMENT_TONE, TX_TEXT, UNUSED_TEXT, type AgreementDetail, type Employee, type Settlement, type Transaction } from './corporate-api';
+import { useMyPermissions } from '../Roles/roles-api';
 import '../Vouchers/Vouchers.scss';
 import '../Customers/Customers.scss';
 
@@ -42,6 +43,10 @@ function AgreementView() {
   const { id = '' } = useParams();
   const { tenantId, currency } = useTenantBranch();
   const employeesOn = useHasFeature(FeatureKey.VOUCHER_EMPLOYEE_ALLOCATION);
+  const perms = useMyPermissions();
+  // Managers run the agreement; owners and accountants handle its money.
+  const canManage = perms?.has(Permission.CORPORATE_MANAGE) ?? false;
+  const canSettle = perms?.has(Permission.CORPORATE_SETTLE) ?? false;
   const [g, setG] = useState<AgreementDetail | null>(null);
   const [tab, setTab] = useState<TabId>('MONEY');
   const [tx, setTx] = useState<Transaction[] | null>(null);
@@ -114,17 +119,17 @@ function AgreementView() {
             <Link className="btn btn-outline" to={`/corporate/accounts/${g.accountId}`}>
               Company
             </Link>
-            {(g.status === 'DRAFT' || g.status === 'SUSPENDED') && (
+            {canManage && (g.status === 'DRAFT' || g.status === 'SUSPENDED') && (
               <button type="button" className="btn btn-primary" disabled={!g.rulesReviewed} title={g.rulesReviewed ? undefined : 'Check the money rules first'} onClick={() => setStatus('ACTIVE')}>
                 Start agreement
               </button>
             )}
-            {g.status === 'ACTIVE' && (
+            {canManage && g.status === 'ACTIVE' && (
               <button type="button" className="btn btn-outline" onClick={() => setStatus('SUSPENDED')}>
                 Pause
               </button>
             )}
-            {g.status !== 'ENDED' && g.status !== 'DRAFT' && (
+            {canManage && g.status !== 'ENDED' && g.status !== 'DRAFT' && (
               <button type="button" className="btn btn-outline" onClick={() => setStatus('ENDED')}>
                 End
               </button>
@@ -137,6 +142,7 @@ function AgreementView() {
       {!g.rulesReviewed && (
         <Notice tone="warning">
           Someone who handles money (owner or accountant) must check the money rules below before this agreement can start.{' '}
+          {canSettle && (
           <button
             type="button"
             className="link-btn"
@@ -147,6 +153,7 @@ function AgreementView() {
           >
             Mark rules as checked
           </button>
+          )}
         </Notice>
       )}
 
@@ -195,9 +202,10 @@ function AgreementView() {
         {tab === 'MONEY' && (
           <>
             <div className="ui-panel-body">
-              <button type="button" className="btn btn-outline" onClick={() => setMoney({ type: prepaid ? 'DEPOSIT' : 'ADJUSTMENT', amount: '', negative: false, occurredOn: todayLocal(), reference: '', note: '' })}>
+              {!canSettle && <p className="cust-sub">Only someone who handles money (owner or accountant) can see and record the company&apos;s money.</p>}
+              {canSettle && <button type="button" className="btn btn-outline" onClick={() => setMoney({ type: prepaid ? 'DEPOSIT' : 'ADJUSTMENT', amount: '', negative: false, occurredOn: todayLocal(), reference: '', note: '' })}>
                 <Plus size={16} /> Record money
-              </button>
+              </button>}
             </div>
             {!tx ? (
               <Loading />
@@ -245,7 +253,7 @@ function AgreementView() {
                     ))
                   : 'none yet. Create a voucher campaign used for "A company\'s employees" and choose this agreement, or issue vouchers below once one exists.'}
               </p>
-              {staffModel && employeesOn && g.status === 'ACTIVE' && campaigns.length > 0 && (
+              {canManage && staffModel && employeesOn && g.status === 'ACTIVE' && campaigns.length > 0 && (
                 <div className="ui-toolbar">
                   {g.model === 'MONTHLY_ALLOWANCE' && (
                     <button type="button" className="btn btn-primary" onClick={() => setRunForm({ period: todayLocal().slice(0, 7), campaignId: campaigns[0]!.id })}>
@@ -303,7 +311,7 @@ function AgreementView() {
         {tab === 'STATEMENTS' && (
           <>
             <div className="ui-panel-body">
-              {g.status !== 'DRAFT' && (
+              {canSettle && g.status !== 'DRAFT' && (
                 <button
                   type="button"
                   className="btn btn-outline"
@@ -356,8 +364,8 @@ function AgreementView() {
                         <RowMenu
                           items={[
                             { label: 'Download CSV', icon: Download, onClick: () => tenantId && void downloadCsv(`/corporate/settlements/${st.id}/export.csv`, tenantId, `${st.number}.csv`).catch((e: unknown) => setError(errorText(e))) },
-                            ...(st.status === 'DRAFT' ? [{ label: 'Issue (send to the company)', onClick: () => window.confirm(`Issue ${st.number}? After this it cannot change.`) && void run(() => dfApi('post', `/corporate/settlements/${st.id}/issue`, tenantId), `${st.number} issued.`) }] : []),
-                            ...(st.status === 'ISSUED'
+                            ...(canSettle && st.status === 'DRAFT' ? [{ label: 'Issue (send to the company)', onClick: () => window.confirm(`Issue ${st.number}? After this it cannot change.`) && void run(() => dfApi('post', `/corporate/settlements/${st.id}/issue`, tenantId), `${st.number} issued.`) }] : []),
+                            ...(canSettle && st.status === 'ISSUED'
                               ? [
                                   {
                                     label: 'Mark paid',
@@ -368,7 +376,7 @@ function AgreementView() {
                                   },
                                 ]
                               : []),
-                            ...(st.status === 'DRAFT' || st.status === 'ISSUED'
+                            ...(canSettle && (st.status === 'DRAFT' || st.status === 'ISSUED')
                               ? [
                                   {
                                     label: 'Void',
