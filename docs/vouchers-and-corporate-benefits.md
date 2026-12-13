@@ -421,3 +421,70 @@ with PowerShell steps and expected results.
 2. **Corporate settlement** (section 8): bill postpaid companies on the amount used or the face value; what happens to unused prepaid value at expiry; monthly allowance left unused at month end: lost or carried over?
 3. **Package mapping** (section 5.4): Starter = Basic, Business = Professional, Chain = Enterprise, existing promotions stay on every plan; add-on prices.
 4. **Free vs paid vouchers** (section 3.1): free vouchers act as discounts, sold or company-paid vouchers act as payments. Selling gift vouchers on the till comes later; until then they are issued and paid for in the Cloud.
+
+## 11. Final report (December 2026)
+
+All stages are built on branch `feat/vouchers-corporate`. The stage numbers
+in the build differ a little from the plan in section 9: discount and gift
+vouchers were built together, and add-on requests came before the voucher
+tables.
+
+### Decisions applied
+
+1. The offline default is **Limited** with a per-campaign amount. Paid gift vouchers default to **Online only** and can never be set to trust the till.
+2. Postpaid companies are billed on the **amount used**. Face value is a per-agreement setting.
+3. Expired prepaid value **stays owed** to the company until the restaurant decides.
+4. Unused monthly allowance **ends with the month**. Carry-over is a setting.
+5. Starter = Basic (no vouchers), Business = Professional, Chain = Enterprise. Promotions, coupons and loyalty are not gated. Add-on prices come later.
+6. Gift vouchers are issued and paid for in Cloud. Selling them on the till comes later.
+
+### Commits
+
+| Commit | What |
+| --- | --- |
+| `119149d` | `packages/voucher-core`: codes, scanning, checks, offline rules, conflicts (26 tests) |
+| `2c4b778` | Feature entitlements, add-on requests and approval |
+| `46a26be` | Voucher and corporate schema, permissions, campaigns and issuing |
+| `7b37f9a` | Redemption on the till (API), settling synced orders, offline conflicts, refunds |
+| `9a17d10` | Corporate companies, agreements, prepaid money, allowances, statements |
+| `3af13fd` | Till: Voucher tab on the Pay screen, offline cache, manager override, plan features at check-in |
+| `156e3df` | Cloud pages: campaigns, print sheet with QR and barcode, voucher uses, corporate |
+| `d8f2da5` | Voucher reports |
+| `fc26313` | Role matrix and tenant isolation tests; reports count value turned into loyalty points |
+
+Migrations: API `1797200000000-AddFeatureEntitlements` and
+`1797210000000-AddVouchersAndCorporate`; till migration 11 `vouchers`.
+Migrations `17973xxxxxxxx` belong to the loyalty and modules work that
+shares this branch.
+
+### Tests (last run 13 December 2026)
+
+| Suite | Result |
+| --- | --- |
+| `voucher-core` unit | 26 passed |
+| `entitlements.e2e-spec.ts` + `tenancy.e2e-spec.ts` | 11 passed |
+| `vouchers.e2e-spec.ts` | 15 passed |
+| `corporate.e2e-spec.ts` | 9 passed |
+| `voucher-roles.e2e-spec.ts` | 10 passed (5 roles × every route, plus isolation) |
+| `platform` e2e | 9 passed after the `/terminals/me` change |
+| Till (`apps/pos`, vitest) | all files passed, including `vouchers.spec.ts` (6) |
+| Web typecheck and lint (voucher and corporate pages) | clean |
+
+### Security notes
+
+- Every table has `tenantId`, and every query filters on it. A till only ever sees its own restaurant's vouchers.
+- The till cache holds HMAC hashes of codes, keyed per restaurant, not the codes. The print API never returns the stored hash.
+- Receipts and audit lines show only the last 4 characters of a code.
+- CSV exports defuse spreadsheet formulas and are written to the audit log.
+- Holds (reserve) and sync use idempotency keys, so sending twice never spends twice.
+- Manager overrides need the manager's own PIN and a reason, and they are audited.
+
+### Not done yet, and known limits
+
+- Selling gift vouchers on the till (decision 6).
+- Add-on prices and payment.
+- There is no Cloud page to change role permissions (only the API).
+- An accountant can open statements and money, but not the agreement page itself, which needs `corporate.manage`. For now the owner shares the figures, or adds that permission to the Accountant role.
+- No end-to-end browser test (Playwright) of the new pages, and no 1024×768 till smoke test on real hardware.
+- The report adds up corporate figures one agreement at a time. That is fine for hundreds of agreements, not for many thousands.
+- Nothing here is an approved tax document. How vouchers and prepaid money are taxed and booked stays with the restaurant's accountant.
