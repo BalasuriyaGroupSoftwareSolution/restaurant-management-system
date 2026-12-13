@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { DataSource, In } from 'typeorm';
 import { SubscriptionEventType, SubscriptionStatus } from '@dineflow/shared-types';
 import { SubscriptionEntity } from './entities/subscription.entity.js';
@@ -6,6 +6,7 @@ import { dailyTransition, reminderDue } from './lifecycle.js';
 import { applyStatus, logEvent } from './subscription-writer.js';
 import { PlatformNotifier } from './platform-notifier.service.js';
 import { SubscriptionService } from './subscription.service.js';
+import { EntitlementsService } from '../entitlements/entitlements.service.js';
 
 export interface DailyCheckResult {
   checked: number;
@@ -28,6 +29,7 @@ export class LifecycleService {
     private readonly dataSource: DataSource,
     private readonly subscriptions: SubscriptionService,
     private readonly notifier: PlatformNotifier,
+    @Optional() private readonly entitlements?: EntitlementsService,
   ) {}
 
   async runDailyCheck(now = new Date()): Promise<DailyCheckResult> {
@@ -77,6 +79,13 @@ export class LifecycleService {
         // One bad row must not stop the check for everyone else.
         this.logger.error(`Daily subscription check failed for subscription ${id}: ${(error as Error).message}`);
       }
+    }
+    // Add-ons and feature trials past their end date (voucher work, stage 2).
+    try {
+      const expired = (await this.entitlements?.expireDue(now)) ?? 0;
+      if (expired > 0) this.logger.log(`Daily check: ${expired} add-ons or feature trials expired`);
+    } catch (error) {
+      this.logger.error(`Add-on expiry check failed: ${(error as Error).message}`);
     }
     if (result.changes.length > 0 || result.reminders.length > 0) {
       this.logger.log(`Daily subscription check: ${result.changes.length} status changes, ${result.reminders.length} reminders`);

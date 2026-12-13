@@ -15,6 +15,7 @@ import { AddCustomerProfiles1796980000000 } from './1796980000000-AddCustomerPro
 import { AddPromotions1796990000000 } from './1796990000000-AddPromotions.js';
 import { AddCustomerIntelligence1797000000000 } from './1797000000000-AddCustomerIntelligence.js';
 import { AddLoyaltyAndCoupons1797010000000 } from './1797010000000-AddLoyaltyAndCoupons.js';
+import { AddFeatureEntitlements1797200000000 } from './1797200000000-AddFeatureEntitlements.js';
 import { AlignCustomerSchemaNames1797020000000 } from './1797020000000-AlignCustomerSchemaNames.js';
 
 /**
@@ -41,4 +42,5 @@ export const MIGRATIONS = [
   AddCustomerIntelligence1797000000000,
   AddLoyaltyAndCoupons1797010000000,
   AlignCustomerSchemaNames1797020000000,
+  AddFeatureEntitlements1797200000000,
 ];

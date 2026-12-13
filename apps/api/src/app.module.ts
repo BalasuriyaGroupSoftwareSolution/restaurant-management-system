@@ -24,6 +24,7 @@ import { MenuImageModule } from './catalog/images/menu-image.module.js';
 import { SyncModule } from './sync/sync.module.js';
 import { TaxDocumentsModule } from './tax-documents/tax-documents.module.js';
 import { BackOfficeModule } from './back-office/back-office.module.js';
+import { EntitlementsModule } from './entitlements/entitlements.module.js';
 import { PlatformModule } from './platform/platform.module.js';
 import { AuditModule } from './audit/audit.module.js';
 import { CustomersModule } from './customers/customers.module.js';
@@ -63,6 +64,7 @@ import { HealthModule } from './health/health.module.js';
     TaxDocumentsModule,
     BackOfficeModule,
     PlatformModule,
+    EntitlementsModule,
     AuditModule,
     CustomersModule,
     LoyaltyModule,
