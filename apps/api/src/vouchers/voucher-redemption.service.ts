@@ -233,7 +233,7 @@ export class VoucherRedemptionService {
     );
     if (!campaigns.length) return { enabled: true, vouchers: [], campaigns: [], truncated: false, serverTime };
     const rows = (await this.dataSource.query(
-      `SELECT v.id, v."campaignId", v."codeHash", v.status, v."balanceMinor"::bigint AS "balanceMinor", v."usesCount", v."customerId", v."lockedTerminalId", v."startsOn", v."expiresOn"
+      `SELECT v.id, v."campaignId", v."codeHash", v.status, v."balanceMinor"::bigint AS "balanceMinor", v."usesCount", v."customerId", v."lockedTerminalId", v."startsOn"::text AS "startsOn", v."expiresOn"::text AS "expiresOn"
          FROM voucher v JOIN voucher_campaign c ON c.id = v."campaignId"
         WHERE v."tenantId" = $1 AND v."campaignId" = ANY($2) AND v.status = 'ACTIVE'
           AND (c."offlinePolicy" <> 'TERMINAL_LOCKED' OR v."lockedTerminalId" = $3)
