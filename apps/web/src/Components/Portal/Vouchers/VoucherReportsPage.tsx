@@ -21,6 +21,7 @@ interface Report {
     adjustedMinor: number;
     cancelledMinor: number;
     forfeitedMinor: number;
+    convertedMinor: number;
     closingOwedMinor: number;
     outstandingMinor: number;
     outstandingCount: number;
@@ -118,6 +119,7 @@ function ReportView() {
                 { label: '± Corrections', value: m(r.gift.adjustedMinor) },
                 { label: '− Cancelled', value: m(r.gift.cancelledMinor) },
                 { label: '− Lost (single-visit vouchers)', value: m(r.gift.forfeitedMinor) },
+                { label: '− Turned into loyalty points', value: m(r.gift.convertedMinor) },
                 { label: `Owed at the end (${day(r.period.to)})`, value: <strong>{m(r.gift.closingOwedMinor)}</strong> },
               ]}
             />

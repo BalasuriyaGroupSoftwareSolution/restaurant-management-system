@@ -59,7 +59,8 @@ export class VoucherReportsService {
           coalesce(sum(l."amountMinor") FILTER (WHERE l.type = 'REVERSE'), 0)::bigint AS reversed,
           coalesce(sum(l."amountMinor") FILTER (WHERE l.type = 'ADJUST'), 0)::bigint AS adjusted,
           coalesce(-sum(l."amountMinor") FILTER (WHERE l.type = 'CANCEL'), 0)::bigint AS cancelled,
-          coalesce(-sum(l."amountMinor") FILTER (WHERE l.type = 'FORFEIT'), 0)::bigint AS forfeited
+          coalesce(-sum(l."amountMinor") FILTER (WHERE l.type = 'FORFEIT'), 0)::bigint AS forfeited,
+          coalesce(-sum(l."amountMinor") FILTER (WHERE l.type = 'CONVERT'), 0)::bigint AS converted
          FROM voucher_ledger l JOIN voucher v ON v.id = l."voucherId" JOIN voucher_campaign c ON c.id = v."campaignId"
         WHERE l."tenantId" = $1 AND c.kind = 'STORED_VALUE' AND l."occurredAt" >= ${start} AND l."occurredAt" < ${end} ${ledBranch}`,
       p,
@@ -114,7 +115,7 @@ export class VoucherReportsService {
       `SELECT c.id, c.name, c.kind, c.status, c.purpose,
               (SELECT count(*) FROM voucher v WHERE v."campaignId" = c.id AND v."createdAt" >= ($3::date::timestamp AT TIME ZONE $2) AND v."createdAt" < (($4::date + 1)::timestamp AT TIME ZONE $2))::int AS issued,
               (SELECT coalesce(sum(v."initialMinor"), 0) FROM voucher v WHERE v."campaignId" = c.id AND v."createdAt" >= ($3::date::timestamp AT TIME ZONE $2) AND v."createdAt" < (($4::date + 1)::timestamp AT TIME ZONE $2))::bigint AS "issuedValue",
-              (SELECT coalesce(-sum(l."amountMinor"), 0) FROM voucher_ledger l JOIN voucher v ON v.id = l."voucherId" WHERE v."campaignId" = c.id AND l.type IN ('REDEEM', 'REVERSE') AND l."occurredAt" >= ($3::date::timestamp AT TIME ZONE $2) AND l."occurredAt" < (($4::date + 1)::timestamp AT TIME ZONE $2))::bigint AS redeemed,
+              (SELECT coalesce(-sum(l."amountMinor"), 0) FROM voucher_ledger l JOIN voucher v ON v.id = l."voucherId" WHERE v."campaignId" = c.id AND l.type IN ('REDEEM', 'REVERSE', 'CONVERT') AND l."occurredAt" >= ($3::date::timestamp AT TIME ZONE $2) AND l."occurredAt" < (($4::date + 1)::timestamp AT TIME ZONE $2))::bigint AS redeemed,
               (SELECT count(*) FROM voucher_redemption r WHERE r."campaignId" = c.id AND r.status <> 'REVERSED' AND r."redeemedAt" >= ($3::date::timestamp AT TIME ZONE $2) AND r."redeemedAt" < (($4::date + 1)::timestamp AT TIME ZONE $2))::int AS "giftUses",
               (SELECT coalesce(sum(v."balanceMinor"), 0) FROM voucher v WHERE v."campaignId" = c.id AND v.status = 'ACTIVE')::bigint AS outstanding,
               (SELECT count(*) FROM promotion_redemption pr JOIN voucher v ON v."tenantId" = pr."tenantId" AND v.code = pr."couponCode" WHERE v."campaignId" = c.id AND pr.status = 'VALID' AND pr."businessDate" BETWEEN $3 AND $4)::int AS "discountUses",
@@ -186,6 +187,8 @@ export class VoucherReportsService {
         cancelledMinor: n(g.cancelled),
         /** Value lost on single-visit vouchers. Whether it is income is the accountant's decision. */
         forfeitedMinor: n(g.forfeited),
+        /** Value the customer turned into loyalty points (used, no longer owed as voucher value). */
+        convertedMinor: n(g.converted),
         closingOwedMinor: n(owed!.closing),
         /** Today: still spendable. */
         outstandingMinor: n(now!.outstanding),

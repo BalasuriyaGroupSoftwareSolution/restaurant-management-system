@@ -343,7 +343,7 @@ runE2e('Vouchers: campaigns, issuing and redemption (e2e)', () => {
     const g = r.gift;
     expect(g.issuedMinor).toBeGreaterThanOrEqual(500000);
     expect(g.openingOwedMinor).toBe(0); // everything happened in this period
-    expect(g.closingOwedMinor).toBe(g.openingOwedMinor + g.issuedMinor - g.redeemedMinor + g.reversedMinor + g.adjustedMinor - g.cancelledMinor - g.forfeitedMinor);
+    expect(g.closingOwedMinor).toBe(g.openingOwedMinor + g.issuedMinor - g.redeemedMinor + g.reversedMinor + g.adjustedMinor - g.cancelledMinor - g.forfeitedMinor - g.convertedMinor);
     const balances = (await db().query(
       `SELECT coalesce(sum(v."balanceMinor"), 0)::text AS s FROM voucher v JOIN voucher_campaign c ON c.id = v."campaignId" WHERE v."tenantId" = $1 AND c.kind = 'STORED_VALUE'`,
       [tenantId],
