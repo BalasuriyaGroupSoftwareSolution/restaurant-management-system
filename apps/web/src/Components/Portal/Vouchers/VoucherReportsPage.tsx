@@ -28,6 +28,7 @@ interface Report {
     expiredHeldMinor: number;
   };
   discount: { uses: number; discountMinor: number };
+  tillSales: { count: number; cashMinor: number; cardMinor: number; voided: number };
   uses: { count: number; offline: number; flagged: number; uncoveredMinor: number; absorbedMinor: number };
   campaigns: { id: string; name: string; kind: string; status: string; issued: number; issuedValueMinor: number; redeemedMinor: number; uses: number; outstandingMinor: number; discountMinor: number }[];
   corporate: { prepaidHeldMinor: number; prepaidUnappliedMinor: number; owedMinor: number; overdueMinor: number; unbilledMinor: number; outstandingVoucherValueMinor: number; prepaidReceivedMinor: number; statementPaymentsMinor: number; agreements: number } | null;
@@ -110,6 +111,12 @@ function ReportView() {
               <StatCard label="Used in period" value={m(r.gift.netRedeemedMinor)} hint={r.gift.reversedMinor ? `${m(r.gift.reversedMinor)} given back on refunds` : 'After refunds'} />
               <StatCard label="Expired, still held" value={m(r.gift.expiredHeldMinor)} hint="Value left on expired vouchers. Kept as owed until you decide." tone={r.gift.expiredHeldMinor ? 'warning' : undefined} />
             </StatGrid>
+            {r.tillSales.count + r.tillSales.voided > 0 && (
+              <p className="cust-sub">
+                Sold on tills in the period: {r.tillSales.count} vouchers, {m(r.tillSales.cashMinor)} in cash and {m(r.tillSales.cardMinor)} by card
+                {r.tillSales.voided ? ` (${r.tillSales.voided} sales taken back)` : ''}. This money is owed to customers until they use the vouchers.
+              </p>
+            )}
             <DetailList
               items={[
                 { label: `Owed at the start (${day(r.period.from)})`, value: m(r.gift.openingOwedMinor) },

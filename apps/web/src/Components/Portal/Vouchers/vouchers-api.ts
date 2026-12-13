@@ -43,6 +43,7 @@ export interface Campaign {
   offlineLimitMinor: number;
   taxTiming: 'REDEMPTION' | 'SALE';
   reverseOnRefund: boolean;
+  tillSale?: boolean;
   codePrefix: string | null;
   archivedAt: string | null;
   createdAt: string;

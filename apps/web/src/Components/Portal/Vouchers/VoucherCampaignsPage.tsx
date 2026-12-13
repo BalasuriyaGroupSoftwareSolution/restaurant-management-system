@@ -30,6 +30,7 @@ interface Form {
   promotionId: string;
   codePrefix: string;
   reverseOnRefund: boolean;
+  tillSale: boolean;
 }
 
 const EMPTY: Form = {
@@ -50,6 +51,7 @@ const EMPTY: Form = {
   promotionId: '',
   codePrefix: '',
   reverseOnRefund: true,
+  tillSale: false,
 };
 
 /**
@@ -84,7 +86,7 @@ function CampaignList() {
   useEffect(load, [load]);
 
   const openForm = () => {
-    setForm({ ...EMPTY, kind: gift === false ? 'DISCOUNT' : 'STORED_VALUE', purpose: gift === false ? 'PROMOTION' : 'GIFT' });
+    setForm({ ...EMPTY, kind: gift === false ? 'DISCOUNT' : 'STORED_VALUE', purpose: gift === false ? 'PROMOTION' : 'GIFT', funding: gift === false ? 'FREE' : 'PREPAID' });
     if (tenantId)
       void dfApi<{ items: { id: string; name: string; status: string }[] }>('get', '/promotions?limit=100', tenantId)
         .then((r) => setPromotions(r.items))
@@ -112,6 +114,7 @@ function CampaignList() {
       promotionId: form.kind === 'DISCOUNT' ? form.promotionId || null : null,
       codePrefix: form.codePrefix.trim() || null,
       reverseOnRefund: form.reverseOnRefund,
+      tillSale: form.kind === 'STORED_VALUE' && form.funding === 'PREPAID' && form.tillSale,
     };
     try {
       const created = await dfApi<Campaign>('post', '/vouchers/campaigns', tenantId, body);
@@ -222,7 +225,7 @@ function CampaignList() {
             </Field>
             <FieldRow>
               <Field label="Type">
-                <select aria-label="Type" value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value as VoucherKind, purpose: e.target.value === 'DISCOUNT' ? 'PROMOTION' : 'GIFT' })}>
+                <select aria-label="Type" value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value as VoucherKind, purpose: e.target.value === 'DISCOUNT' ? 'PROMOTION' : 'GIFT', funding: e.target.value === 'DISCOUNT' ? 'FREE' : 'PREPAID', tillSale: false })}>
                   <option value="STORED_VALUE" disabled={gift === false}>
                     Gift / money voucher{gift === false ? ' (not in your plan)' : ''}
                   </option>
@@ -232,7 +235,7 @@ function CampaignList() {
                 </select>
               </Field>
               <Field label="Used for">
-                <select aria-label="Used for" value={form.purpose} onChange={(e) => setForm({ ...form, purpose: e.target.value as Form['purpose'] })}>
+                <select aria-label="Used for" value={form.purpose} onChange={(e) => setForm({ ...form, purpose: e.target.value as Form['purpose'], ...(e.target.value === 'GIFT' || e.target.value === 'GENERAL' ? {} : { funding: 'FREE' as Form['funding'], tillSale: false }) })}>
                   <option value="GIFT">Gift (sold or given to customers)</option>
                   <option value="PROMOTION">Promotion</option>
                   <option value="GENERAL">General</option>
@@ -246,6 +249,14 @@ function CampaignList() {
                 <Field label="Value of each voucher" hint="You can give a different value when issuing.">
                   <input inputMode="decimal" value={form.faceValue} onChange={(e) => setForm({ ...form, faceValue: e.target.value })} placeholder="5000" />
                 </Field>
+                {(form.purpose === 'GIFT' || form.purpose === 'GENERAL') && (
+                  <Field label="Who pays for it">
+                    <select aria-label="Who pays" value={form.funding} onChange={(e) => setForm({ ...form, funding: e.target.value as Form['funding'], tillSale: e.target.value === 'PREPAID' && form.tillSale })}>
+                      <option value="PREPAID">The customer buys it (money owed until used)</option>
+                      <option value="FREE">Free, given by the restaurant</option>
+                    </select>
+                  </Field>
+                )}
                 <Field label="What is left after a visit">
                   <select aria-label="Partial use" value={form.partialUse ? 'KEEP' : 'LOSE'} onChange={(e) => setForm({ ...form, partialUse: e.target.value === 'KEEP' })}>
                     <option value="KEEP">Stays on the voucher for next time</option>
@@ -311,6 +322,11 @@ function CampaignList() {
                 </select>
               </Field>
             </FieldRow>
+            {form.kind === 'STORED_VALUE' && form.funding === 'PREPAID' && (form.purpose === 'GIFT' || form.purpose === 'GENERAL') && (
+              <label className="role-perm">
+                <input type="checkbox" checked={form.tillSale} onChange={(e) => setForm({ ...form, tillSale: e.target.checked })} /> Sell these vouchers on the till (needs the internet; cash or card; the money is owed to the customer until the voucher is used)
+              </label>
+            )}
             <Field label="Note for staff (optional)">
               <textarea value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} rows={2} />
             </Field>

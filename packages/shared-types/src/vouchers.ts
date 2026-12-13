@@ -46,6 +46,32 @@ export interface TillVoucherFeed {
   /** More vouchers than a till keeps; the rest need the internet. */
   truncated: boolean;
   serverTime: string;
+  /** Gift voucher campaigns this till may sell (online only). Missing on older servers. */
+  saleCampaigns?: TillVoucherSaleCampaign[];
+}
+
+/** A gift voucher campaign a till may sell. faceValueMinor null: the cashier enters the amount. */
+export interface TillVoucherSaleCampaign {
+  id: string;
+  name: string;
+  faceValueMinor: number | null;
+  expiresOn: string | null;
+  partialUse: boolean;
+}
+
+/** What the Cloud answers when a till sells a gift voucher (the same answer if it is sent again). */
+export interface TillVoucherSale {
+  saleId: string;
+  status: 'VALID' | 'VOIDED';
+  voucherId: string;
+  code: string;
+  displayCode: string;
+  qrPayload: string;
+  campaignName: string;
+  amountMinor: number;
+  balanceMinor: number;
+  expiresOn: string | null;
+  partialUse: boolean;
 }
 
 /** What the cloud says about a voucher for a bill (POST /sync/vouchers/lookup and /reserve). */

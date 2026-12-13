@@ -331,6 +331,42 @@ runE2e('Vouchers: campaigns, issuing and redemption (e2e)', () => {
     await api().get(`/vouchers/export.csv?campaignId=${giftCampaign}`).set(as(cashier, tenantId)).expect(403);
   });
 
+  it('a till sells a gift voucher online: once per sale id, only from a till-sale campaign, and can take back an untouched sale', async () => {
+    const body = { name: 'Gift 3,000 (till)', kind: 'STORED_VALUE', purpose: 'GIFT', funding: 'PREPAID', faceValueMinor: 300000, tillSale: true };
+    await api().post('/vouchers/campaigns').set(as(owner, tenantId)).send({ ...body, funding: 'FREE' }).expect(400); // a free voucher is not sold
+    const c = (await api().post('/vouchers/campaigns').set(as(owner, tenantId)).send(body).expect(201)).body;
+    expect(c.tillSale).toBe(true);
+    const feedBefore = (await api().get('/sync/vouchers').set('Authorization', till1).expect(200)).body;
+    expect(feedBefore.saleCampaigns.map((x: { id: string }) => x.id)).not.toContain(c.id); // still a draft
+    await api().post(`/vouchers/campaigns/${c.id}/status`).set(as(owner, tenantId)).send({ status: 'ACTIVE' }).expect(200);
+    const feed = (await api().get('/sync/vouchers').set('Authorization', till1).expect(200)).body;
+    expect(feed.saleCampaigns).toEqual(expect.arrayContaining([expect.objectContaining({ id: c.id, faceValueMinor: 300000 })]));
+    // The plain gift campaign is not sold on tills.
+    await api().post('/sync/vouchers/sell').set('Authorization', till1).send({ saleId: 'sale-00000001', campaignId: giftCampaign, amountMinor: 500000, method: 'CASH' }).expect(403);
+    await api().post('/sync/vouchers/sell').set('Authorization', till1).send({ saleId: 'sale-00000001', campaignId: c.id, amountMinor: 250000, method: 'CASH' }).expect(400);
+    await api().post('/sync/vouchers/sell').set('Authorization', otherTill).send({ saleId: 'sale-00000001', campaignId: c.id, amountMinor: 300000, method: 'CASH' }).expect(404);
+
+    const sold = (await api().post('/sync/vouchers/sell').set('Authorization', till1).send({ saleId: 'sale-00000001', campaignId: c.id, amountMinor: 300000, method: 'CASH', shiftId: 'shift-1', staffMemberId: 'staff-1' }).expect(200)).body;
+    expect(sold).toMatchObject({ status: 'VALID', amountMinor: 300000, balanceMinor: 300000, campaignName: 'Gift 3,000 (till)' });
+    const again = (await api().post('/sync/vouchers/sell').set('Authorization', till1).send({ saleId: 'sale-00000001', campaignId: c.id, amountMinor: 300000, method: 'CASH' }).expect(200)).body;
+    expect(again.code).toBe(sold.code); // a lost answer is safe to retry
+    const v = await voucher(sold.voucherId);
+    expect(v.ledger).toEqual([expect.objectContaining({ type: 'ISSUE', amountMinor: 300000 })]);
+    const logged = (await db().query(`SELECT 1 FROM audit_log WHERE "tenantId" = $1 AND action = 'voucher.sold_on_till' AND "entityId" = $2`, [tenantId, sold.voucherId])) as unknown[];
+    expect(logged).toHaveLength(1);
+
+    // Taking it back: only the till that sold it, and only while untouched.
+    await api().post('/sync/vouchers/sales/sale-00000001/void').set('Authorization', till2).send({ reason: 'Wrong one' }).expect(403);
+    expect((await api().post('/sync/vouchers/sales/sale-00000001/void').set('Authorization', till1).send({ reason: 'Customer changed their mind' }).expect(200)).body).toMatchObject({ voided: true });
+    expect(await voucher(sold.voucherId)).toMatchObject({ status: 'CANCELLED', balanceMinor: 0 });
+    expect((await api().post('/sync/vouchers/sales/sale-00000001/void').set('Authorization', till1).send({ reason: 'Again' }).expect(200)).body).toMatchObject({ voided: true });
+    expect((await api().post('/sync/vouchers/sales/never-sent-01/void').set('Authorization', till1).send({ reason: 'Lost' }).expect(200)).body).toMatchObject({ notFound: true });
+
+    const second = (await api().post('/sync/vouchers/sell').set('Authorization', till1).send({ saleId: 'sale-00000002', campaignId: c.id, amountMinor: 300000, method: 'CARD' }).expect(200)).body;
+    await api().post(`/vouchers/${second.voucherId}/adjust`).set(as(owner, tenantId)).send({ balanceMinor: 100000, reason: 'Part used at the counter' }).expect(200);
+    await api().post('/sync/vouchers/sales/sale-00000002/void').set('Authorization', till1).send({ reason: 'Too late' }).expect(409);
+  });
+
   it('the print sheet shows what a printed voucher needs and never the stored hash', async () => {
     const res = (await api().post('/vouchers/print').set(as(owner, tenantId)).send({ ids: [gift.id] }).expect(200)).body;
     expect(res).toMatchObject({ tenantName: 'Voucher Cafe', campaign: { id: giftCampaign }, vouchers: [expect.objectContaining({ code: gift.code })] });
@@ -350,6 +386,7 @@ runE2e('Vouchers: campaigns, issuing and redemption (e2e)', () => {
     )) as { s: string }[];
     expect(g.closingOwedMinor).toBe(Number(balances[0]!.s));
     expect(r.discount).toMatchObject({ uses: 1, discountMinor: 13500 });
+    expect(r.tillSales).toMatchObject({ count: 1, cashMinor: 0, cardMinor: 300000, voided: 1 });
     expect(r.uses.count).toBeGreaterThan(0);
     expect(r.campaigns.find((c: { id: string }) => c.id === giftCampaign)).toMatchObject({ kind: 'STORED_VALUE' });
     await api().get('/voucher-reports?from=2026-13-01').set(as(owner, tenantId)).expect(400);

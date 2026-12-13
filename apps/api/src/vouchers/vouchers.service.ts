@@ -49,6 +49,8 @@ export interface CampaignInput {
   taxTiming?: 'REDEMPTION' | 'SALE';
   reverseOnRefund?: boolean;
   codePrefix?: string | null;
+  /** Tills may sell this campaign's vouchers (paid gift vouchers only). */
+  tillSale?: boolean;
 }
 
 export interface IssueInput {
@@ -228,7 +230,7 @@ export class VouchersService {
     return { ok: true };
   }
 
-  private async cleanCampaign(ctx: TenantContext, i: CampaignInput, selfId: string | null): Promise<Omit<CampaignInput, 'purpose' | 'funding'> & Pick<VoucherCampaignEntity, 'purpose' | 'funding' | 'branchIds' | 'productIds' | 'categoryIds' | 'minBillMinor' | 'partialUse' | 'offlinePolicy' | 'offlineLimitMinor' | 'taxTiming' | 'reverseOnRefund' | 'kind'>> {
+  private async cleanCampaign(ctx: TenantContext, i: CampaignInput, selfId: string | null): Promise<Omit<CampaignInput, 'purpose' | 'funding'> & Pick<VoucherCampaignEntity, 'purpose' | 'funding' | 'branchIds' | 'productIds' | 'categoryIds' | 'minBillMinor' | 'partialUse' | 'offlinePolicy' | 'offlineLimitMinor' | 'taxTiming' | 'reverseOnRefund' | 'kind' | 'tillSale'>> {
     const name = i.name?.trim();
     if (!name) throw new BadRequestException('Give the campaign a name');
     const kind = i.kind;
@@ -285,6 +287,9 @@ export class VouchersService {
     if (offlinePolicy === 'TRUST' && kind !== 'DISCOUNT' && funding !== 'FREE') throw new BadRequestException('"Trust offline" is only for free promotional vouchers; paid vouchers need a safer setting');
     if (!Number.isInteger(offlineLimitMinor) || offlineLimitMinor < 0) throw new BadRequestException('Offline limit must be 0 or more');
     if (i.maxUses !== undefined && i.maxUses !== null && (!Number.isInteger(i.maxUses) || i.maxUses < 1)) throw new BadRequestException('Uses per voucher must be 1 or more');
+    // Selling on the till: a paid voucher with a value, not tied to a company.
+    const tillSale = i.tillSale ?? false;
+    if (tillSale && (kind !== 'STORED_VALUE' || funding !== 'PREPAID' || agreementId)) throw new BadRequestException('Only paid gift vouchers (with a value, paid for by the customer) can be sold on the till');
     const codePrefix = (() => {
       try {
         return normalisePrefix(i.codePrefix);
@@ -315,6 +320,7 @@ export class VouchersService {
       taxTiming: i.taxTiming ?? 'REDEMPTION',
       reverseOnRefund: i.reverseOnRefund ?? true,
       codePrefix,
+      tillSale,
     };
   }
 
@@ -357,7 +363,7 @@ export class VouchersService {
     });
   }
 
-  private async cleanIssue(ctx: TenantContext, c: VoucherCampaignEntity, i: IssueInput) {
+  async cleanIssue(ctx: Pick<TenantContext, 'tenantId'>, c: VoucherCampaignEntity, i: IssueInput) {
     if (c.status === 'ENDED' || c.archivedAt) throw new ConflictException('This campaign has ended');
     let valueMinor = 0;
     if (c.kind === 'STORED_VALUE') {
@@ -577,7 +583,7 @@ export class VouchersService {
     });
   }
 
-  private async cancelOne(m: EntityManager, ctx: TenantContext, v: VoucherEntity, c: VoucherCampaignEntity, reason: string) {
+  async cancelOne(m: EntityManager, ctx: Pick<TenantContext, 'tenantId'> & { staffMemberId: string | null }, v: VoucherEntity, c: VoucherCampaignEntity, reason: string) {
     const before = v.balanceMinor;
     v.status = 'CANCELLED';
     v.cancelReason = reason;
@@ -770,5 +776,6 @@ function pickInput(c: VoucherCampaignEntity): CampaignInput {
     taxTiming: c.taxTiming,
     reverseOnRefund: c.reverseOnRefund,
     codePrefix: c.codePrefix,
+    tillSale: c.tillSale,
   };
 }

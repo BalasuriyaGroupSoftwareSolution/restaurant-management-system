@@ -101,6 +101,18 @@ export class VoucherReportsService {
       p,
     )) as Record<string, string>[];
 
+    // Gift vouchers sold on tills: money taken, owed to the customer, not sales.
+    const saleBranch = branchId ? `AND s."branchId" = $5` : '';
+    const [tillSales] = (await this.dataSource.query(
+      `SELECT count(*) FILTER (WHERE s.status = 'VALID')::int AS sold,
+              coalesce(sum(s."amountMinor") FILTER (WHERE s.status = 'VALID' AND s.method = 'CASH'), 0)::bigint AS cash,
+              coalesce(sum(s."amountMinor") FILTER (WHERE s.status = 'VALID' AND s.method = 'CARD'), 0)::bigint AS card,
+              count(*) FILTER (WHERE s.status = 'VOIDED')::int AS voided
+         FROM voucher_sale s
+        WHERE s."tenantId" = $1 AND s."soldAt" >= ($3::date::timestamp AT TIME ZONE $2) AND s."soldAt" < (($4::date + 1)::timestamp AT TIME ZONE $2) ${saleBranch}`,
+      p,
+    )) as Record<string, string>[];
+
     const discBranch = branchId ? `AND r."branchId" = $5` : '';
     const [discount] = (await this.dataSource.query(
       `SELECT count(*)::int AS uses, coalesce(sum(r."discountMinor"), 0)::bigint AS discount
@@ -196,6 +208,8 @@ export class VoucherReportsService {
         /** Today: expired with value left, still held until the restaurant decides. */
         expiredHeldMinor: n(now!.expiredHeld),
       },
+      /** Gift vouchers sold on tills in the period (their value is in gift.issuedMinor too). */
+      tillSales: { count: n(tillSales!.sold), cashMinor: n(tillSales!.cash), cardMinor: n(tillSales!.card), voided: n(tillSales!.voided) },
       discount: { uses: n(discount!.uses), discountMinor: n(discount!.discount) },
       uses: { count: n(uses!.uses), offline: n(uses!.offline), flagged: n(uses!.flagged), uncoveredMinor: n(uses!.uncovered), absorbedMinor: n(uses!.absorbed) },
       campaigns: campaigns.map((c) => ({

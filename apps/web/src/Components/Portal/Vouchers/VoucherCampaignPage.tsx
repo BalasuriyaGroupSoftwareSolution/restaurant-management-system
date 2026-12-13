@@ -202,6 +202,7 @@ function CampaignDetailView() {
             { label: 'Times it can be used', value: c.maxUses ?? 'Until the value runs out' },
             { label: 'Offline', value: `${OFFLINE_TEXT[c.offlinePolicy]}${c.offlinePolicy === 'LIMITED' ? ` (${m(c.offlineLimitMinor)})` : ''}` },
             { label: 'On a refund', value: c.reverseOnRefund ? 'Value goes back to the voucher' : 'Stays used' },
+            ...(c.kind === 'STORED_VALUE' ? [{ label: 'Sold on the till', value: c.tillSale ? 'Yes (online only)' : 'No' }] : []),
           ]}
         />
       </Panel>

@@ -307,6 +307,10 @@ export class VoucherCampaignEntity extends TenantOwnedEntity {
   @Column({ type: 'varchar', length: 8, nullable: true })
   codePrefix!: string | null;
 
+  /** Tills may sell vouchers of this campaign (paid gift vouchers only, online). */
+  @Column({ type: 'boolean', default: false })
+  tillSale!: boolean;
+
   @Column({ type: 'varchar', length: ID_LENGTH, nullable: true })
   createdBy!: string | null;
 
@@ -619,6 +623,64 @@ export class VoucherReservationEntity extends TenantOwnedEntity {
   expiresAt!: Date;
 }
 
+/**
+ * A gift voucher sold on a till. The money taken is owed to the customer
+ * (a liability), not a sale; the voucher's ISSUE ledger line has the value.
+ * posSaleId is the till's own id, so the till can send a sale again safely.
+ */
+@Entity('voucher_sale')
+@Unique('UQ_VOUCHER_SALE_POS', ['tenantId', 'posSaleId'])
+@Index('IDX_VOUCHER_SALE_TIME', ['tenantId', 'soldAt'])
+@Check('CHK_VOUCHER_SALE_METHOD', `"method" IN ('CASH', 'CARD')`)
+@Check('CHK_VOUCHER_SALE_STATUS', `"status" IN ('VALID', 'VOIDED')`)
+export class VoucherSaleEntity extends TenantOwnedEntity {
+  @Column({ type: 'varchar', length: 40 })
+  posSaleId!: string;
+
+  @Column({ type: 'varchar', length: ID_LENGTH })
+  campaignId!: string;
+
+  @Column({ type: 'varchar', length: ID_LENGTH })
+  voucherId!: string;
+
+  @ManyToOne(() => VoucherEntity, { onDelete: 'RESTRICT' })
+  @JoinColumn({ name: 'voucherId', foreignKeyConstraintName: 'FK_VOUCHER_SALE_VOUCHER' })
+  voucher?: VoucherEntity;
+
+  @Column({ type: 'varchar', length: ID_LENGTH })
+  branchId!: string;
+
+  @Column({ type: 'varchar', length: ID_LENGTH })
+  terminalId!: string;
+
+  /** The till's staff id of the cashier. */
+  @Column({ type: 'varchar', length: 40, nullable: true })
+  staffMemberId!: string | null;
+
+  /** The till's shift id. */
+  @Column({ type: 'varchar', length: 40, nullable: true })
+  shiftId!: string | null;
+
+  @Column({ type: 'varchar', length: 8 })
+  method!: 'CASH' | 'CARD';
+
+  @Column({ type: 'bigint', transformer: moneyTransformer })
+  amountMinor!: number;
+
+  /** Till time. */
+  @Column({ type: 'timestamptz' })
+  soldAt!: Date;
+
+  @Column({ type: 'varchar', length: 8, default: 'VALID' })
+  status!: 'VALID' | 'VOIDED';
+
+  @Column({ type: 'timestamptz', nullable: true })
+  voidedAt!: Date | null;
+
+  @Column({ type: 'varchar', length: 200, nullable: true })
+  voidReason!: string | null;
+}
+
 /** Monthly allowance or individual allocation for an employee. */
 @Entity('corporate_allocation')
 @Unique('UQ_CORPORATE_ALLOCATION_PERIOD', ['tenantId', 'agreementId', 'employeeId', 'period'])
@@ -779,6 +841,7 @@ export const VOUCHER_ENTITIES = [
   VoucherLedgerEntity,
   VoucherRedemptionEntity,
   VoucherReservationEntity,
+  VoucherSaleEntity,
   CorporateAllocationEntity,
   CorporateSettlementEntity,
   CorporateSettlementLineEntity,

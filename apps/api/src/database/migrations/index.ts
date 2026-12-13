@@ -17,6 +17,7 @@ import { AddCustomerIntelligence1797000000000 } from './1797000000000-AddCustome
 import { AddLoyaltyAndCoupons1797010000000 } from './1797010000000-AddLoyaltyAndCoupons.js';
 import { AddFeatureEntitlements1797200000000 } from './1797200000000-AddFeatureEntitlements.js';
 import { AddVouchersAndCorporate1797210000000 } from './1797210000000-AddVouchersAndCorporate.js';
+import { AddVoucherTillSales1797220000000 } from './1797220000000-AddVoucherTillSales.js';
 import { AlignCustomerSchemaNames1797020000000 } from './1797020000000-AlignCustomerSchemaNames.js';
 import { AddLoyaltyRulesAndExpiry1797030000000 } from './1797030000000-AddLoyaltyRulesAndExpiry.js';
 import { AddModuleCatalogue1797300000000 } from './1797300000000-AddModuleCatalogue.js';
@@ -54,6 +55,7 @@ export const MIGRATIONS = [
   AddFeatureEntitlements1797200000000,
   AddVouchersAndCorporate1797210000000,
   AddModuleCatalogue1797300000000,
+  AddVoucherTillSales1797220000000,
   AddLoyaltyAdjustmentApprovals1797310000000,
   AddLoyaltyRewards1797320000000,
   AddPromotionLoyaltyTiers1797330000000,

@@ -27,6 +27,7 @@ export class CampaignDto {
   @IsOptional() @IsIn(['REDEMPTION', 'SALE']) taxTiming?: 'REDEMPTION' | 'SALE';
   @IsOptional() @IsBoolean() reverseOnRefund?: boolean;
   @IsOptional() @Matches(/^[A-Za-z0-9]{2,8}$/) codePrefix?: string | null;
+  @IsOptional() @IsBoolean() tillSale?: boolean;
 }
 
 export class CampaignStatusDto {
@@ -105,4 +106,21 @@ export class TillReserveDto extends TillVoucherDto {
 
 export class TillReleaseDto {
   @IsString() @MinLength(8) @MaxLength(80) idempotencyKey!: string;
+}
+
+/** A gift voucher sold on a till. saleId is the till's own id: sending it again gives the same voucher. */
+export class TillSellDto {
+  @IsString() @MinLength(8) @MaxLength(40) saleId!: string;
+  @IsString() @MaxLength(12) campaignId!: string;
+  @IsInt() @Min(1) @Max(MONEY_MAX) amountMinor!: number;
+  @IsIn(['CASH', 'CARD']) method!: 'CASH' | 'CARD';
+  @IsOptional() @IsString() @MaxLength(40) staffMemberId?: string | null;
+  @IsOptional() @IsString() @MaxLength(40) shiftId?: string | null;
+  @IsOptional() @IsString() @MaxLength(120) issuedTo?: string | null;
+  @IsOptional() @IsString() @MaxLength(40) soldAt?: string;
+}
+
+export class TillSaleVoidDto {
+  @IsString() @MinLength(3) @MaxLength(200) reason!: string;
+  @IsOptional() @IsString() @MaxLength(40) staffMemberId?: string | null;
 }

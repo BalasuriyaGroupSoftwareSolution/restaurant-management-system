@@ -12,7 +12,8 @@ import type { TenantContext } from '../tenancy/context/tenant-context.js';
 import { TenantFeature } from '../entitlements/feature.guard.js';
 import { VouchersService } from './vouchers.service.js';
 import { VoucherRedemptionService } from './voucher-redemption.service.js';
-import { AdjustDto, BulkCancelDto, CampaignDto, CampaignStatusDto, GenerateDto, IssueDto, PrintDto, ReasonDto, ResolveDto, TillReleaseDto, TillReserveDto, TillVoucherDto } from './vouchers.dto.js';
+import { VoucherSalesService } from './voucher-sales.service.js';
+import { AdjustDto, BulkCancelDto, CampaignDto, CampaignStatusDto, GenerateDto, IssueDto, PrintDto, ReasonDto, ResolveDto, TillReleaseDto, TillReserveDto, TillSaleVoidDto, TillSellDto, TillVoucherDto } from './vouchers.dto.js';
 
 const BASIC = [FeatureKey.VOUCHER_BASIC];
 const int = (v: string | undefined) => (v === undefined || v === '' ? undefined : Number.parseInt(v, 10));
@@ -164,14 +165,40 @@ export class VouchersController {
 /** Paired tills: online check and hold, and the offline cache. Device credentials, no user login. */
 @Controller('sync/vouchers')
 export class TillVouchersController {
-  constructor(private readonly redemptions: VoucherRedemptionService) {}
+  constructor(
+    private readonly redemptions: VoucherRedemptionService,
+    private readonly sales: VoucherSalesService,
+  ) {}
 
   @Public()
   @UseGuards(DeviceAuthGuard, ActorThrottlerGuard)
   @Throttle(RATE_LIMITS.tillSync)
   @Get()
-  feed(@CurrentTerminal() terminal: TerminalEntity) {
-    return this.redemptions.tillFeed(terminal);
+  async feed(@CurrentTerminal() terminal: TerminalEntity) {
+    const feed = await this.redemptions.tillFeed(terminal);
+    return { ...feed, saleCampaigns: feed.enabled ? await this.sales.saleCampaigns(terminal) : [] };
+  }
+
+  /** Sell a gift voucher on the till (online only). Sending the same saleId again returns the same voucher. */
+  @Public()
+  @UseGuards(DeviceAuthGuard, ActorThrottlerGuard)
+  @Throttle(RATE_LIMITS.tillRead)
+  @DeviceWrite()
+  @Post('sell')
+  @HttpCode(200)
+  sell(@CurrentTerminal() terminal: TerminalEntity, @Body() dto: TillSellDto) {
+    return this.sales.sell(terminal, dto);
+  }
+
+  /** Take back a sale while the voucher is untouched. */
+  @Public()
+  @UseGuards(DeviceAuthGuard, ActorThrottlerGuard)
+  @Throttle(RATE_LIMITS.tillRead)
+  @DeviceWrite()
+  @Post('sales/:saleId/void')
+  @HttpCode(200)
+  voidSale(@CurrentTerminal() terminal: TerminalEntity, @Param('saleId') saleId: string, @Body() dto: TillSaleVoidDto) {
+    return this.sales.voidSale(terminal, saleId, dto.reason, dto.staffMemberId);
   }
 
   @Public()
