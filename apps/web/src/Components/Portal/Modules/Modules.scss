@@ -1,0 +1,112 @@
+@use '../../../Styles/variables' as *;
+
+/* Modules & Add-ons, and the Platform feature pages. Built on ui.scss. */
+
+.module-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 0.85rem;
+}
+
+.module-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  padding: 0.9rem 1rem;
+  border: 1px solid $color-border;
+  border-radius: 10px;
+  background: $color-card;
+
+  &.on {
+    border-color: rgba($color-success, 0.35);
+  }
+
+  header {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.35rem;
+  }
+
+  h3 {
+    display: flex;
+    align-items: center;
+    gap: 0.3rem;
+    margin: 0;
+    font-size: 0.95rem;
+  }
+
+  p {
+    flex: 1;
+    margin: 0;
+    font-size: 0.85rem;
+    color: $color-text-muted;
+  }
+
+  footer {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+    font-size: 0.8rem;
+
+    > span {
+      flex: 1 1 150px;
+    }
+
+    .btn {
+      flex-shrink: 0;
+      white-space: nowrap;
+    }
+  }
+}
+
+.feature-catalogue {
+  table-layout: fixed;
+
+  th:nth-child(1) {
+    width: 44%;
+  }
+  th:nth-child(2) {
+    width: 22%;
+  }
+  th:nth-child(3),
+  th:nth-child(5) {
+    width: 8%;
+  }
+  th:nth-child(4) {
+    width: 10%;
+  }
+  th:nth-child(6) {
+    width: 8%;
+  }
+  code {
+    word-break: break-all;
+  }
+}
+
+.modules-page .muted,
+.platform-features .muted {
+  color: $color-text-muted;
+  font-size: 0.8rem;
+}
+
+.feature-locked .ui-panel-body {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  flex-wrap: wrap;
+  font-size: 0.9rem;
+}
+
+.feature-plan-grid {
+  td.center,
+  th.center {
+    text-align: center;
+  }
+
+  input[type='number'] {
+    width: 6rem;
+  }
+}

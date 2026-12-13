@@ -1,3 +1,4 @@
+import { TenantFeaturesPanel } from '../Modules/TenantFeaturesPanel';
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import {
@@ -605,6 +606,7 @@ export const PlatformTenantPage = () => {
           </tbody>
         </table>
       </div>
+      <TenantFeaturesPanel tenantId={id} canChange={isSuper} />
     </main>
   );
 };

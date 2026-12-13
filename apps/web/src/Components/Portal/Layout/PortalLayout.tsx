@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
-import { BadgePercent, BarChart3, BookOpen, Boxes, Building2, ChevronDown, Contact, CreditCard, Database, Download, FileText, HeartHandshake, LayoutDashboard, LogOut, Menu as MenuIcon, Monitor, Plus, Receipt, Settings, ShieldCheck, Store, Tags, TicketPercent, Users, UtensilsCrossed, type LucideIcon, UsersRound, Lightbulb, Award, Ticket } from 'lucide-react';
+import { BadgePercent, BarChart3, BookOpen, Boxes, Building2, ChevronDown, Contact, CreditCard, Database, Download, FileText, HeartHandshake, LayoutDashboard, LogOut, Menu as MenuIcon, Monitor, Plus, Receipt, Settings, ShieldCheck, Store, Tags, TicketPercent, Users, UtensilsCrossed, type LucideIcon, UsersRound, Lightbulb, Award, Ticket, Blocks, Inbox } from 'lucide-react';
 import { useAuth } from '../../../Context/useAuth';
 import { Avatar } from '../../Common/Avatar/Avatar';
 import { PORTAL_ROUTES } from '../Routes/definitions/portal-routes.def';
@@ -63,6 +63,7 @@ const NAV: NavGroup[] = [
       { to: PORTAL_ROUTES.SETUP, label: 'Restaurant setup', icon: Store },
       { to: PORTAL_ROUTES.STAFF, label: 'Staff & PINs', icon: Users },
       { to: PORTAL_ROUTES.BILLING, label: 'Billing', icon: CreditCard },
+      { to: PORTAL_ROUTES.MODULES, label: 'Modules & Add-ons', icon: Blocks },
     ],
   },
 ];
@@ -71,6 +72,8 @@ const NAV: NavGroup[] = [
 const PLATFORM_NAV: NavItem[] = [
   { to: PORTAL_ROUTES.PLATFORM, label: 'Restaurants', icon: Building2 },
   { to: PORTAL_ROUTES.PLATFORM_PLANS, label: 'Plans', icon: Tags },
+  { to: PORTAL_ROUTES.PLATFORM_FEATURES, label: 'Modules', icon: Blocks },
+  { to: PORTAL_ROUTES.PLATFORM_FEATURE_REQUESTS, label: 'Add-on requests', icon: Inbox },
   { to: PORTAL_ROUTES.PLATFORM_ADMINS, label: 'Platform admins', icon: ShieldCheck },
   { to: PORTAL_ROUTES.PLATFORM_BACKUPS, label: 'Backups', icon: Database },
   { to: PORTAL_ROUTES.PLATFORM_UPDATES, label: 'POS updates', icon: Download },

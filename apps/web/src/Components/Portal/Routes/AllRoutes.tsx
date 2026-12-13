@@ -11,6 +11,9 @@ import { TillsPage } from '../BackOffice/TillsPage';
 import { SetupPage } from '../BackOffice/SetupPage';
 import { StaffPage } from '../BackOffice/StaffPage';
 import { BillingPage } from '../Billing/BillingPage';
+import { ModulesPage } from '../Modules/ModulesPage';
+import { PlatformFeaturesPage } from '../Modules/PlatformFeaturesPage';
+import { PlatformFeatureRequestsPage } from '../Modules/PlatformFeatureRequestsPage';
 import { CustomerDashboardPage } from '../Customers/CustomerDashboardPage';
 import { CustomerListPage } from '../Customers/CustomerListPage';
 import { CustomerProfilePage } from '../Customers/CustomerProfilePage';
@@ -67,10 +70,13 @@ export function AllRoutes() {
         <Route path={PORTAL_ROUTES.TILLS} element={<TillsPage />} />
         <Route path={PORTAL_ROUTES.STAFF} element={<StaffPage />} />
         <Route path={PORTAL_ROUTES.BILLING} element={<BillingPage />} />
+        <Route path={PORTAL_ROUTES.MODULES} element={<ModulesPage />} />
         {/* Stage 13: the API refuses these to anyone who is not a platform admin. */}
         <Route path={PORTAL_ROUTES.PLATFORM} element={<PlatformTenantsPage />} />
         <Route path={PORTAL_ROUTES.PLATFORM_TENANT} element={<PlatformTenantPage />} />
         <Route path={PORTAL_ROUTES.PLATFORM_PLANS} element={<PlatformPlansPage />} />
+        <Route path={PORTAL_ROUTES.PLATFORM_FEATURES} element={<PlatformFeaturesPage />} />
+        <Route path={PORTAL_ROUTES.PLATFORM_FEATURE_REQUESTS} element={<PlatformFeatureRequestsPage />} />
         <Route path={PORTAL_ROUTES.PLATFORM_ADMINS} element={<PlatformAdminsPage />} />
         <Route path={PORTAL_ROUTES.PLATFORM_BACKUPS} element={<PlatformBackupsPage />} />
         <Route path={PORTAL_ROUTES.PLATFORM_UPDATES} element={<PlatformUpdatesPage />} />

@@ -132,3 +132,9 @@
   font-size: 0.9rem;
   font-weight: 600;
 }
+
+.cust-subhead + .cust-check,
+.cust-subhead + .cust-check + .cust-check {
+  display: flex;
+  margin-bottom: 0.5rem;
+}

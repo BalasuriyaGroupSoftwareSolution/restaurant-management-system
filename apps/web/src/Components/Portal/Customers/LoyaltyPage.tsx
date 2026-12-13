@@ -5,6 +5,7 @@ import { useTenantBranch } from '../BackOffice/useTenantBranch';
 import { ErrorBanner, Field, FieldRow, Loading, Notice, PageHeader, Panel, StatCard, StatGrid } from '../UI/ui';
 import { money, toMinor } from '../UI/format';
 import { LoyaltyRulesPanel } from './LoyaltyRulesPanel';
+import { FeatureGate } from '../Modules/FeatureGate';
 import './Customers.scss';
 
 interface Tier {
@@ -183,7 +184,11 @@ export const LoyaltyPage = () => {
         </Field>
       </Panel>
 
-      {tenantId && <LoyaltyRulesPanel tenantId={tenantId} currency={currency} tiers={report.program.tiers} combine={report.program.combine ?? 'HIGHEST'} onError={setError} />}
+      {tenantId && (
+        <FeatureGate feature="loyalty.advanced_rewards" name="Advanced loyalty (bonus rules)">
+          <LoyaltyRulesPanel tenantId={tenantId} currency={currency} tiers={report.program.tiers} combine={report.program.combine ?? 'HIGHEST'} onError={setError} />
+        </FeatureGate>
+      )}
 
       <Panel
         title="Tiers"

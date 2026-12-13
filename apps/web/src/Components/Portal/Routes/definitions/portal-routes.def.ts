@@ -23,10 +23,13 @@ export const PORTAL_ROUTES = {
   SETUP: 'setup',
   STAFF: 'staff',
   BILLING: 'billing',
+  MODULES: 'modules',
   // Stage 13: Balasuriya Group's platform area (platform admins only)
   PLATFORM: 'platform',
   PLATFORM_TENANT: 'platform/tenants/:id',
   PLATFORM_PLANS: 'platform/plans',
+  PLATFORM_FEATURES: 'platform/features',
+  PLATFORM_FEATURE_REQUESTS: 'platform/feature-requests',
   PLATFORM_ADMINS: 'platform/admins',
   PLATFORM_BACKUPS: 'platform/backups',
   PLATFORM_UPDATES: 'platform/updates',
