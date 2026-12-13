@@ -1,7 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Repository } from 'typeorm';
-import type { TerminalStaffSnapshot } from '@dineflow/shared-types';
+import { TILL_ROLES, type TerminalStaffSnapshot } from '@dineflow/shared-types';
 import { StaffMemberEntity } from '../entities/staff-member.entity.js';
 import type { TerminalEntity } from '../entities/terminal.entity.js';
 import { RolePermissionsService } from '../roles/role-permissions.service.js';
@@ -35,7 +35,8 @@ export class TerminalStaffService {
     ]);
     return {
       branchId: terminal.branchId,
-      staff: members.map((m) => ({
+      // Back-office-only roles (ACCOUNTANT) never get a PIN hash on a till.
+      staff: members.filter((m) => TILL_ROLES.includes(m.role)).map((m) => ({
         id: m.id,
         displayName: m.displayName,
         role: m.role,

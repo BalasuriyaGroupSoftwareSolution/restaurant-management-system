@@ -7,6 +7,7 @@ const ROLE_RANK: Record<StaffRole, number> = {
   [StaffRole.OWNER]: 60,
   [StaffRole.ADMIN]: 50,
   [StaffRole.MANAGER]: 40,
+  [StaffRole.ACCOUNTANT]: 35,
   [StaffRole.CASHIER]: 30,
   [StaffRole.WAITER]: 20,
   [StaffRole.KITCHEN]: 10,

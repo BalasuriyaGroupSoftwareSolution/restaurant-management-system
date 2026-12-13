@@ -15,8 +15,8 @@ interface Staff {
   active: boolean;
 }
 
-const ROLES = ['MANAGER', 'CASHIER', 'WAITER', 'KITCHEN', 'ADMIN'];
-const ROLE_TONE: Record<string, Tone> = { OWNER: 'gold', ADMIN: 'info', MANAGER: 'info', CASHIER: 'neutral', WAITER: 'neutral', KITCHEN: 'neutral' };
+const ROLES = ['MANAGER', 'ACCOUNTANT', 'CASHIER', 'WAITER', 'KITCHEN', 'ADMIN'];
+const ROLE_TONE: Record<string, Tone> = { OWNER: 'gold', ADMIN: 'info', MANAGER: 'info', ACCOUNTANT: 'info', CASHIER: 'neutral', WAITER: 'neutral', KITCHEN: 'neutral' };
 const title = (role: string) => role.charAt(0) + role.slice(1).toLowerCase();
 
 /**

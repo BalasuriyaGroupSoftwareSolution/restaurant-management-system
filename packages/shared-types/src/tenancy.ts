@@ -25,6 +25,8 @@ export const StaffRole = {
   OWNER: 'OWNER',
   ADMIN: 'ADMIN',
   MANAGER: 'MANAGER',
+  /** Back office only: reports, money and audit. Cannot sign in on a till. */
+  ACCOUNTANT: 'ACCOUNTANT',
   CASHIER: 'CASHIER',
   WAITER: 'WAITER',
   KITCHEN: 'KITCHEN',
@@ -33,6 +35,16 @@ export type StaffRole = (typeof StaffRole)[keyof typeof StaffRole];
 
 /** Roles allowed to change tenant set-up (branches, terminals, tax profiles, staff). */
 export const SETUP_ROLES: readonly StaffRole[] = [StaffRole.OWNER, StaffRole.ADMIN];
+
+/** Roles that can sign in on a till. ACCOUNTANT works only in DineFlow Cloud. */
+export const TILL_ROLES: readonly StaffRole[] = [
+  StaffRole.OWNER,
+  StaffRole.ADMIN,
+  StaffRole.MANAGER,
+  StaffRole.CASHIER,
+  StaffRole.WAITER,
+  StaffRole.KITCHEN,
+];
 
 /** Roles allowed to manage a branch day to day (terminals, staff PINs). */
 export const BRANCH_MANAGER_ROLES: readonly StaffRole[] = [
@@ -105,6 +117,14 @@ export const Permission = {
   PROMOTION_APPROVE: 'promotion.approve',
   /** Loyalty settings and manual point adjustments. */
   LOYALTY_MANAGE: 'loyalty.manage',
+  /** See the Modules & Add-ons catalogue and this restaurant's add-ons. */
+  MARKETPLACE_VIEW: 'marketplace.view',
+  /** Request, buy, renew or cancel add-ons. */
+  MARKETPLACE_REQUEST: 'marketplace.request',
+  /** Export customer lists (personal data). */
+  CUSTOMER_EXPORT: 'customer.export',
+  /** Read the audit log and login history. */
+  AUDIT_VIEW: 'audit.view',
 } as const;
 export type Permission = (typeof Permission)[keyof typeof Permission];
 
@@ -121,15 +141,31 @@ export interface RolePermissions {
 
 const P = Permission;
 
+/** Permissions a MANAGER does not get by default (the restaurant can still grant them). */
+const MANAGER_EXCLUDED: readonly Permission[] = [
+  P.SETTINGS_MANAGE,
+  P.MARKETPLACE_VIEW,
+  P.MARKETPLACE_REQUEST,
+  P.CUSTOMER_EXPORT,
+  P.AUDIT_VIEW,
+];
+
 /** Starting permissions for each role. A tenant may change them, except OWNER's. */
 export const DEFAULT_ROLE_PERMISSIONS: Readonly<
   Record<StaffRole, { permissions: readonly Permission[]; maxDiscountPercent: number }>
 > = {
   OWNER: { permissions: ALL_PERMISSIONS, maxDiscountPercent: 100 },
-  ADMIN: { permissions: ALL_PERMISSIONS, maxDiscountPercent: 100 },
+  // Only the owner buys add-ons by default.
+  ADMIN: { permissions: ALL_PERMISSIONS.filter((p) => p !== P.MARKETPLACE_REQUEST), maxDiscountPercent: 100 },
   MANAGER: {
-    permissions: ALL_PERMISSIONS.filter((p) => p !== P.SETTINGS_MANAGE),
+    // Everything except what is listed here. New permissions that a manager
+    // should NOT get by default must be added to MANAGER_EXCLUDED.
+    permissions: ALL_PERMISSIONS.filter((p) => !MANAGER_EXCLUDED.includes(p)),
     maxDiscountPercent: 100,
+  },
+  ACCOUNTANT: {
+    permissions: [P.REPORTS_VIEW, P.MARKETPLACE_VIEW, P.AUDIT_VIEW],
+    maxDiscountPercent: 0,
   },
   CASHIER: {
     permissions: [

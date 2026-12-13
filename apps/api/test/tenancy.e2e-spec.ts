@@ -174,6 +174,21 @@ run('Stage 2: tenants, branches, terminals, staff (e2e)', () => {
     const nimal = tillStaff.body.staff.find((s: { id: string }) => s.id === staff.body.id);
     expect(nimal.pinHash).toMatch(/^\$2[aby]\$/);
     expect(tillStaff.body.roles.map((r: { role: string }) => r.role)).toContain(StaffRole.CASHIER);
+    // An accountant works only in the back office: no PIN hash ever reaches a till.
+    const accountant = await request(server)
+      .post('/staff')
+      .set(as(owner, tenantId))
+      .send({ displayName: 'Kamala', role: StaffRole.ACCOUNTANT, branchId: null })
+      .expect(201);
+    await request(server).put(`/staff/${accountant.body.id}/pin`).set(as(owner, tenantId)).send({ pin: '3691' }).expect(204);
+    const tillStaff2 = await request(server).get('/terminals/me/staff').set('Authorization', deviceAuth).expect(200);
+    expect(tillStaff2.body.staff.some((s: { id: string }) => s.id === accountant.body.id)).toBe(false);
+    // A manager may create an accountant (lower rank), but not the other way round.
+    await request(server)
+      .post('/staff')
+      .set(as(manager, tenantId))
+      .send({ displayName: 'Ruwan', role: StaffRole.ACCOUNTANT, branchId: branch.body.id })
+      .expect(201);
     await request(server).get('/terminals/me/staff').set(as(owner, tenantId)).expect(401);
 
     // The manager cannot create an admin, and cannot touch tax profiles.
