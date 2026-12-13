@@ -88,6 +88,23 @@ export class LoyaltyProgramDto {
   @Min(1)
   @Max(1_000_000)
   adjustApprovalPoints?: number | null;
+
+  @IsOptional()
+  @ValidateIf((_o, v) => v !== null)
+  @IsInt()
+  @Min(100)
+  @Max(30000)
+  voucherConvertBp?: number | null;
+}
+
+export class ConvertVoucherDto {
+  @IsString()
+  @Length(1, 40)
+  code!: string;
+
+  @IsOptional()
+  @IsBoolean()
+  dryRun?: boolean;
 }
 
 const ID = /^[A-Za-z0-9_-]{1,12}$/;
@@ -349,5 +366,12 @@ export class LoyaltyController {
   @TenantPermission(Permission.LOYALTY_MANAGE)
   async archiveReward(@CurrentTenant() ctx: TenantContext, @Param('id') id: string) {
     await this.loyalty.archiveReward(ctx, id);
+  }
+
+  /** Voucher balance to points (Advanced loyalty: voucher conversion). dryRun shows the points first. */
+  @Post('customers/:id/loyalty/convert-voucher')
+  @TenantFeature([FeatureKey.LOYALTY_VOUCHER_CONVERSION], Permission.LOYALTY_MANAGE)
+  convertVoucher(@CurrentTenant() ctx: TenantContext, @Param('id') id: string, @Body() dto: ConvertVoucherDto) {
+    return this.loyalty.convertVoucher(ctx, id, dto.code, dto.dryRun === true);
   }
 }

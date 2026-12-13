@@ -3,6 +3,15 @@ import { Award } from 'lucide-react';
 import { dfApi } from '../../../API/dineflowApi';
 import { Badge, Drawer, ErrorBanner, Field, Notice, Panel } from '../UI/ui';
 import { dayTime, money } from '../UI/format';
+import { useHasFeature } from '../Modules/features';
+
+interface Conversion {
+  code: string;
+  balanceMinor: number;
+  points: number;
+  pointsValueMinor: number;
+  done: boolean;
+}
 
 interface Account {
   enabled: boolean;
@@ -29,6 +38,11 @@ export function LoyaltyCard({ tenantId, customerId, currency }: { tenantId: stri
   const [reasonCode, setReasonCode] = useState('GOODWILL');
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const convertOn = useHasFeature('loyalty.voucher_conversion') === true;
+  const [converting, setConverting] = useState(false);
+  const [code, setCode] = useState('');
+  const [check, setCheck] = useState<Conversion | null>(null);
+  const [convertError, setConvertError] = useState<string | null>(null);
 
   const load = useCallback(() => {
     dfApi<Account>('get', `/customers/${customerId}/loyalty`, tenantId)
@@ -53,6 +67,28 @@ export function LoyaltyCard({ tenantId, customerId, currency }: { tenantId: stri
     }
   };
 
+  /** First shows what the voucher would give (dryRun), then does it on the second press. */
+  const convert = async () => {
+    setBusy(true);
+    setConvertError(null);
+    try {
+      const r = await dfApi<Conversion>('post', `/customers/${customerId}/loyalty/convert-voucher`, tenantId, { code: code.trim(), dryRun: !check });
+      if (!r.done) {
+        setCheck(r);
+        return;
+      }
+      setNotice(`Voucher ${r.code}: ${money(r.balanceMinor, currency)} became ${r.points.toLocaleString()} points.`);
+      setConverting(false);
+      setCode('');
+      setCheck(null);
+      load();
+    } catch (e) {
+      setConvertError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   if (!a || (!a.enabled && !a.member)) return null;
   const n = Number(points);
   return (
@@ -64,9 +100,16 @@ export function LoyaltyCard({ tenantId, customerId, currency }: { tenantId: stri
       }
       description={a.member ? `${a.points.toLocaleString()} points, worth ${money(a.valueMinor, currency)}. Earned ${a.lifetimeEarned.toLocaleString()}, used ${a.lifetimeRedeemed.toLocaleString()}${a.lifetimeExpired ? `, expired ${a.lifetimeExpired.toLocaleString()}` : ''} in all.${a.expiring?.points ? ` ${a.expiring.points.toLocaleString()} points expire by ${a.expiring.by}.` : ''}` : 'No points yet. Points start with the first paid order.'}
       actions={
-        <button type="button" className="btn btn-outline btn-sm" onClick={() => setOpen(true)}>
-          Change points
-        </button>
+        <>
+          {convertOn && a.enabled && (
+            <button type="button" className="btn btn-outline btn-sm" onClick={() => setConverting(true)}>
+              Voucher to points
+            </button>
+          )}
+          <button type="button" className="btn btn-outline btn-sm" onClick={() => setOpen(true)}>
+            Change points
+          </button>
+        </>
       }
       flush
     >
@@ -134,6 +177,44 @@ export function LoyaltyCard({ tenantId, customerId, currency }: { tenantId: stri
         <Field label="Reason">
           <input aria-label="Reason" maxLength={300} value={reason} onChange={(e) => setReason(e.target.value)} />
         </Field>
+      </Drawer>
+      <Drawer
+        open={converting}
+        title="Turn a voucher into points"
+        description="What is left on a gift voucher becomes points, at the rate in the loyalty settings. The whole balance is used and the voucher is closed. Company and staff vouchers cannot be turned into points."
+        onClose={() => {
+          setConverting(false);
+          setCheck(null);
+          setConvertError(null);
+        }}
+        footer={
+          <>
+            <button type="button" className="btn btn-outline" onClick={() => setConverting(false)}>
+              Cancel
+            </button>
+            <button type="button" className="btn btn-primary" disabled={busy || !code.trim()} onClick={() => void convert()}>
+              {check ? `Give ${check.points.toLocaleString()} points` : 'Check voucher'}
+            </button>
+          </>
+        }
+      >
+        <ErrorBanner error={convertError} onClose={() => setConvertError(null)} />
+        <Field label="Voucher code">
+          <input
+            aria-label="Voucher code"
+            maxLength={40}
+            value={code}
+            onChange={(e) => {
+              setCode(e.target.value);
+              setCheck(null);
+            }}
+          />
+        </Field>
+        {check && (
+          <Notice tone="info">
+            Voucher {check.code} has {money(check.balanceMinor, currency)} left. It becomes {check.points.toLocaleString()} points, worth {money(check.pointsValueMinor, currency)}.
+          </Notice>
+        )}
       </Drawer>
     </Panel>
   );

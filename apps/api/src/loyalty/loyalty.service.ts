@@ -9,6 +9,8 @@ import { CustomerStatsEntity } from '../customers/entities/customer-stats.entity
 import { AuditService } from '../audit/audit.service.js';
 import { generateShortId } from '../utils/id-generator.util.js';
 import { birthdayYear, calculateEarn, expiryCutoff, pointsToExpire, ruleProblems, LoyaltyRuleKind, type EarnLine, type LoyaltyRule } from '@dineflow/loyalty-core';
+import { VouchersService } from '../vouchers/vouchers.service.js';
+import { VoucherCampaignEntity, VoucherEntity, VoucherLedgerEntity } from '../vouchers/entities/voucher.entities.js';
 import { LoyaltyAccountEntity, LoyaltyAdjustmentEntity, LoyaltyKind, LoyaltyRewardEntity, LoyaltyProgramEntity, LoyaltyRuleEntity, LoyaltyTransactionEntity, type LoyaltyTier } from './entities/loyalty.entities.js';
 
 export interface LoyaltyProgramInput {
@@ -25,6 +27,8 @@ export interface LoyaltyProgramInput {
   maxBonusPerOrder?: number | null;
   expiryMonths?: number | null;
   adjustApprovalPoints?: number | null;
+  /** Voucher balance to points: value share in basis points (10000 = same value); null = off. */
+  voucherConvertBp?: number | null;
 }
 
 export type LoyaltyProgram = Required<LoyaltyProgramInput>;
@@ -42,6 +46,7 @@ const DEFAULTS: LoyaltyProgram = {
   maxBonusPerOrder: null,
   expiryMonths: null,
   adjustApprovalPoints: null,
+  voucherConvertBp: null,
 };
 
 /** Reasons a manual change can be given, shown in the back office. */
@@ -123,6 +128,7 @@ export function loyaltyProblems(p: LoyaltyProgramInput): string[] {
   if (p.maxBonusPerOrder !== undefined && p.maxBonusPerOrder !== null && !whole(p.maxBonusPerOrder, 0, 1_000_000)) out.push('Most bonus points per order must be 0 or more');
   if (p.expiryMonths !== undefined && p.expiryMonths !== null && !whole(p.expiryMonths, 1, 120)) out.push('Points expire after 1 to 120 months, or never');
   if (p.adjustApprovalPoints !== undefined && p.adjustApprovalPoints !== null && !whole(p.adjustApprovalPoints, 1, 1_000_000)) out.push('Approval is needed from 1 point or more, or never');
+  if (p.voucherConvertBp !== undefined && p.voucherConvertBp !== null && !whole(p.voucherConvertBp, 100, 30000)) out.push('Voucher to points must give 1% to 300% of the value, or be off');
   if (!Array.isArray(p.tiers) || p.tiers.length > 10) out.push('Up to 10 tiers');
   else {
     const keys = new Set<string>();
@@ -155,6 +161,7 @@ export class LoyaltyService {
     private readonly dataSource: DataSource,
     private readonly audit: AuditService,
     private readonly entitlements: EntitlementsService,
+    private readonly vouchers: VouchersService,
   ) {}
 
   /* --------------------------------- programme -------------------------------- */
@@ -175,6 +182,7 @@ export class LoyaltyService {
           maxBonusPerOrder: row.maxBonusPerOrder,
           expiryMonths: row.expiryMonths,
           adjustApprovalPoints: row.adjustApprovalPoints,
+          voucherConvertBp: row.voucherConvertBp,
         }
       : { ...DEFAULTS };
   }
@@ -205,6 +213,7 @@ export class LoyaltyService {
       maxBonusPerOrder: input.maxBonusPerOrder === undefined ? saved.maxBonusPerOrder : input.maxBonusPerOrder,
       expiryMonths: input.expiryMonths === undefined ? saved.expiryMonths : input.expiryMonths,
       adjustApprovalPoints: input.adjustApprovalPoints === undefined ? saved.adjustApprovalPoints : input.adjustApprovalPoints,
+      voucherConvertBp: input.voucherConvertBp === undefined ? saved.voucherConvertBp : input.voucherConvertBp,
     };
     const problems = loyaltyProblems(clean);
     if (problems.length) throw new BadRequestException(problems.join('. '));
@@ -520,6 +529,56 @@ export class LoyaltyService {
       await m.save(row);
       await this.audit.record(ctx, { action: 'loyalty.rule.archive', entityType: 'loyalty_rule', entityId: id, detail: { name: row.name } }, m);
     });
+  }
+
+  /* --------------------------- voucher balance to points -------------------------- */
+
+  /**
+   * Turns what is left on a gift or general voucher into the customer's
+   * points, at the programme's rate (Advanced loyalty: voucher conversion).
+   * The whole balance goes; points are whole, rounded down. Company and
+   * promotion vouchers are refused: that money is not the customer's.
+   * dryRun shows what would happen without changing anything.
+   */
+  async convertVoucher(ctx: TenantContext, customerId: string, code: string, dryRun: boolean) {
+    const program = await this.program(ctx.tenantId);
+    if (!program.enabled) throw new BadRequestException('Switch the loyalty programme on first');
+    if (!program.voucherConvertBp) throw new BadRequestException('Voucher to points is off. Set its rate in the loyalty settings.');
+    const clean = String(code ?? '').trim().toUpperCase();
+    if (!clean) throw new BadRequestException('Enter the voucher code');
+    const work = async (m: EntityManager) => {
+      const customer = await m.findOne(CustomerEntity, { where: { tenantId: ctx.tenantId, id: customerId }, select: { id: true, name: true } });
+      if (!customer) throw new NotFoundException('Customer not found');
+      const v = await m.findOne(VoucherEntity, { where: { tenantId: ctx.tenantId, codeHash: this.vouchers.hash(ctx.tenantId, clean) }, lock: dryRun ? undefined : { mode: 'pessimistic_write' } });
+      if (!v) throw new NotFoundException('No voucher with that code');
+      const c = await m.findOneOrFail(VoucherCampaignEntity, { where: { tenantId: ctx.tenantId, id: v.campaignId } });
+      if (c.kind !== 'STORED_VALUE') throw new BadRequestException('Only a voucher with a money balance can become points');
+      if (c.purpose !== 'GIFT' && c.purpose !== 'GENERAL') throw new BadRequestException('Company, staff and promotion vouchers cannot become points');
+      if (v.status !== 'ACTIVE' && v.status !== 'EXPIRED') throw new ConflictException(v.status === 'CANCELLED' ? 'This voucher is cancelled' : 'This voucher has nothing left on it');
+      if (v.customerId && v.customerId !== customerId) throw new ForbiddenException('This voucher belongs to another customer');
+      if (v.balanceMinor <= 0) throw new ConflictException('This voucher has nothing left on it');
+      const held = await m.query(`SELECT 1 FROM voucher_reservation WHERE "tenantId" = $1 AND "voucherId" = $2 AND status = 'HELD' AND "expiresAt" > now() LIMIT 1`, [ctx.tenantId, v.id]);
+      if ((held as unknown[]).length) throw new ConflictException('This voucher is being used on a till right now. Try again in a few minutes.');
+      const points = Math.floor((v.balanceMinor * program.voucherConvertBp!) / 10000 / program.pointValueMinor);
+      if (points < 1) throw new BadRequestException('The balance is too small to make one point');
+      const preview = { voucherId: v.id, code: `****${v.code.slice(-4)}`, balanceMinor: v.balanceMinor, points, pointsValueMinor: points * program.pointValueMinor };
+      if (dryRun) return { ...preview, done: false };
+      const amount = v.balanceMinor;
+      const key = `convert:${v.id}:${generateShortId()}`;
+      v.balanceMinor = 0;
+      v.status = 'REDEEMED';
+      if (!v.customerId) v.customerId = customerId;
+      await m.save(v);
+      await m.save(VoucherLedgerEntity, m.create(VoucherLedgerEntity, { tenantId: ctx.tenantId, voucherId: v.id, type: 'CONVERT', amountMinor: -amount, balanceAfterMinor: 0, key, actor: ctx.staffMemberId, occurredAt: new Date(), reason: `Turned into ${points} loyalty points` }));
+      await m.query(`UPDATE voucher_campaign SET "updatedAt" = now() WHERE id = $1`, [c.id]);
+      const applied = await this.apply(m, ctx.tenantId, customerId, LoyaltyKind.Convert, points, key, null, `From voucher ${preview.code}`, ctx.userId);
+      await this.audit.record(ctx, { action: 'loyalty.voucher_converted', entityType: 'customer', entityId: customerId, detail: { voucherId: v.id, amountMinor: amount, points, balanceAfter: applied?.balanceAfter } }, m);
+      return { ...preview, done: true, balanceAfter: applied?.balanceAfter ?? null };
+    };
+    if (dryRun) return work(this.dataSource.manager);
+    const done = await this.dataSource.transaction(work);
+    await this.refreshTiers(ctx.tenantId, [customerId]);
+    return done;
   }
 
   /* ------------------------------ rewards catalogue ----------------------------- */

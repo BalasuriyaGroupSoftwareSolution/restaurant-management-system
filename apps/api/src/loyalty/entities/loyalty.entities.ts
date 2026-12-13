@@ -22,6 +22,7 @@ export interface LoyaltyTier {
 @Check('CHK_LOYALTY_PROGRAM_RATES', `"spendPerPointMinor" > 0 AND "pointValueMinor" > 0 AND "minRedeemPoints" >= 1 AND "maxRedeemBp" BETWEEN 1 AND 10000`)
 @Check('CHK_LOYALTY_PROGRAM_V2', `"combine" IN ('HIGHEST', 'ADD') AND ("maxBonusPerOrder" IS NULL OR "maxBonusPerOrder" >= 0) AND ("expiryMonths" IS NULL OR "expiryMonths" BETWEEN 1 AND 120)`)
 @Check('CHK_LOYALTY_PROGRAM_APPROVAL', `"adjustApprovalPoints" IS NULL OR "adjustApprovalPoints" >= 1`)
+@Check('CHK_LOYALTY_PROGRAM_CONVERT', `"voucherConvertBp" IS NULL OR ("voucherConvertBp" >= 100 AND "voucherConvertBp" <= 30000)`)
 export class LoyaltyProgramEntity extends TenantOwnedEntity {
   @Column({ type: 'boolean', default: false })
   enabled!: boolean;
@@ -64,6 +65,13 @@ export class LoyaltyProgramEntity extends TenantOwnedEntity {
   /** A manual change of this many points or more (either way) waits for a second person with loyalty.approve; null = never. */
   @Column({ type: 'int', nullable: true })
   adjustApprovalPoints!: number | null;
+
+  /**
+   * Voucher balance to points: each 1.00 of balance becomes points worth this
+   * share of it (10000 = the same value, 12000 = 20% more). Null = off.
+   */
+  @Column({ type: 'int', nullable: true })
+  voucherConvertBp!: number | null;
 
   @Column({ type: 'varchar', length: 40, nullable: true })
   updatedBy!: string | null;

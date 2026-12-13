@@ -32,6 +32,7 @@ interface Program {
   maxBonusPerOrder: number | null;
   expiryMonths: number | null;
   adjustApprovalPoints?: number | null;
+  voucherConvertBp?: number | null;
 }
 interface Report {
   program: Program;
@@ -61,6 +62,7 @@ interface Form {
   maxBonus: string;
   expiryMonths: string;
   approvalPoints: string;
+  convertPercent: string;
 }
 
 const toForm = (p: Program): Form => ({
@@ -76,6 +78,7 @@ const toForm = (p: Program): Form => ({
   maxBonus: p.maxBonusPerOrder === null || p.maxBonusPerOrder === undefined ? '' : String(p.maxBonusPerOrder),
   expiryMonths: p.expiryMonths ? String(p.expiryMonths) : '',
   approvalPoints: p.adjustApprovalPoints ? String(p.adjustApprovalPoints) : '',
+  convertPercent: p.voucherConvertBp ? String(p.voucherConvertBp / 100) : '',
 });
 
 /** Loyalty points: off until switched on here. Points are earned on what customers pay and used as a discount at the till. */
@@ -100,6 +103,7 @@ export const LoyaltyPage = () => {
 
   // Tier benefits: promotions and rewards limited to each tier (loyalty v2). Optional: staff without those rights see none.
   const tiersOn = useHasFeature('loyalty.tiers');
+  const convertOn = useHasFeature('loyalty.voucher_conversion') === true;
   const [benefits, setBenefits] = useState<Record<string, string[]>>({});
   useEffect(() => {
     if (!tenantId || !tiersOn) return;
@@ -135,6 +139,7 @@ export const LoyaltyPage = () => {
       maxBonusPerOrder: form.maxBonus.trim() === '' ? null : Number(form.maxBonus),
       expiryMonths: form.expiryMonths.trim() === '' ? null : Number(form.expiryMonths),
       adjustApprovalPoints: form.approvalPoints.trim() === '' ? null : Number(form.approvalPoints),
+      ...(convertOn ? { voucherConvertBp: form.convertPercent.trim() === '' ? null : Math.round(Number(form.convertPercent) * 100) } : {}),
     };
     setBusy(true);
     try {
@@ -216,6 +221,11 @@ export const LoyaltyPage = () => {
         <Field label="A second person approves changes by hand of (points)" hint="For example 500: adding or taking away 500 points or more waits for a manager to approve. Leave empty to never ask.">
           <input aria-label="Approval needed from points" inputMode="numeric" value={form.approvalPoints} onChange={(e) => set({ approvalPoints: e.target.value.replace(/\D/g, '') })} />
         </Field>
+        {convertOn && (
+          <Field label="Gift voucher balance to points (% of the value)" hint="100 = a LKR 1,000 balance becomes points worth LKR 1,000; 120 adds 20%. Done from the customer's page. Company and staff vouchers never convert. Leave empty to switch off.">
+            <input aria-label="Voucher to points percent" inputMode="decimal" value={form.convertPercent} onChange={(e) => set({ convertPercent: e.target.value.replace(/[^\d.]/g, '') })} />
+          </Field>
+        )}
       </Panel>
 
       {tenantId && <LoyaltyApprovalsPanel tenantId={tenantId} onError={setError} />}

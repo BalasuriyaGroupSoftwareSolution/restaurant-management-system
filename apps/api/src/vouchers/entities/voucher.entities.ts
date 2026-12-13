@@ -447,7 +447,7 @@ export class VoucherEntity extends TenantOwnedEntity {
 @Entity('voucher_ledger')
 @Unique('UQ_VOUCHER_LEDGER_KEY', ['tenantId', 'key'])
 @Index('IDX_VOUCHER_LEDGER_VOUCHER', ['tenantId', 'voucherId', 'occurredAt'])
-@Check('CHK_VOUCHER_LEDGER_TYPE', `"type" IN ('ISSUE', 'REDEEM', 'REVERSE', 'ADJUST', 'EXPIRE', 'CANCEL', 'FORFEIT')`)
+@Check('CHK_VOUCHER_LEDGER_TYPE', `"type" IN ('ISSUE', 'REDEEM', 'REVERSE', 'ADJUST', 'EXPIRE', 'CANCEL', 'FORFEIT', 'CONVERT')`)
 export class VoucherLedgerEntity extends TenantOwnedEntity {
   @Column({ type: 'varchar', length: ID_LENGTH })
   voucherId!: string;
@@ -457,7 +457,8 @@ export class VoucherLedgerEntity extends TenantOwnedEntity {
   voucher?: VoucherEntity;
 
   @Column({ type: 'varchar', length: 8 })
-  type!: 'ISSUE' | 'REDEEM' | 'REVERSE' | 'ADJUST' | 'EXPIRE' | 'CANCEL' | 'FORFEIT';
+  /** CONVERT: balance turned into loyalty points (loyalty v2). */
+  type!: 'ISSUE' | 'REDEEM' | 'REVERSE' | 'ADJUST' | 'EXPIRE' | 'CANCEL' | 'FORFEIT' | 'CONVERT';
 
   /** Signed: + adds to the balance, - takes from it. */
   @Column({ type: 'bigint', transformer: moneyTransformer })

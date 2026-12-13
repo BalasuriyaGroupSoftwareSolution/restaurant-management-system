@@ -311,4 +311,40 @@ runE2e('Loyalty v2: rules and expiry (e2e)', () => {
     await api().delete(`/loyalty/rewards/${off.id}`).set(as(owner, tenantId)).expect(204);
     expect((await api().get('/loyalty/rewards').set(as(owner, tenantId)).expect(200)).body.map((x: { id: string }) => x.id)).toEqual([made.id]);
   });
+  it('voucher balance to points: needs the module and a rate, only gift or general vouchers, once, with a line on both ledgers', async () => {
+    const convert = (code: string, dryRun = false) => api().post(`/customers/${customerId}/loyalty/convert-voucher`).set(as(owner, tenantId)).send({ code, dryRun });
+    const ent = app.get(EntitlementsService);
+    await convert('GIFT-NOPE').expect(403); // Enterprise module, not on the Professional trial
+    await ent.changeTenantFeature(owner.id, tenantId, 'loyalty.voucher_conversion', { status: 'ACTIVE', source: 'GRANT', note: 'e2e' });
+    await ent.changeTenantFeature(owner.id, tenantId, 'voucher.basic', { status: 'ACTIVE', source: 'GRANT', note: 'e2e' });
+    await convert('GIFT-NOPE').expect(400); // no rate set yet
+    await api().put('/loyalty').set(as(owner, tenantId)).send({ ...program, voucherConvertBp: 50 }).expect(400);
+    await api().put('/loyalty').set(as(owner, tenantId)).send({ ...program, voucherConvertBp: 12000 }).expect(200);
+
+    const campaign = async (body: Record<string, unknown>) => {
+      const c = (await api().post('/vouchers/campaigns').set(as(owner, tenantId)).send({ faceValueMinor: 50050, offlinePolicy: 'LIMITED', offlineLimitMinor: 10000, ...body }).expect(201)).body;
+      await api().post(`/vouchers/campaigns/${c.id}/status`).set(as(owner, tenantId)).send({ status: 'ACTIVE' }).expect(200);
+      return (await api().post(`/vouchers/campaigns/${c.id}/issue`).set(as(owner, tenantId)).send({ issuedTo: 'Ruwani' }).expect(201)).body as { id: string; code: string };
+    };
+    const gift = await campaign({ name: 'Gift', kind: 'STORED_VALUE', purpose: 'GIFT', funding: 'PREPAID', codePrefix: 'gift' });
+    const staff = await campaign({ name: 'Company lunch', kind: 'STORED_VALUE' });
+    // Company money: made a company campaign directly (setting up an agreement is the voucher tests' job).
+    await db().query(`UPDATE voucher_campaign SET purpose = 'CORPORATE' WHERE id = (SELECT "campaignId" FROM voucher WHERE id = $1)`, [staff.id]);
+
+    await convert(staff.code).expect(400);
+    await convert('GIFT-NOPE').expect(404);
+    await api().post(`/customers/${customerId}/loyalty/convert-voucher`).set(as(cashier, tenantId)).send({ code: gift.code }).expect(403);
+    // LKR 500.50 at 120% = LKR 600.60, at LKR 1 a point = 600 points (rounded down).
+    const before = (await account()).points as number;
+    expect((await convert(gift.code, true).expect(201)).body).toMatchObject({ done: false, balanceMinor: 50050, points: 600 });
+    expect((await account()).points).toBe(before);
+    expect((await convert(gift.code.toLowerCase()).expect(201)).body).toMatchObject({ done: true, points: 600, balanceAfter: before + 600 });
+    const after = await account();
+    expect(after.points).toBe(before + 600);
+    expect(after.history[0]).toMatchObject({ kind: 'CONVERT', points: 600 });
+    const v = (await api().get(`/vouchers/${gift.id}`).set(as(owner, tenantId)).expect(200)).body;
+    expect(v).toMatchObject({ balanceMinor: 0, customerId });
+    expect(v.ledger).toEqual(expect.arrayContaining([expect.objectContaining({ type: 'CONVERT', amountMinor: -50050, balanceAfterMinor: 0 })]));
+    await convert(gift.code).expect(409); // only once
+  });
 });
