@@ -1,6 +1,7 @@
+import { EntitlementsService } from '../entitlements/entitlements.service.js';
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource, In, IsNull, type EntityManager } from 'typeorm';
-import type { LoyaltyRules, PosOrder } from '@dineflow/shared-types';
+import { FeatureKey, type LoyaltyRules, type PosOrder } from '@dineflow/shared-types';
 import type { TenantContext } from '../tenancy/context/tenant-context.js';
 import { CustomerEntity } from '../tenancy/entities/customer.entity.js';
 import type { SalesOrderEntity } from '../sync/entities/sales-order.entity.js';
@@ -122,6 +123,7 @@ export class LoyaltyService {
   constructor(
     private readonly dataSource: DataSource,
     private readonly audit: AuditService,
+    private readonly entitlements: EntitlementsService,
   ) {}
 
   /* --------------------------------- programme -------------------------------- */
@@ -217,7 +219,9 @@ export class LoyaltyService {
     const customerId = row.customerId;
     const account = await m.findOne(LoyaltyAccountEntity, { where: { tenantId: row.tenantId, customerId } });
     const tier = account?.tier ? program.tiers.find((t) => t.key === account.tier) : null;
-    const rules = (await m.find(LoyaltyRuleEntity, { where: { tenantId: row.tenantId, active: true, archivedAt: IsNull() }, order: { sortOrder: 'ASC', createdAt: 'ASC' } })).map(toRule);
+    // Bonus rules need the Advanced loyalty module; without it only the base rate applies.
+    const rulesOn = await this.entitlements.has(row.tenantId, FeatureKey.LOYALTY_ADVANCED_REWARDS);
+    const rules = !rulesOn ? [] : (await m.find(LoyaltyRuleEntity, { where: { tenantId: row.tenantId, active: true, archivedAt: IsNull() }, order: { sortOrder: 'ASC', createdAt: 'ASC' } })).map(toRule);
 
     const customer = await m.findOne(CustomerEntity, { where: { tenantId: row.tenantId, id: customerId }, select: { id: true, dateOfBirth: true } });
     const birthday = customer?.dateOfBirth ? String(customer.dateOfBirth).slice(5, 10) : null;

@@ -2,7 +2,8 @@ import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put } from
 import { Type } from 'class-transformer';
 import { IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, Length, Matches, Max, Min, ValidateIf, ValidateNested, ArrayMaxSize } from 'class-validator';
 import { LoyaltyRuleKind } from '@dineflow/loyalty-core';
-import { Permission } from '@dineflow/shared-types';
+import { FeatureKey, Permission } from '@dineflow/shared-types';
+import { TenantFeature } from '../entitlements/feature.guard.js';
 import { TenantPermission } from '../tenancy/context/tenant-scoped.decorator.js';
 import { CurrentTenant } from '../tenancy/context/current-tenant.decorator.js';
 import type { TenantContext } from '../tenancy/context/tenant-context.js';
@@ -201,13 +202,13 @@ export class LoyaltyController {
   }
 
   @Post('loyalty/rules')
-  @TenantPermission(Permission.LOYALTY_MANAGE)
+  @TenantFeature([FeatureKey.LOYALTY_ADVANCED_REWARDS], Permission.LOYALTY_MANAGE)
   createRule(@CurrentTenant() ctx: TenantContext, @Body() dto: LoyaltyRuleDto) {
     return this.loyalty.saveRule(ctx, null, dto);
   }
 
   @Patch('loyalty/rules/:id')
-  @TenantPermission(Permission.LOYALTY_MANAGE)
+  @TenantFeature([FeatureKey.LOYALTY_ADVANCED_REWARDS], Permission.LOYALTY_MANAGE)
   updateRule(@CurrentTenant() ctx: TenantContext, @Param('id') id: string, @Body() dto: LoyaltyRuleDto) {
     return this.loyalty.saveRule(ctx, id, dto);
   }

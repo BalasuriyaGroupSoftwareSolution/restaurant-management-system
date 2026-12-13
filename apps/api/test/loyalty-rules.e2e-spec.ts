@@ -17,6 +17,7 @@ import { CustomersModule } from '../src/customers/customers.module.js';
 import { PromotionsModule } from '../src/promotions/promotions.module.js';
 import { LoyaltyModule } from '../src/loyalty/loyalty.module.js';
 import { LoyaltyService } from '../src/loyalty/loyalty.service.js';
+import { EntitlementsService } from '../src/entitlements/entitlements.service.js';
 import { SyncModule } from '../src/sync/sync.module.js';
 import type { UserEntity } from '../src/user-domain/user/entities/user.entity.js';
 import { as, createTestApp, makeUser, pairTerminal, runE2e, setUpTenant } from './e2e-helpers.js';
@@ -168,6 +169,14 @@ runE2e('Loyalty v2: rules and expiry (e2e)', () => {
     expect((await account()).points).toBe(13);
   });
 
+  it('bonus rules need the Advanced loyalty module, which the Professional trial does not have', async () => {
+    const refused = await api().post('/loyalty/rules').set(as(owner, tenantId)).send(rule({})).expect(403);
+    expect(refused.body).toMatchObject({ code: 'FEATURE_NOT_ENABLED' });
+    // Rules can still be listed (an empty list), so the page can explain the module.
+    expect((await api().get('/loyalty/rules').set(as(owner, tenantId)).expect(200)).body).toEqual([]);
+    await app.get(EntitlementsService).changeTenantFeature(owner.id, tenantId, 'loyalty.advanced_rewards', { status: 'ACTIVE', source: 'GRANT', note: 'e2e' });
+  });
+
   it('lets only managers create rules, checks them, and refuses another restaurant\'s items', async () => {
     await api().post('/loyalty/rules').set(as(cashier, tenantId)).send(rule({})).expect(403);
     await api().post('/loyalty/rules').set(as(owner, tenantId)).send(rule({ kind: 'PRODUCT_BONUS' })).expect(400);
@@ -227,5 +236,15 @@ runE2e('Loyalty v2: rules and expiry (e2e)', () => {
     expect((await api().get('/loyalty/rules').set(as(owner, tenantId)).expect(200)).body).toHaveLength(rules.length - 1);
     const [{ n }] = await db().query(`SELECT count(*)::int AS n FROM loyalty_rule WHERE id = $1 AND "archivedAt" IS NOT NULL`, [rules[0]!.id]);
     expect(n).toBe(1);
+  });
+
+  it('when the module is suspended, rules stop giving bonuses but base points still count', async () => {
+    await api().post('/loyalty/rules').set(as(owner, tenantId)).send(rule({ name: 'Triple', kind: 'MULTIPLIER', multiplierBp: 30000, bonusPoints: null })).expect(201);
+    const ent = app.get(EntitlementsService);
+    await ent.changeTenantFeature(owner.id, tenantId, 'loyalty.advanced_rewards', { status: 'SUSPENDED', note: 'e2e' });
+    const before = (await account()).points;
+    await push(order(20));
+    expect((await account()).points).toBe(before + 13);
+    await api().post('/loyalty/rules').set(as(owner, tenantId)).send(rule({})).expect(403);
   });
 });
