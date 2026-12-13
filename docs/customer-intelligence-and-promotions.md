@@ -1,8 +1,19 @@
 # Customer intelligence and smart promotions: gap report and plan
 
 Stage 1 of the customer and promotions work (11 December 2026).
-Nothing in this file is built yet. It says what exists today, what is
-missing, and how we will build the rest on the current DineFlow design.
+It says what existed then, what was missing, and how the rest would be built.
+
+> **Status, 13 December 2026: stages 2 to 12 are built** on branch
+> `feat/customer-intelligence` (not merged yet). Owner decisions: no gender
+> field; automatic promotions pause after 24 hours without the cloud (using
+> points pauses too), sales and manual discounts keep working.
+> User guide: [`customers-and-promotions-guide.md`](customers-and-promotions-guide.md).
+> API: [`apps/api/docs/customers-and-promotions.md`](../apps/api/docs/customers-and-promotions.md).
+> Tests and results: [`acceptance/customers-and-promotions.md`](acceptance/customers-and-promotions.md).
+>
+> Differences from this plan: one acceptance file for all stages instead of
+> one per stage; `customer.export` was not added (no export yet); suggestions
+> show estimated cost only, not profit impact.
 
 ## 1. What DineFlow is today (the parts that matter here)
 

@@ -9,6 +9,8 @@
 | **Start here**: run DineFlow on a PC and make the first sale | [`docs/getting-started.md`](getting-started.md) |
 | Publishing: GitHub, Windows POS installer, cloud server, dashboard | [`docs/release.md`](release.md) |
 | Platform level (Stage 13): Balasuriya Group admin, plans, trials, suspending, payments | [`docs/platform-admin.md`](platform-admin.md) |
+| Customers, groups, promotions, coupons and loyalty points: user guide | [`docs/customers-and-promotions-guide.md`](customers-and-promotions-guide.md) |
+| Customers and promotions: design and plan | [`docs/customer-intelligence-and-promotions.md`](customer-intelligence-and-promotions.md) |
 | Menu photos and the photo till screen | [`docs/menu-photos-and-smart-till.md`](menu-photos-and-smart-till.md) |
 | Web app | [`apps/web/README.md`](../apps/web/README.md) |
 

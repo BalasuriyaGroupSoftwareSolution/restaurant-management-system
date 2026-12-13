@@ -320,4 +320,26 @@ runE2e('Loyalty points and coupons (e2e)', () => {
     expect(res.body.results[0]).toMatchObject({ status: 'REJECTED' });
     expect(res.body.results[0].error).toContain('loyalty');
   });
+
+  it('another restaurant sees none of the points or codes, and cannot change them', async () => {
+    const other = await makeUser(app, 'loy-other@example.com');
+    const otherTenantId = (await setUpTenant(app, other, 'Other Cafe', 'OL1')).tenantId;
+    const as2 = as(other, otherTenantId);
+    // Their own programme: off, nobody in it.
+    const report = (await api().get('/loyalty').set(as2).expect(200)).body as { program: { enabled: boolean }; members: number };
+    expect(report.program.enabled).toBe(false);
+    expect(report.members).toBe(0);
+    // Our customer's balance and history are not shown to them, and they cannot add points.
+    const seen = (await api().get(`/customers/${customerId}/loyalty`).set(as2).expect(200)).body as { member: boolean; points: number; history: unknown[] };
+    expect(seen).toMatchObject({ member: false, points: 0, history: [] });
+    await api().post(`/customers/${customerId}/loyalty/adjust`).set(as2).send({ points: 500, reason: 'try' }).expect(404);
+    // Our codes are not listed, issued or voidable from their account.
+    expect((await api().get(`/promotions/${couponPromo}/coupons`).set(as2).expect(200)).body).toEqual([]);
+    expect((await api().get('/coupons/report').set(as2).expect(200)).body).toEqual([]);
+    await api().post(`/promotions/${couponPromo}/coupons`).set(as2).send({ count: 1 }).expect(404);
+    const mine = (await api().get(`/promotions/${couponPromo}/coupons`).set(as(owner, tenantId)).expect(200)).body as { id: string }[];
+    await api().post(`/coupons/${mine[0]!.id}/void`).set(as2).send({}).expect(404);
+    // And our staff header with their restaurant id is refused.
+    await api().get('/loyalty').set(as(owner, otherTenantId)).expect(403);
+  });
 });
