@@ -28,6 +28,7 @@ export const PORTAL_ROUTES = {
   TAX_DOCUMENTS: 'tax-documents',
   REPORTS: 'reports',
   STOCK: 'stock',
+  KITCHEN: 'kitchen',
   TILLS: 'tills',
   SETUP: 'setup',
   STAFF: 'staff',
