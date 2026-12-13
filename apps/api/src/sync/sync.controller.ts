@@ -11,7 +11,9 @@ import {
   UseGuards,
   BadRequestException,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
 import { Public } from '../auth/decorators/public.decorator.js';
+import { ActorThrottlerGuard, RATE_LIMITS } from '../common/throttle/actor-throttler.guard.js';
 import {
   DeviceAuthGuard,
   DeviceWrite,
@@ -40,7 +42,8 @@ export class SyncController {
 
   /** Menu changes since the till's cursor. Call again while hasMore is true. */
   @Public()
-  @UseGuards(DeviceAuthGuard)
+  @UseGuards(DeviceAuthGuard, ActorThrottlerGuard)
+  @Throttle(RATE_LIMITS.tillSync)
   @Get('pull')
   pull(
     @CurrentTerminal() terminal: TerminalEntity,
@@ -56,7 +59,8 @@ export class SyncController {
 
   /** Changes saved on the till (its outbox), oldest first. Safe to send again: retries are recognised by their idempotency key. */
   @Public()
-  @UseGuards(DeviceAuthGuard)
+  @UseGuards(DeviceAuthGuard, ActorThrottlerGuard)
+  @Throttle(RATE_LIMITS.tillSync)
   @DeviceWrite()
   @Post('push')
   @HttpCode(200)
@@ -66,14 +70,16 @@ export class SyncController {
 
   /** What the cloud already holds from this till. A till checks this after a backup restore. */
   @Public()
-  @UseGuards(DeviceAuthGuard)
+  @UseGuards(DeviceAuthGuard, ActorThrottlerGuard)
+  @Throttle(RATE_LIMITS.tillRead)
   @Get('state')
   async state(@CurrentTerminal() terminal: TerminalEntity) {
     return { lastReceiptSeq: await this.pushes.lastReceiptSeq(terminal) };
   }
 
   @Public()
-  @UseGuards(DeviceAuthGuard)
+  @UseGuards(DeviceAuthGuard, ActorThrottlerGuard)
+  @Throttle(RATE_LIMITS.tillRead)
   @Get('customers')
   customersForTill(@CurrentTerminal() terminal: TerminalEntity, @Query('since') since?: string) {
     return this.customers.list(terminal, since);
@@ -81,21 +87,24 @@ export class SyncController {
 
   /** Approved promotions this till may apply, with how much each has been used (Stage 7). */
   @Public()
-  @UseGuards(DeviceAuthGuard)
+  @UseGuards(DeviceAuthGuard, ActorThrottlerGuard)
+  @Throttle(RATE_LIMITS.tillRead)
   @Get('promotions')
   promotionsForTill(@CurrentTerminal() terminal: TerminalEntity) {
     return this.promotions.feed(terminal);
   }
 
   @Public()
-  @UseGuards(DeviceAuthGuard)
+  @UseGuards(DeviceAuthGuard, ActorThrottlerGuard)
+  @Throttle(RATE_LIMITS.tillRead)
   @Get('customers/:id/summary')
   customerSummary(@CurrentTerminal() terminal: TerminalEntity, @Param('id') id: string) {
     return this.customers.summary(terminal, id);
   }
 
   @Public()
-  @UseGuards(DeviceAuthGuard)
+  @UseGuards(DeviceAuthGuard, ActorThrottlerGuard)
+  @Throttle(RATE_LIMITS.tillWrite)
   @DeviceWrite()
   @Post('customers')
   @HttpCode(200)

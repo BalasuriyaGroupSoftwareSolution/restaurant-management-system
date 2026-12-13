@@ -148,4 +148,19 @@ runE2e('Stage 5: menu feed for tills (e2e)', () => {
     expect(prices[a.body.id]).toBe(7000);
     expect(prices[b.body.id]).toBe(6000);
   });
+
+  it('limits each till on its own, so one busy till never blocks another', async () => {
+    const server = app.getHttpServer();
+    const t = await setUpTenant(app, owner, 'Busy Cafe', 'BC01');
+    const busy = await pairTerminal(app, owner, t.tenantId, t.branchId, 'T1');
+    const quiet = await pairTerminal(app, owner, t.tenantId, t.branchId, 'T2');
+    let limited = 0;
+    for (let i = 0; i < 125; i++) {
+      const res = await request(server).get('/sync/state').set('Authorization', busy);
+      if (res.status === 429) limited++;
+      else expect(res.status).toBe(200);
+    }
+    expect(limited).toBeGreaterThan(0);
+    await request(server).get('/sync/state').set('Authorization', quiet).expect(200);
+  });
 });

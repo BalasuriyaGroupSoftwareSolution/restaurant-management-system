@@ -1,4 +1,6 @@
-import { Body, Controller, Get, NotFoundException, Param, Patch, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, NotFoundException, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
+import { ActorThrottlerGuard, RATE_LIMITS } from '../common/throttle/actor-throttler.guard.js';
 import { Permission } from '@dineflow/shared-types';
 import { TenantPermission } from '../tenancy/context/tenant-scoped.decorator.js';
 import { CurrentTenant } from '../tenancy/context/current-tenant.decorator.js';
@@ -26,6 +28,8 @@ export class CustomersController {
 
   /** Exact phone match: is this number already saved? 404 when not. */
   @Get('lookup')
+  @UseGuards(ActorThrottlerGuard)
+  @Throttle(RATE_LIMITS.lookup)
   @TenantPermission(Permission.CUSTOMER_VIEW)
   async lookup(@CurrentTenant() ctx: TenantContext, @Query('phone') phone = '') {
     const found = await this.service.lookup(ctx, phone);

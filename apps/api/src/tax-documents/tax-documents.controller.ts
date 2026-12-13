@@ -1,3 +1,5 @@
+import { Throttle } from '@nestjs/throttler';
+import { ActorThrottlerGuard, RATE_LIMITS } from '../common/throttle/actor-throttler.guard.js';
 import { BadRequestException, Body, Controller, Get, Header, HttpCode, Param, Post, Query, UseGuards } from '@nestjs/common';
 import { BRANCH_MANAGER_ROLES, FilingStatus, SETUP_ROLES } from '@dineflow/shared-types';
 import { Public } from '../auth/decorators/public.decorator.js';
@@ -19,7 +21,8 @@ export class TillDocumentsController {
   constructor(private readonly docs: TaxDocumentService) {}
 
   @Public()
-  @UseGuards(DeviceAuthGuard)
+  @UseGuards(DeviceAuthGuard, ActorThrottlerGuard)
+  @Throttle(RATE_LIMITS.tillRead)
   @Get()
   forOrder(@CurrentTerminal() terminal: TerminalEntity, @Query('posOrderId') posOrderId?: string) {
     if (!posOrderId || posOrderId.length > 36) throw new BadRequestException('posOrderId is required');
