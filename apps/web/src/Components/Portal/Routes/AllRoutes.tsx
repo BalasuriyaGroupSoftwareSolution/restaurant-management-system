@@ -24,6 +24,13 @@ import { PromotionFormPage } from '../Promotions/PromotionFormPage';
 import { PromotionDetailPage } from '../Promotions/PromotionDetailPage';
 import { RecommendationsPage } from '../Promotions/RecommendationsPage';
 import { CouponReportPage } from '../Promotions/CouponReportPage';
+import { VoucherCampaignsPage } from '../Vouchers/VoucherCampaignsPage';
+import { VoucherCampaignPage } from '../Vouchers/VoucherCampaignPage';
+import { VoucherRedemptionsPage } from '../Vouchers/VoucherRedemptionsPage';
+import { VoucherPrintPage } from '../Vouchers/VoucherPrintPage';
+import { CorporateAccountsPage } from '../Corporate/CorporateAccountsPage';
+import { CorporateAccountPage } from '../Corporate/CorporateAccountPage';
+import { CorporateAgreementPage } from '../Corporate/CorporateAgreementPage';
 import { LoyaltyPage } from '../Customers/LoyaltyPage';
 import { PlatformTenantsPage } from '../Platform/PlatformTenantsPage';
 import { PlatformTenantPage } from '../Platform/PlatformTenantPage';
@@ -63,6 +70,13 @@ export function AllRoutes() {
         <Route path={PORTAL_ROUTES.PROMOTION_EDIT} element={<PromotionFormPage key="edit" />} />
         <Route path={PORTAL_ROUTES.PROMOTION_SUGGESTIONS} element={<RecommendationsPage />} />
         <Route path={PORTAL_ROUTES.PROMOTION_COUPONS} element={<CouponReportPage />} />
+        <Route path={PORTAL_ROUTES.VOUCHERS} element={<VoucherCampaignsPage />} />
+        <Route path={PORTAL_ROUTES.VOUCHER_CAMPAIGN} element={<VoucherCampaignPage />} />
+        <Route path={PORTAL_ROUTES.VOUCHER_USES} element={<VoucherRedemptionsPage />} />
+        <Route path={PORTAL_ROUTES.VOUCHER_PRINT} element={<VoucherPrintPage />} />
+        <Route path={PORTAL_ROUTES.CORPORATE} element={<CorporateAccountsPage />} />
+        <Route path={PORTAL_ROUTES.CORPORATE_ACCOUNT} element={<CorporateAccountPage />} />
+        <Route path={PORTAL_ROUTES.CORPORATE_AGREEMENT} element={<CorporateAgreementPage />} />
         <Route path={PORTAL_ROUTES.TAX_DOCUMENTS} element={<TaxDocumentsPage />} />
         <Route path={PORTAL_ROUTES.REPORTS} element={<ReportsPage />} />
         <Route path={PORTAL_ROUTES.STOCK} element={<StockPage />} />

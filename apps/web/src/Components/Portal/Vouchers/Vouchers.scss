@@ -1,0 +1,87 @@
+// Voucher and corporate pages (Cloud).
+.link-btn {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.mono {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  letter-spacing: 0.04em;
+}
+
+.voucher-money-note {
+  font-size: 0.85rem;
+  opacity: 0.8;
+}
+
+// Printable sheet: cards in a grid, one page break-safe.
+.voucher-sheet {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(88mm, 1fr));
+  gap: 6mm;
+  padding: 6mm;
+  background: #fff;
+  color: #000;
+}
+
+.voucher-card {
+  border: 1px dashed #777;
+  border-radius: 3mm;
+  padding: 4mm;
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 2mm 4mm;
+  break-inside: avoid;
+  page-break-inside: avoid;
+
+  h3 {
+    margin: 0;
+    font-size: 11pt;
+  }
+  .voucher-card-value {
+    font-size: 16pt;
+    font-weight: 700;
+  }
+  .voucher-card-code {
+    font-family: ui-monospace, Consolas, monospace;
+    font-size: 12pt;
+    letter-spacing: 0.06em;
+  }
+  .voucher-card-small {
+    font-size: 8pt;
+  }
+  .voucher-card-qr {
+    grid-row: span 4;
+    align-self: center;
+  }
+  .voucher-card-barcode {
+    grid-column: 1 / -1;
+    svg {
+      width: 100%;
+      height: 12mm;
+    }
+  }
+}
+
+.voucher-print-bar {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  padding: 12px 6mm;
+}
+
+@media print {
+  .voucher-print-bar,
+  .portal-sidebar,
+  .portal-topbar {
+    display: none !important;
+  }
+  .voucher-sheet {
+    padding: 0;
+  }
+}

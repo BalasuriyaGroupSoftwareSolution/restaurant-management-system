@@ -698,7 +698,9 @@ export class VouchersService {
     if (rows.some((r) => r.campaignId !== c.id)) throw new BadRequestException('Print one campaign at a time');
     const tenant = await this.dataSource.getRepository(TenantEntity).findOneByOrFail({ id: ctx.tenantId });
     await this.audit.record(ctx, { action: 'voucher.printed', entityType: 'voucher_campaign', entityId: c.id, detail: { rows: rows.length, batchId: q.batchId ?? null } });
-    return { tenantName: tenant.name, campaign: c, vouchers: rows };
+    const today = await this.today(ctx.tenantId);
+    // Only what a printed voucher shows: never the stored hash.
+    return { tenantName: tenant.name, campaign: { id: c.id, name: c.name, kind: c.kind, description: c.description, partialUse: c.partialUse, minBillMinor: c.minBillMinor }, vouchers: rows.map((v) => this.present(v, c, today)) };
   }
 
   private async names<T extends { id: string; name: string }>(entity: new () => T, tenantId: string, ids: (string | null)[]): Promise<Map<string, string>> {
