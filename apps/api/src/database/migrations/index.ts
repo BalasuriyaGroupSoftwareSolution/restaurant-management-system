@@ -21,6 +21,7 @@ import { AlignCustomerSchemaNames1797020000000 } from './1797020000000-AlignCust
 import { AddLoyaltyRulesAndExpiry1797030000000 } from './1797030000000-AddLoyaltyRulesAndExpiry.js';
 import { AddModuleCatalogue1797300000000 } from './1797300000000-AddModuleCatalogue.js';
 import { AddLoyaltyAdjustmentApprovals1797310000000 } from './1797310000000-AddLoyaltyAdjustmentApprovals.js';
+import { AddLoyaltyRewards1797320000000 } from './1797320000000-AddLoyaltyRewards.js';
 
 /**
  * Every migration, oldest first. When you generate a migration, add it here.
@@ -51,4 +52,5 @@ export const MIGRATIONS = [
   AddVouchersAndCorporate1797210000000,
   AddModuleCatalogue1797300000000,
   AddLoyaltyAdjustmentApprovals1797310000000,
+  AddLoyaltyRewards1797320000000,
 ];

@@ -40,7 +40,7 @@ export function LoyaltyPanel({ order, money, editable, apply }: { order: PosOrde
       </div>
       {used && (
         <div className="mt-1 flex items-center gap-2 text-sm text-emerald-700" data-testid="loyalty-used">
-          <span className="min-w-0 flex-1 truncate font-semibold">{used.points.toLocaleString()} points used</span>
+          <span className="min-w-0 flex-1 truncate font-semibold">{used.rewardName ? `${used.rewardName} (${used.points.toLocaleString()} points)` : `${used.points.toLocaleString()} points used`}</span>
           <span className="font-bold">−{money(used.amountMinor)}</span>
           {editable && (
             <button type="button" aria-label="Take off points" className="grid h-7 w-7 place-items-center rounded-lg text-gray-500 hover:bg-gray-100" onClick={() => void apply('Points', () => o.usePoints(order.id, 0))}>
@@ -76,6 +76,29 @@ export function LoyaltyPanel({ order, money, editable, apply }: { order: PosOrde
         </form>
       )}
       {editable && !used && !status.canUse && status.reason && <p className="mt-1 text-xs text-gray-500">{status.reason}</p>}
+      {editable && !used && (status.rewards?.length ?? 0) > 0 && (
+        <ul className="mt-2 space-y-1" data-testid="loyalty-rewards" aria-label="Rewards">
+          {status.rewards!.map((r) => (
+            <li key={r.id} className="flex items-center gap-2 text-sm">
+              <span className="min-w-0 flex-1">
+                <span className="font-semibold">{r.name}</span>
+                <span className="ml-1 text-xs text-gray-500">
+                  {r.pointsCost.toLocaleString()} points{r.usable ? ` · −${money(r.valueMinor)}` : ''}
+                </span>
+                {!r.usable && r.reason && <span className="block text-xs text-gray-400">{r.reason}</span>}
+              </span>
+              <button
+                type="button"
+                className="rounded-lg bg-amber-100 px-3 py-1 text-sm font-semibold text-amber-900 disabled:opacity-40"
+                disabled={!r.usable}
+                onClick={() => void apply('Reward', () => o.useReward(order.id, r.id))}
+              >
+                Use
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
     </li>
   );
 }

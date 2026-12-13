@@ -187,8 +187,28 @@ export interface OrderLoyaltyRedemption {
   points: number;
   /** Value of one point when the points were used (minor units). */
   pointValueMinor: number;
-  /** Discount given: at most points x pointValueMinor. */
+  /** Discount given: at most points x pointValueMinor, or a reward's value. */
   amountMinor: number;
+  /** Set when the points bought a reward from the rewards catalogue (loyalty v2). */
+  rewardId?: string | null;
+  rewardName?: string | null;
+}
+
+/**
+ * A reward from the restaurant's rewards catalogue, as a till needs it
+ * (loyalty v2). FREE_ITEM takes the price of one of that product off the
+ * bill (it must be on the order); AMOUNT_OFF takes a fixed amount off.
+ * Empty branchIds / tierKeys = every branch / every customer.
+ */
+export interface LoyaltyRewardForTill {
+  id: string;
+  name: string;
+  kind: 'FREE_ITEM' | 'AMOUNT_OFF';
+  pointsCost: number;
+  productId: string | null;
+  amountMinor: number | null;
+  branchIds: string[];
+  tierKeys: string[];
 }
 
 /** The restaurant's loyalty programme as a till needs it (sent with the promotions). */
@@ -202,6 +222,8 @@ export interface LoyaltyRules {
   minRedeemPoints: number;
   /** At most this share of an order can be paid with points (basis points). */
   maxRedeemBp: number;
+  /** Rewards customers can buy with points (Advanced loyalty only). Missing from older clouds. */
+  rewards?: LoyaltyRewardForTill[];
 }
 
 /** A customer's request for an invoice, taken at the till and issued by the cloud. */

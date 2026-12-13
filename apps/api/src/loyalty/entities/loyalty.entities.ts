@@ -236,4 +236,51 @@ export class LoyaltyAdjustmentEntity extends TenantOwnedEntity {
   decisionNote!: string | null;
 }
 
-export const LOYALTY_ENTITIES = [LoyaltyProgramEntity, LoyaltyAccountEntity, LoyaltyTransactionEntity, LoyaltyRuleEntity, LoyaltyAdjustmentEntity];
+/**
+ * A reward customers can buy with points (loyalty v2, rewards catalogue).
+ * FREE_ITEM: one of productId free (taken off the bill at the till);
+ * AMOUNT_OFF: amountMinor off the bill. Archived, never deleted.
+ */
+@Entity('loyalty_reward')
+@Index('IDX_LOYALTY_REWARD_TENANT', ['tenantId', 'active'])
+@Check('CHK_LOYALTY_REWARD_KIND', `"kind" IN ('FREE_ITEM', 'AMOUNT_OFF')`)
+@Check('CHK_LOYALTY_REWARD_SHAPE', `"pointsCost" >= 1 AND (("kind" = 'FREE_ITEM' AND "productId" IS NOT NULL) OR ("kind" = 'AMOUNT_OFF' AND "amountMinor" > 0))`)
+export class LoyaltyRewardEntity extends TenantOwnedEntity {
+  @Column({ type: 'varchar', length: 60 })
+  name!: string;
+
+  @Column({ type: 'varchar', length: 200, default: '' })
+  description!: string;
+
+  @Column({ type: 'varchar', length: 12 })
+  kind!: 'FREE_ITEM' | 'AMOUNT_OFF';
+
+  @Column({ type: 'int' })
+  pointsCost!: number;
+
+  @Column({ type: 'varchar', length: ID_LENGTH, nullable: true })
+  productId!: string | null;
+
+  @Column({ type: 'bigint', transformer: moneyTransformer, nullable: true })
+  amountMinor!: number | null;
+
+  @Column({ type: 'varchar', length: ID_LENGTH, array: true, default: () => "'{}'" })
+  branchIds!: string[];
+
+  @Column({ type: 'varchar', length: 24, array: true, default: () => "'{}'" })
+  tierKeys!: string[];
+
+  @Column({ type: 'boolean', default: true })
+  active!: boolean;
+
+  @Column({ type: 'int', default: 0 })
+  sortOrder!: number;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  archivedAt!: Date | null;
+
+  @Column({ type: 'varchar', length: 40, nullable: true })
+  updatedBy!: string | null;
+}
+
+export const LOYALTY_ENTITIES = [LoyaltyProgramEntity, LoyaltyAccountEntity, LoyaltyTransactionEntity, LoyaltyRuleEntity, LoyaltyAdjustmentEntity, LoyaltyRewardEntity];

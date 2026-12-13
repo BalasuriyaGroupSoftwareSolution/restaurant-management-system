@@ -45,15 +45,16 @@ export const IpcChannel = {
   ORDER_COUPONS: 'pos:order-coupons',
   ORDER_LOYALTY_STATUS: 'pos:order-loyalty-status',
   ORDER_USE_POINTS: 'pos:order-use-points',
+  ORDER_USE_REWARD: 'pos:order-use-reward',
   PROMOTION_STATUS: 'pos:promotion-status',
   ORDER_SEND: 'pos:order-send',
   ORDER_VOID: 'pos:order-void',
   PAY: 'pos:pay',
   PAY_CHECK_CARD: 'pos:pay-check-card',
-  REFUND: 'pos:refund',
   VOUCHER_STATUS: 'pos:voucher-status',
   VOUCHER_CHECK: 'pos:voucher-check',
   VOUCHER_PAY: 'pos:voucher-pay',
+  REFUND: 'pos:refund',
   LIST_RECENT: 'pos:list-recent',
   PRINT_RECEIPT: 'pos:print-receipt',
   SHIFT_CURRENT: 'pos:shift-current',
@@ -242,21 +243,23 @@ export interface DineflowBridge {
     loyaltyStatus(orderId: string): Promise<LoyaltyStatus>;
     /** Use points as a discount on the order; 0 takes them off. */
     usePoints(orderId: string, points: number): Promise<OrderResult>;
+    /** Buy a reward from the rewards catalogue with the customer's points (takes off any points already used). */
+    useReward(orderId: string, rewardId: string): Promise<OrderResult>;
     /** How many promotions the till has, and whether they are paused (no fresh list for 24 hours). */
     promotionStatus(): Promise<{ count: number; paused: 'STALE' | 'NOT_LOADED' | null; pulledAt: string | null }>;
   };
   payments: {
     pay(orderId: string, input: PayInput): Promise<PayResult>;
     checkCard(orderId: string): Promise<OrderResult>;
-    refund(orderId: string, reason: string, approval?: Approval): Promise<OrderResult>;
-    listRecent(): Promise<OrderSummary[]>;
-    printReceipt(orderId: string): Promise<ActionResult>;
     /** Whether this till offers voucher payments (plan feature and the signed-in person's rights). */
     voucherStatus(): Promise<{ enabled: boolean; canRedeem: boolean; pulledAt: string | null }>;
     /** Checks a voucher code against the bill; takes nothing. */
     checkVoucher(orderId: string, code: string): Promise<VoucherCheckResult>;
     /** Pays (part of) the bill with a gift voucher. */
     payVoucher(orderId: string, input: VoucherPayInput): Promise<PayResult>;
+    refund(orderId: string, reason: string, approval?: Approval): Promise<OrderResult>;
+    listRecent(): Promise<OrderSummary[]>;
+    printReceipt(orderId: string): Promise<ActionResult>;
     /** Stage 10: record (or remove, with null) the customer's invoice request. */
     requestInvoice(orderId: string, input: InvoiceRequestInput | null): Promise<OrderResult>;
     /** Stage 10: ask the cloud for the requested invoice and print it. */

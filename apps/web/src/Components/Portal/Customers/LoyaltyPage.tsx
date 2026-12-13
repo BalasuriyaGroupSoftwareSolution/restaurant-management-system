@@ -7,6 +7,7 @@ import { money, toMinor } from '../UI/format';
 import { LoyaltyRulesPanel } from './LoyaltyRulesPanel';
 import { FeatureGate } from '../Modules/FeatureGate';
 import { LoyaltyApprovalsPanel } from './LoyaltyApprovalsPanel';
+import { LoyaltyRewardsPanel } from './LoyaltyRewardsPanel';
 import './Customers.scss';
 
 interface Tier {
@@ -195,8 +196,9 @@ export const LoyaltyPage = () => {
       {tenantId && <LoyaltyApprovalsPanel tenantId={tenantId} onError={setError} />}
 
       {tenantId && (
-        <FeatureGate feature="loyalty.advanced_rewards" name="Advanced loyalty (bonus rules)">
+        <FeatureGate feature="loyalty.advanced_rewards" name="Advanced loyalty (bonus rules and rewards)">
           <LoyaltyRulesPanel tenantId={tenantId} currency={currency} tiers={report.program.tiers} combine={report.program.combine ?? 'HIGHEST'} onError={setError} />
+          <LoyaltyRewardsPanel tenantId={tenantId} currency={currency} tiers={report.program.tiers} onError={setError} />
         </FeatureGate>
       )}
 

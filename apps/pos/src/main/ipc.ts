@@ -253,12 +253,12 @@ export function registerIpc(ipcMain: IpcMain, pos: () => PosService, appUrl: () 
   handle(IpcChannel.ORDER_COUPONS, (orderId, codes) => orderAction(() => pos().orders.setCouponCodes(id(orderId), Array.isArray(codes) ? codes.slice(0, 10).map((c) => text(c, 40)) : [])));
   handle(IpcChannel.ORDER_LOYALTY_STATUS, (orderId) => pos().orders.loyaltyStatus(id(orderId)));
   handle(IpcChannel.ORDER_USE_POINTS, (orderId, points) => orderAction(() => pos().orders.usePoints(id(orderId), int(points))));
+  handle(IpcChannel.ORDER_USE_REWARD, (orderId, rewardId) => orderAction(() => pos().orders.useReward(id(orderId), id(rewardId))));
   handle(IpcChannel.PROMOTION_STATUS, () => pos().promotionStatus());
   handle(IpcChannel.ORDER_SEND, (orderId) => withTickets(() => pos().orders.sendToKitchen(id(orderId))));
   handle(IpcChannel.ORDER_VOID, (orderId, reason, appr) => withTickets(() => pos().orders.voidOrder(id(orderId), text(reason, 400), approval(appr))));
   handle(IpcChannel.PAY, (orderId, input) => payAction(() => pos().pay(id(orderId), payInput(input))));
   handle(IpcChannel.PAY_CHECK_CARD, (orderId) => orderAction(() => pos().orders.checkPendingCard(id(orderId))));
-  handle(IpcChannel.REFUND, (orderId, reason, appr) => orderAction(() => pos().orders.refund(id(orderId), text(reason, 400), approval(appr))));
   handle(IpcChannel.VOUCHER_STATUS, () => pos().voucherStatus());
   handle(IpcChannel.VOUCHER_CHECK, async (orderId, code) => {
     try {
@@ -269,6 +269,7 @@ export function registerIpc(ipcMain: IpcMain, pos: () => PosService, appUrl: () 
     }
   });
   handle(IpcChannel.VOUCHER_PAY, (orderId, input) => payAction(() => pos().payVoucher(id(orderId), voucherPayInput(input))));
+  handle(IpcChannel.REFUND, (orderId, reason, appr) => orderAction(() => pos().orders.refund(id(orderId), text(reason, 400), approval(appr))));
   handle(IpcChannel.LIST_RECENT, () => pos().orders.listRecent());
   handle(IpcChannel.PRINT_RECEIPT, (orderId) => pos().printReceipt(id(orderId)));
   handle(IpcChannel.INVOICE_REQUEST, (orderId, input) => orderAction(() => pos().requestInvoice(id(orderId), invoiceInput(input))));

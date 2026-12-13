@@ -1,7 +1,7 @@
 import { EntitlementsService } from '../entitlements/entitlements.service.js';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource, In, IsNull, type EntityManager } from 'typeorm';
-import { FeatureKey, type LoyaltyRules, type PosOrder } from '@dineflow/shared-types';
+import { FeatureKey, type LoyaltyRewardForTill, type LoyaltyRules, type PosOrder } from '@dineflow/shared-types';
 import type { TenantContext } from '../tenancy/context/tenant-context.js';
 import { CustomerEntity } from '../tenancy/entities/customer.entity.js';
 import type { SalesOrderEntity } from '../sync/entities/sales-order.entity.js';
@@ -9,7 +9,7 @@ import { CustomerStatsEntity } from '../customers/entities/customer-stats.entity
 import { AuditService } from '../audit/audit.service.js';
 import { generateShortId } from '../utils/id-generator.util.js';
 import { birthdayYear, calculateEarn, expiryCutoff, pointsToExpire, ruleProblems, LoyaltyRuleKind, type EarnLine, type LoyaltyRule } from '@dineflow/loyalty-core';
-import { LoyaltyAccountEntity, LoyaltyAdjustmentEntity, LoyaltyKind, LoyaltyProgramEntity, LoyaltyRuleEntity, LoyaltyTransactionEntity, type LoyaltyTier } from './entities/loyalty.entities.js';
+import { LoyaltyAccountEntity, LoyaltyAdjustmentEntity, LoyaltyKind, LoyaltyRewardEntity, LoyaltyProgramEntity, LoyaltyRuleEntity, LoyaltyTransactionEntity, type LoyaltyTier } from './entities/loyalty.entities.js';
 
 export interface LoyaltyProgramInput {
   enabled: boolean;
@@ -51,6 +51,26 @@ const REASON_LABEL: Record<string, string> = { GOODWILL: 'Goodwill', CORRECTION:
 function reasonText(code: string | null, reason: string): string {
   const label = code ? REASON_LABEL[code] : null;
   return (label ? `${label}: ${reason.trim()}` : reason.trim()).slice(0, 300);
+}
+
+export type LoyaltyRewardInput = {
+  name: string;
+  description?: string;
+  kind: 'FREE_ITEM' | 'AMOUNT_OFF';
+  pointsCost: number;
+  productId?: string | null;
+  amountMinor?: number | null;
+  branchIds?: string[];
+  tierKeys?: string[];
+  active?: boolean;
+  sortOrder?: number;
+};
+export type LoyaltyRewardView = LoyaltyRewardForTill & { description: string; active: boolean; sortOrder: number };
+
+const whole = (v: unknown, min: number, max: number) => typeof v === 'number' && Number.isSafeInteger(v) && v >= min && v <= max;
+
+function toTillReward(r: LoyaltyRewardEntity): LoyaltyRewardForTill {
+  return { id: r.id, name: r.name, kind: r.kind, pointsCost: r.pointsCost, productId: r.productId, amountMinor: r.amountMinor, branchIds: r.branchIds, tierKeys: r.tierKeys };
 }
 
 /** A bonus rule as the API takes it. */
@@ -95,7 +115,6 @@ export function tierFor(tiers: LoyaltyTier[], spend365Minor: number): LoyaltyTie
 
 export function loyaltyProblems(p: LoyaltyProgramInput): string[] {
   const out: string[] = [];
-  const whole = (v: unknown, min: number, max: number) => typeof v === 'number' && Number.isSafeInteger(v) && v >= min && v <= max;
   if (!whole(p.spendPerPointMinor, 1, 100_000_000)) out.push('Spend for one point must be more than 0');
   if (!whole(p.pointValueMinor, 1, 100_000_000)) out.push('Value of one point must be more than 0');
   if (!whole(p.minRedeemPoints, 1, 1_000_000)) out.push('Fewest points to use must be 1 or more');
@@ -163,7 +182,12 @@ export class LoyaltyService {
   /** What a till needs; null when the programme is off. */
   async rulesForTill(tenantId: string): Promise<LoyaltyRules | null> {
     const p = await this.program(tenantId);
-    return p.enabled ? { enabled: true, spendPerPointMinor: p.spendPerPointMinor, pointValueMinor: p.pointValueMinor, minRedeemPoints: p.minRedeemPoints, maxRedeemBp: p.maxRedeemBp } : null;
+    if (!p.enabled) return null;
+    // Rewards reach the till only while the restaurant has Advanced loyalty.
+    const rewards = (await this.entitlements.has(tenantId, FeatureKey.LOYALTY_ADVANCED_REWARDS))
+      ? (await this.dataSource.getRepository(LoyaltyRewardEntity).find({ where: { tenantId, active: true, archivedAt: IsNull() }, order: { sortOrder: 'ASC', pointsCost: 'ASC' } })).map(toTillReward)
+      : [];
+    return { enabled: true, spendPerPointMinor: p.spendPerPointMinor, pointValueMinor: p.pointValueMinor, minRedeemPoints: p.minRedeemPoints, maxRedeemBp: p.maxRedeemBp, ...(rewards.length ? { rewards } : {}) };
   }
 
   async saveProgram(ctx: TenantContext, input: LoyaltyProgramInput): Promise<LoyaltyProgram> {
@@ -224,7 +248,7 @@ export class LoyaltyService {
       const customerId = owner?.id ?? row.customerId;
       if (customerId) {
         // The order check refuses a discount worth more than the points.
-        await this.apply(m, row.tenantId, customerId, LoyaltyKind.Redeem, -used.points, key('redeem'), row.id, null, null);
+        await this.apply(m, row.tenantId, customerId, LoyaltyKind.Redeem, -used.points, key('redeem'), row.id, used.rewardName ? `Reward: ${used.rewardName}`.slice(0, 300) : null, null);
       }
     }
 
@@ -495,6 +519,66 @@ export class LoyaltyService {
       row.updatedBy = ctx.staffMemberId;
       await m.save(row);
       await this.audit.record(ctx, { action: 'loyalty.rule.archive', entityType: 'loyalty_rule', entityId: id, detail: { name: row.name } }, m);
+    });
+  }
+
+  /* ------------------------------ rewards catalogue ----------------------------- */
+
+  async listRewards(ctx: TenantContext): Promise<LoyaltyRewardView[]> {
+    const rows = await this.dataSource.getRepository(LoyaltyRewardEntity).find({ where: { tenantId: ctx.tenantId, archivedAt: IsNull() }, order: { sortOrder: 'ASC', pointsCost: 'ASC' } });
+    return rows.map((r) => ({ ...toTillReward(r), description: r.description, active: r.active, sortOrder: r.sortOrder }));
+  }
+
+  async saveReward(ctx: TenantContext, id: string | null, input: LoyaltyRewardInput): Promise<LoyaltyRewardView> {
+    const clean = {
+      name: String(input.name ?? '').trim(),
+      description: String(input.description ?? '').trim(),
+      kind: input.kind,
+      pointsCost: input.pointsCost,
+      productId: input.kind === 'FREE_ITEM' ? (input.productId ?? null) : null,
+      amountMinor: input.kind === 'AMOUNT_OFF' ? (input.amountMinor ?? null) : null,
+      branchIds: [...new Set(input.branchIds ?? [])],
+      tierKeys: [...new Set((input.tierKeys ?? []).map((k) => String(k).toUpperCase()))],
+      active: input.active !== false,
+      sortOrder: input.sortOrder ?? 0,
+    };
+    const problems: string[] = [];
+    if (clean.name.length < 2) problems.push('Give the reward a name');
+    if (!whole(clean.pointsCost, 1, 10_000_000)) problems.push('Points needed must be 1 or more');
+    if (clean.kind === 'FREE_ITEM' && !clean.productId) problems.push('Choose the free item');
+    if (clean.kind === 'AMOUNT_OFF' && !whole(clean.amountMinor ?? 0, 1, 100_000_000_00)) problems.push('Give the amount taken off');
+    if (problems.length) throw new BadRequestException(problems.join('. '));
+    const saved = await this.dataSource.transaction(async (m) => {
+      if (clean.branchIds.length) {
+        const [{ n }] = (await m.query(`SELECT count(*)::int AS n FROM branch WHERE "tenantId" = $1 AND id = ANY($2)`, [ctx.tenantId, clean.branchIds])) as { n: number }[];
+        if (n !== clean.branchIds.length) throw new BadRequestException('A branch on this reward was not found');
+      }
+      if (clean.productId) {
+        const [{ n }] = (await m.query(`SELECT count(*)::int AS n FROM product WHERE "tenantId" = $1 AND id = $2`, [ctx.tenantId, clean.productId])) as { n: number }[];
+        if (n !== 1) throw new BadRequestException('The free item was not found');
+      }
+      const repo = m.getRepository(LoyaltyRewardEntity);
+      let row: LoyaltyRewardEntity;
+      if (id) {
+        const found = await repo.findOne({ where: { tenantId: ctx.tenantId, id, archivedAt: IsNull() } });
+        if (!found) throw new NotFoundException('Reward not found');
+        row = found;
+      } else row = repo.create({ tenantId: ctx.tenantId });
+      Object.assign(row, clean, { updatedBy: ctx.staffMemberId });
+      row = await repo.save(row);
+      await this.audit.record(ctx, { action: id ? 'loyalty.reward.update' : 'loyalty.reward.create', entityType: 'loyalty_reward', entityId: row.id, detail: clean }, m);
+      return row;
+    });
+    return { ...toTillReward(saved), description: saved.description, active: saved.active, sortOrder: saved.sortOrder };
+  }
+
+  async archiveReward(ctx: TenantContext, id: string): Promise<void> {
+    await this.dataSource.transaction(async (m) => {
+      const row = await m.findOne(LoyaltyRewardEntity, { where: { tenantId: ctx.tenantId, id, archivedAt: IsNull() } });
+      if (!row) throw new NotFoundException('Reward not found');
+      Object.assign(row, { archivedAt: new Date(), active: false, updatedBy: ctx.staffMemberId });
+      await m.save(row);
+      await this.audit.record(ctx, { action: 'loyalty.reward.archive', entityType: 'loyalty_reward', entityId: id, detail: { name: row.name } }, m);
     });
   }
 

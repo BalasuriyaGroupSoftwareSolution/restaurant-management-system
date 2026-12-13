@@ -279,4 +279,36 @@ runE2e('Loyalty v2: rules and expiry (e2e)', () => {
 
     await api().post(`/customers/${customerId}/loyalty/adjust`).set(as(owner, tenantId)).send({ points: -(start + 701), reason: 'Too much' }).expect(400);
   });
+  it('rewards catalogue: needs Advanced loyalty, checks the item, reaches the till, and a reward on a synced order takes its points', async () => {
+    const reward = { name: 'Free fried rice', kind: 'FREE_ITEM', pointsCost: 200, productId: rice };
+    await app.get(EntitlementsService).changeTenantFeature(owner.id, tenantId, 'loyalty.advanced_rewards', { status: 'SUSPENDED', source: 'GRANT', note: 'e2e' });
+    await api().post('/loyalty/rewards').set(as(owner, tenantId)).send(reward).expect(403);
+    await app.get(EntitlementsService).changeTenantFeature(owner.id, tenantId, 'loyalty.advanced_rewards', { status: 'ACTIVE', source: 'GRANT', note: 'e2e' });
+
+    await api().post('/loyalty/rewards').set(as(cashier, tenantId)).send(reward).expect(403);
+    await api().post('/loyalty/rewards').set(as(owner, tenantId)).send({ ...reward, productId: rivalProduct }).expect(400);
+    await api().post('/loyalty/rewards').set(as(owner, tenantId)).send({ name: 'Money off', kind: 'AMOUNT_OFF', pointsCost: 100 }).expect(400);
+    const made = (await api().post('/loyalty/rewards').set(as(owner, tenantId)).send(reward).expect(201)).body;
+    const off = (await api().post('/loyalty/rewards').set(as(owner, tenantId)).send({ name: 'LKR 500 off', kind: 'AMOUNT_OFF', pointsCost: 400, amountMinor: 50000, tierKeys: ['gold'] }).expect(201)).body;
+    expect(off).toMatchObject({ tierKeys: ['GOLD'], productId: null });
+    expect((await api().get('/loyalty/rewards').set(as(rival, rivalTenant)).expect(200)).body).toEqual([]);
+    await api().patch(`/loyalty/rewards/${made.id}`).set(as(rival, rivalTenant)).send(reward).expect(403); // no module there
+    await api().delete(`/loyalty/rewards/${made.id}`).set(as(rival, rivalTenant)).expect(404);
+
+    const feed = (await api().get('/sync/promotions').set('Authorization', till).expect(200)).body as { loyalty: { rewards?: { id: string }[] } };
+    expect(feed.loyalty.rewards?.map((r) => r.id)).toEqual([made.id, off.id]);
+
+    // The till sends an order that used the reward: 200 points go, with the reward's name on the ledger line.
+    const before = (await account()).points as number;
+    const o = order(70);
+    const used = { ...o, loyalty: { customerId, points: 200, pointValueMinor: 100, amountMinor: 135000, rewardId: made.id, rewardName: 'Free fried rice' } };
+    const r = calculateOrder(SRI_LANKA_PACK, orderTaxInput(used) as OrderInput);
+    await push({ ...used, netMinor: r.netMinor, taxMinor: r.taxMinor, totalMinor: r.totalMinor, discountMinor: r.discountMinor });
+    const after = await account();
+    expect(after.points).toBe(before - 200);
+    expect(after.history).toEqual(expect.arrayContaining([expect.objectContaining({ points: -200, note: 'Reward: Free fried rice' })]));
+
+    await api().delete(`/loyalty/rewards/${off.id}`).set(as(owner, tenantId)).expect(204);
+    expect((await api().get('/loyalty/rewards').set(as(owner, tenantId)).expect(200)).body.map((x: { id: string }) => x.id)).toEqual([made.id]);
+  });
 });

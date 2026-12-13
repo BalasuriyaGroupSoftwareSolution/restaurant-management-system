@@ -77,7 +77,7 @@ export function receiptDoc(order: PosOrder, o: ReceiptOptions): PrintDoc {
   const manualLines = order.lines.filter((x) => !x.voidedAt).reduce((s, l) => s + l.lineDiscountMinor, 0);
   // Loyalty points used (Stage 10).
   const points = order.loyalty?.amountMinor ?? 0;
-  if (order.loyalty && points > 0) parts.push({ kind: 'row', left: `Points used (${order.loyalty.points})`, right: `-${money(points)}` });
+  if (order.loyalty && points > 0) parts.push({ kind: 'row', left: order.loyalty.rewardName ? `${order.loyalty.rewardName} (${order.loyalty.points} points)` : `Points used (${order.loyalty.points})`, right: `-${money(points)}` });
   const orderDiscount = order.discountMinor - manualLines - promotions.reduce((s, a) => s + a.discountMinor, 0) - points;
   if (orderDiscount > 0) parts.push({ kind: 'row', left: 'Discount', right: `-${money(orderDiscount)}` });
   if (promotions.length) parts.push({ kind: 'row', left: 'You saved', right: money(order.discountMinor) });

@@ -18,15 +18,16 @@ import type {
   OrderPromotions,
   OrderLoyaltyRedemption,
   LoyaltyStatus,
+  RewardOption,
   PayInput,
   PosOrder,
   PosPayment,
   PosOrderLine,
   PosOrderStatus,
-} from '../../shared/orders.js';
   VoucherTaken,
-
+} from '../../shared/orders.js';
 import type { OrderVoucherUse } from '@dineflow/shared-types';
+
 /** Thrown for anything the cashier must fix; the message is shown on screen. */
 export class OrderError extends Error {
   constructor(
@@ -87,8 +88,8 @@ interface OrderRow {
   coupon_codes: string;
   excluded_promotions: string;
   loyalty: string | null;
-}
   vouchers?: string;
+}
 
 
 
@@ -401,8 +402,8 @@ export class OrderService {
       this.db.prepare(`UPDATE orders SET status = 'VOIDED', voided_by = ?, void_reason = ? WHERE id = ?`).run(by, why, order.id);
       const sent = order.lines.filter((l) => l.sentAt && !l.voidedAt);
       if (sent.length) this.addTickets(order.id, 'CANCEL', sent);
-      audit(this.db, 'order.voided', staff, { orderId, approvedBy: by, reason: why });
       this.db.prepare('DELETE FROM voucher_local_use WHERE order_id = ?').run(order.id);
+      audit(this.db, 'order.voided', staff, { orderId, approvedBy: by, reason: why });
     });
   }
 
@@ -468,9 +469,58 @@ export class OrderService {
     const used = order.loyalty?.points ?? 0;
     const maxPoints = Math.max(0, Math.min(points, Math.floor(this.loyaltyCapMinor(order) / rules.pointValueMinor)));
     const status = { points, tier: c.loyalty_tier, pointValueMinor: rules.pointValueMinor, minRedeemPoints: rules.minRedeemPoints, maxPoints };
-    if (this.ctx().promotions.paused) return { ...status, canUse: false, reason: 'Points cannot be used: this till has not reached the cloud for a day' };
-    if (maxPoints < rules.minRedeemPoints && used === 0) return { ...status, canUse: false, reason: `At least ${rules.minRedeemPoints} points are needed` };
-    return { ...status, canUse: true, reason: null };
+    const rewards = this.rewardOptions(order, points, c.loyalty_tier);
+    if (this.ctx().promotions.paused) return { ...status, rewards: rewards.map((r) => ({ ...r, usable: false, reason: 'Till out of touch with the cloud' })), canUse: false, reason: 'Points cannot be used: this till has not reached the cloud for a day' };
+    if (maxPoints < rules.minRedeemPoints && used === 0) return { ...status, rewards, canUse: false, reason: `At least ${rules.minRedeemPoints} points are needed` };
+    return { ...status, rewards, canUse: true, reason: null };
+  }
+
+  /**
+   * Rewards from the catalogue for this customer and order (loyalty v2).
+   * A free item must be on the order and takes off the price of one; an
+   * amount off is capped at what is left to pay. Points already used on the
+   * order are given back first, so they count towards the reward.
+   */
+  private rewardOptions(order: PosOrder, points: number, tier: string | null): RewardOption[] {
+    const ctx = this.ctx();
+    const rewards = ctx.promotions?.loyalty?.rewards ?? [];
+    if (rewards.length === 0) return [];
+    const total = calculateOrder(ctx.pack, orderTaxInput({ ...order, loyalty: null }) as OrderInput).totalMinor;
+    return rewards
+      .filter((r) => (r.branchIds.length === 0 || r.branchIds.includes(ctx.branchId)) && (r.tierKeys.length === 0 || (tier !== null && r.tierKeys.includes(tier.toUpperCase()))))
+      .map((r) => {
+        let value = 0;
+        let reason: string | null = null;
+        if (r.kind === 'FREE_ITEM') {
+          const prices = order.lines.filter((l) => l.productId === r.productId && !l.voidedAt && l.quantity > 0).map((l) => l.unitPriceMinor);
+          if (prices.length === 0) reason = 'Add the free item to the order first';
+          else value = Math.min(...prices);
+        } else value = r.amountMinor ?? 0;
+        value = Math.max(0, Math.min(value, total));
+        if (!reason && points < r.pointsCost) reason = `Needs ${r.pointsCost.toLocaleString()} points`;
+        if (!reason && value === 0) reason = 'Nothing left to pay';
+        return { id: r.id, name: r.name, pointsCost: r.pointsCost, valueMinor: value, usable: reason === null, reason };
+      });
+  }
+
+  private customerTier(customerId: string): string | null {
+    return (this.db.prepare('SELECT loyalty_tier FROM customer_cache WHERE id = ?').get(customerId) as { loyalty_tier: string | null } | undefined)?.loyalty_tier ?? null;
+  }
+
+  /** Uses the customer's points to buy a reward on this order (replaces any points already used). */
+  useReward(orderId: string, rewardId: string): PosOrder {
+    const staff = this.requireStaff(Permission.ORDER_TAKE);
+    this.sellable();
+    const order = this.editable(orderId);
+    const status = this.loyaltyStatus(orderId);
+    const reward = status.rewards?.find((r) => r.id === rewardId);
+    if (!reward) throw new OrderError('This reward is not available here');
+    if (!reward.usable) throw new OrderError(reward.reason ?? 'This reward cannot be used now');
+    const loyalty = { customerId: order.customerId!, points: reward.pointsCost, pointValueMinor: status.pointValueMinor, amountMinor: reward.valueMinor, rewardId: reward.id, rewardName: reward.name };
+    return this.write(order.id, 'order.points_changed', () => {
+      this.db.prepare('UPDATE orders SET loyalty = ? WHERE id = ?').run(JSON.stringify(loyalty), order.id);
+      audit(this.db, 'order.reward_used', staff, { orderId, customerId: order.customerId, rewardId, points: reward.pointsCost, amountMinor: reward.valueMinor });
+    });
   }
 
   /** Uses the customer's points as a discount on this order (0 takes them off). */
@@ -726,6 +776,33 @@ export class OrderService {
     return saved;
   }
 
+  /**
+   * Takes a voucher the till has already checked (online with the cloud, or
+   * against its offline copy) as a VOUCHER payment. The voucher use goes to
+   * the cloud with the order, which settles the balance once.
+   */
+  takeVoucher(orderId: string, t: VoucherTaken, onSaved?: (paymentId: string) => void): PosOrder {
+    const staff = this.requireStaff(Permission.VOUCHER_REDEEM);
+    const ctx = this.sellable();
+    const order = this.editable(orderId);
+    if (!ctx.shiftId) throw new OrderError('Open a shift first (Shift, then Open shift)');
+    if (order.lines.every((l) => l.voidedAt)) throw new OrderError('Add an item first');
+    if (order.payments.some((p) => p.status === 'PENDING')) throw new OrderError('A card payment is still waiting for the card provider. Check it before taking another payment.');
+    if ((order.vouchers ?? []).some((v) => v.code === t.code)) throw new OrderError('This voucher is already on this bill');
+    const due = OrderService.due(order);
+    if (!Number.isSafeInteger(t.amountMinor) || t.amountMinor <= 0 || t.amountMinor > due) throw new OrderError('The voucher amount must be more than 0 and not more than what is due');
+    const at = new Date(this.now()).toISOString();
+    const payment: PosPayment = { id: uuidv7(this.now()), method: 'VOUCHER', status: 'APPROVED', amountMinor: t.amountMinor, tenderedMinor: null, changeMinor: 0, reference: t.code, cardLast4: null, takenBy: staff, takenAt: at, shiftId: ctx.shiftId, refundOf: null };
+    const use: OrderVoucherUse = { code: t.code, kind: 'STORED_VALUE', paymentId: payment.id, amountMinor: t.amountMinor, mode: t.mode, reservationKey: t.reservationKey, appliedAt: at, appliedBy: staff, overrideBy: t.overrideBy, overrideReason: t.overrideReason };
+    return this.write(order.id, 'order.payment_added', () => {
+      this.insertPayment(order.id, payment);
+      this.db.prepare('UPDATE orders SET vouchers = ? WHERE id = ?').run(JSON.stringify([...(order.vouchers ?? []), use]), order.id);
+      onSaved?.(payment.id);
+      this.markPaidIfCovered(order.id, ctx.shiftId!);
+      audit(this.db, 'order.voucher_taken', staff, { orderId, code: formatMasked(t.code), amountMinor: t.amountMinor, mode: t.mode, overrideBy: t.overrideBy });
+    }, false);
+  }
+
   /** Asks the card provider again about a payment that got no answer. */
   async checkPendingCard(orderId: string): Promise<PosOrder> {
     this.requireStaff(Permission.PAYMENT_TAKE);
@@ -776,33 +853,8 @@ export class OrderService {
         });
       }
       this.db.prepare(`UPDATE orders SET status = 'REFUNDED', void_reason = ? WHERE id = ?`).run(why, order.id);
-  /**
-   * Takes a voucher the till has already checked (online with the cloud, or
-   * against its offline copy) as a VOUCHER payment. The voucher use goes to
-   * the cloud with the order, which settles the balance once.
-   */
-  takeVoucher(orderId: string, t: VoucherTaken, onSaved?: (paymentId: string) => void): PosOrder {
-    const staff = this.requireStaff(Permission.VOUCHER_REDEEM);
-    const ctx = this.sellable();
-    const order = this.editable(orderId);
-    if (!ctx.shiftId) throw new OrderError('Open a shift first (Shift, then Open shift)');
-    if (order.lines.every((l) => l.voidedAt)) throw new OrderError('Add an item first');
-    if (order.payments.some((p) => p.status === 'PENDING')) throw new OrderError('A card payment is still waiting for the card provider. Check it before taking another payment.');
-    if ((order.vouchers ?? []).some((v) => v.code === t.code)) throw new OrderError('This voucher is already on this bill');
-    const due = OrderService.due(order);
-    if (!Number.isSafeInteger(t.amountMinor) || t.amountMinor <= 0 || t.amountMinor > due) throw new OrderError('The voucher amount must be more than 0 and not more than what is due');
-    const at = new Date(this.now()).toISOString();
-    const payment: PosPayment = { id: uuidv7(this.now()), method: 'VOUCHER', status: 'APPROVED', amountMinor: t.amountMinor, tenderedMinor: null, changeMinor: 0, reference: t.code, cardLast4: null, takenBy: staff, takenAt: at, shiftId: ctx.shiftId, refundOf: null };
-    const use: OrderVoucherUse = { code: t.code, kind: 'STORED_VALUE', paymentId: payment.id, amountMinor: t.amountMinor, mode: t.mode, reservationKey: t.reservationKey, appliedAt: at, appliedBy: staff, overrideBy: t.overrideBy, overrideReason: t.overrideReason };
-    return this.write(order.id, 'order.payment_added', () => {
-      this.insertPayment(order.id, payment);
-      this.db.prepare('UPDATE orders SET vouchers = ? WHERE id = ?').run(JSON.stringify([...(order.vouchers ?? []), use]), order.id);
-      onSaved?.(payment.id);
-      this.markPaidIfCovered(order.id, ctx.shiftId!);
-      audit(this.db, 'order.voucher_taken', staff, { orderId, code: formatMasked(t.code), amountMinor: t.amountMinor, mode: t.mode, overrideBy: t.overrideBy });
-    }, false);
-  }
-
+      // Vouchers paid with get their value back (the cloud does the same when the refund syncs).
+      this.db.prepare('DELETE FROM voucher_local_use WHERE order_id = ?').run(order.id);
       audit(this.db, 'order.refunded', staff, { orderId, approvedBy: by, reason: why });
     }, false);
   }
@@ -853,8 +905,6 @@ export class OrderService {
     const paid = (this.db.prepare(`SELECT coalesce(sum(amount_minor), 0) AS p FROM payments WHERE order_id = ? AND status = 'APPROVED'`).get(orderId) as { p: number }).p;
     if (paid >= total) {
       this.db.prepare(`UPDATE orders SET status = 'PAID', paid_at = ?, shift_id = ? WHERE id = ?`).run(new Date(this.now()).toISOString(), shiftId, orderId);
-      // Vouchers paid with get their value back (the cloud does the same when the refund syncs).
-      this.db.prepare('DELETE FROM voucher_local_use WHERE order_id = ?').run(order.id);
     }
   }
 
@@ -1060,6 +1110,13 @@ export class OrderService {
       this.db.prepare('UPDATE orders SET loyalty = NULL WHERE id = ?').run(orderId);
       return;
     }
+    if (used.rewardId) {
+      // A reward stays only while it can still be used: same value, and still allowed (item still on the order, enough points).
+      const now = this.rewardOptions(order, this.loyaltyAvailable(used.customerId, orderId), this.customerTier(used.customerId)).find((r) => r.id === used.rewardId);
+      if (!now?.usable) this.db.prepare('UPDATE orders SET loyalty = NULL WHERE id = ?').run(orderId);
+      else if (now.valueMinor !== used.amountMinor) this.db.prepare('UPDATE orders SET loyalty = ? WHERE id = ?').run(JSON.stringify({ ...used, amountMinor: Math.min(used.amountMinor, now.valueMinor) }), orderId);
+      return;
+    }
     const most = Math.min(used.points, this.loyaltyAvailable(used.customerId, orderId), Math.floor(this.loyaltyCapMinor(order) / used.pointValueMinor));
     const points = most >= rules.minRedeemPoints ? most : 0;
     if (points === used.points) return;
@@ -1218,6 +1275,7 @@ function toOrder(r: OrderRow, lines: LineRow[], payments: PaymentRow[], tickets:
     invoiceRequest: r.invoice_request ? (JSON.parse(r.invoice_request) as InvoiceRequest) : null,
     promotions: r.promotions ? (JSON.parse(r.promotions) as OrderPromotions) : null,
     loyalty: r.loyalty ? (JSON.parse(r.loyalty) as OrderLoyaltyRedemption) : null,
+    vouchers: JSON.parse(r.vouchers ?? '[]') as OrderVoucherUse[],
     payments: payments.map((p) => ({
       id: p.id,
       method: p.method,
@@ -1258,7 +1316,6 @@ function toOrder(r: OrderRow, lines: LineRow[], payments: PaymentRow[], tickets:
     })),
   };
 }
-    vouchers: JSON.parse(r.vouchers ?? '[]') as OrderVoucherUse[],
 
 /** A voucher code for logs and receipts: only the last 4 characters show. */
 export function formatMasked(code: string): string {

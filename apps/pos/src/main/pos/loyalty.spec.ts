@@ -98,6 +98,41 @@ describe('Loyalty points on the till', () => {
     pos.close();
   });
 
+  it('rewards catalogue: a free item needs the item on the order and enough points; it is checked again when the order changes', async () => {
+    const { pos, cloud, customer, clock } = await tillWithPoints(500);
+    cloud.loyalty = {
+      ...RULES,
+      rewards: [
+        { id: 'rw-tea', name: 'Free fried rice', kind: 'FREE_ITEM', pointsCost: 150, productId: 'p-fried-rice', amountMinor: null, branchIds: [], tierKeys: [] },
+        { id: 'rw-1000', name: 'LKR 1,000 off', kind: 'AMOUNT_OFF', pointsCost: 900, productId: null, amountMinor: 100000, branchIds: [], tierKeys: [] },
+        { id: 'rw-vip', name: 'VIP only', kind: 'AMOUNT_OFF', pointsCost: 100, productId: null, amountMinor: 5000, branchIds: [], tierKeys: ['VIP'] },
+      ],
+    };
+    clock.now += 60_000;
+    await pos.pullMenu();
+    let order = pos.orders.create({ channel: 'TAKEAWAY', customerId: customer.id });
+    order = pos.orders.addLine(order.id, { productId: 'p-biryani', quantity: 1 });
+    let rewards = pos.orders.loyaltyStatus(order.id).rewards!;
+    // The VIP reward is not for a GOLD customer.
+    expect(rewards.map((r) => r.id)).toEqual(['rw-tea', 'rw-1000']);
+    expect(rewards[0]).toMatchObject({ usable: false, reason: 'Add the free item to the order first' });
+    expect(rewards[1]).toMatchObject({ usable: false, reason: 'Needs 900 points' });
+    expect(() => pos.orders.useReward(order.id, 'rw-tea')).toThrow(/Add the free item/);
+
+    order = pos.orders.addLine(order.id, { productId: 'p-fried-rice', quantity: 2 });
+    const tea = order.lines.find((l) => l.productId === 'p-fried-rice')!;
+    rewards = pos.orders.loyaltyStatus(order.id).rewards!;
+    expect(rewards[0]).toMatchObject({ usable: true, valueMinor: tea.unitPriceMinor });
+    order = pos.orders.useReward(order.id, 'rw-tea');
+    expect(order.loyalty).toEqual({ customerId: customer.id, points: 150, pointValueMinor: 100, amountMinor: tea.unitPriceMinor, rewardId: 'rw-tea', rewardName: 'Free fried rice' });
+    expect(cloudTotals(order)).toMatchObject({ totalMinor: order.totalMinor, taxMinor: order.taxMinor });
+
+    // The fried rice is taken off the order: the reward goes too.
+    order = await pos.orders.voidLine(order.id, tea.id, 'Customer changed mind');
+    expect(order.loyalty).toBeNull();
+    pos.close();
+  });
+
   it('takes points off when the customer leaves the order, and lowers them when the order gets smaller', async () => {
     const { pos, customer } = await tillWithPoints(2000);
     let order = pos.orders.create({ channel: 'TAKEAWAY', customerId: customer.id });

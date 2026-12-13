@@ -198,6 +198,57 @@ export class AdjustmentsQuery {
   status?: string;
 }
 
+export class LoyaltyRewardDto {
+  @IsString()
+  @Length(1, 60)
+  name!: string;
+
+  @IsOptional()
+  @IsString()
+  @Length(0, 200)
+  description?: string;
+
+  @IsIn(['FREE_ITEM', 'AMOUNT_OFF'])
+  kind!: 'FREE_ITEM' | 'AMOUNT_OFF';
+
+  @IsInt()
+  @Min(1)
+  @Max(10_000_000)
+  pointsCost!: number;
+
+  @IsOptional()
+  @ValidateIf((_o, v) => v !== null)
+  @Matches(ID)
+  productId?: string | null;
+
+  @IsOptional()
+  @ValidateIf((_o, v) => v !== null)
+  @IsInt()
+  @Min(1)
+  amountMinor?: number | null;
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(100)
+  @Matches(ID, { each: true })
+  branchIds?: string[];
+
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsString({ each: true })
+  @Length(1, 24, { each: true })
+  tierKeys?: string[];
+
+  @IsOptional()
+  @IsBoolean()
+  active?: boolean;
+
+  @IsOptional()
+  @IsInt()
+  sortOrder?: number;
+}
+
 /** Loyalty programme settings, reports, and each customer's points. */
 @Controller()
 export class LoyaltyController {
@@ -272,5 +323,31 @@ export class LoyaltyController {
   @TenantPermission(Permission.LOYALTY_MANAGE)
   cancelAdjustment(@CurrentTenant() ctx: TenantContext, @Param('id') id: string) {
     return this.loyalty.cancelAdjustment(ctx, id);
+  }
+
+  /** Rewards catalogue: free items or amounts off, bought with points on the till. */
+  @Get('loyalty/rewards')
+  @TenantPermission(Permission.CUSTOMER_VIEW)
+  rewards(@CurrentTenant() ctx: TenantContext) {
+    return this.loyalty.listRewards(ctx);
+  }
+
+  @Post('loyalty/rewards')
+  @TenantFeature([FeatureKey.LOYALTY_ADVANCED_REWARDS], Permission.LOYALTY_MANAGE)
+  createReward(@CurrentTenant() ctx: TenantContext, @Body() dto: LoyaltyRewardDto) {
+    return this.loyalty.saveReward(ctx, null, dto);
+  }
+
+  @Patch('loyalty/rewards/:id')
+  @TenantFeature([FeatureKey.LOYALTY_ADVANCED_REWARDS], Permission.LOYALTY_MANAGE)
+  updateReward(@CurrentTenant() ctx: TenantContext, @Param('id') id: string, @Body() dto: LoyaltyRewardDto) {
+    return this.loyalty.saveReward(ctx, id, dto);
+  }
+
+  @Delete('loyalty/rewards/:id')
+  @HttpCode(204)
+  @TenantPermission(Permission.LOYALTY_MANAGE)
+  async archiveReward(@CurrentTenant() ctx: TenantContext, @Param('id') id: string) {
+    await this.loyalty.archiveReward(ctx, id);
   }
 }

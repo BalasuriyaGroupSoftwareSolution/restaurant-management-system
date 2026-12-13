@@ -24,6 +24,18 @@ export interface LoyaltyStatus {
   minRedeemPoints: number;
   /** Most points this order can take now. */
   maxPoints: number;
+  /** Rewards from the rewards catalogue this customer could buy (loyalty v2). Missing on older tills. */
+  rewards?: RewardOption[];
+}
+
+/** A reward as the till shows it: what it costs, what it takes off this order, and whether it can be used now. */
+export interface RewardOption {
+  id: string;
+  name: string;
+  pointsCost: number;
+  valueMinor: number;
+  usable: boolean;
+  reason: string | null;
 }
 
 /** Someone with more rights approving an action with their PIN (e.g. a manager for a void). */

@@ -64,8 +64,14 @@ export function orderSnapshotProblem(p: unknown, aggregateId: string): string | 
     const l = o.loyalty as Record<string, unknown>;
     if (typeof l !== 'object' || !isStr(l.customerId, 36)) return 'loyalty';
     if (!isInt(l.points, 1) || !isInt(l.pointValueMinor, 1) || !isInt(l.amountMinor)) return 'loyalty amounts';
-    // Never more discount than the points are worth.
-    if ((l.amountMinor as number) > (l.points as number) * (l.pointValueMinor as number)) return 'loyalty.amountMinor';
+    if (l.rewardId !== undefined && l.rewardId !== null) {
+      // A reward from the rewards catalogue (loyalty v2): its value is set by the restaurant, not by the points.
+      if (!isStr(l.rewardId, 12)) return 'loyalty.rewardId';
+      if (l.rewardName !== undefined && l.rewardName !== null && !isStr(l.rewardName, 60)) return 'loyalty.rewardName';
+    } else if ((l.amountMinor as number) > (l.points as number) * (l.pointValueMinor as number)) {
+      // Never more discount than the points are worth.
+      return 'loyalty.amountMinor';
+    }
   }
   // Payments arrive from Stage 8 tills; older tills do not send them.
   if (o.payments !== undefined) {

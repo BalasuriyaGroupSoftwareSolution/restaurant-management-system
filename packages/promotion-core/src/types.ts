@@ -300,7 +300,10 @@ export interface PromotionFeed {
   /** Issued unique coupon codes of these promotions, by code (uses as the cloud counts them). */
   coupons?: Record<string, IssuedCoupon>;
   /** The loyalty programme, when it is switched on (same shape as shared-types LoyaltyRules). */
-  loyalty?: { enabled: boolean; spendPerPointMinor: number; pointValueMinor: number; minRedeemPoints: number; maxRedeemBp: number } | null;
+  loyalty?: { enabled: boolean; spendPerPointMinor: number; pointValueMinor: number; minRedeemPoints: number; maxRedeemBp: number;
+    /** Rewards bought with points (loyalty v2, Advanced loyalty only). */
+    rewards?: { id: string; name: string; kind: 'FREE_ITEM' | 'AMOUNT_OFF'; pointsCost: number; productId: string | null; amountMinor: number | null; branchIds: string[]; tierKeys: string[] }[];
+  } | null;
   serverTime: string;
 }
 
