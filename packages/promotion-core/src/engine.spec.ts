@@ -435,6 +435,11 @@ describe('Every promotion type', () => {
     });
     expect(evaluatePromotions([loyal], [tea], who([], 5, false)).skipped[0]?.reason).toBe('NOT_LOYALTY_MEMBER');
     expect(evaluatePromotions([loyal], [tea], who([], 5, true)).totalDiscountMinor).toBe(1250);
+    // Tier benefit: only customers in the named tiers (any letter case on the customer).
+    const gold = promo('gold', orderOff(1000), { type: 'LOYALTY_MEMBER', loyaltyTiers: ['GOLD'] });
+    expect(evaluatePromotions([gold], [tea], { ...CTX, customer: null }).skipped[0]?.reason).toBe('CUSTOMER_NEEDED');
+    expect(evaluatePromotions([gold], [tea], { ...CTX, customer: { id: 'c1', segments: [], previousOrders: 1, loyaltyMember: true, loyaltyTier: 'SILVER' } }).skipped[0]?.reason).toBe('NOT_THIS_TIER');
+    expect(evaluatePromotions([gold], [tea], { ...CTX, customer: { id: 'c1', segments: [], previousOrders: 1, loyaltyMember: true, loyaltyTier: 'gold' } }).totalDiscountMinor).toBe(2500);
   });
 
   it('coupon promotions need the code (any letter case)', () => {

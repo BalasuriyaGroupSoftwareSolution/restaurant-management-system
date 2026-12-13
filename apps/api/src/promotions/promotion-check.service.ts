@@ -102,7 +102,7 @@ export class PromotionCheckService {
         weekday: promos.weekday,
         branchId: row.branchId,
         // The customer's groups as the cloud knows them now (before this order counts). A till with older groups shows up as "differs" for review.
-        customer: row.customerId ? { id: row.customerId, segments: await this.intelligence.segmentsOf(row.tenantId, row.customerId, m), previousOrders, loyaltyMember: await this.loyalty.isMember(row.tenantId, row.customerId, m) } : null,
+        customer: row.customerId ? { id: row.customerId, segments: await this.intelligence.segmentsOf(row.tenantId, row.customerId, m), previousOrders, ...(await this.loyalty.promotionFacts(row.tenantId, row.customerId, m)) } : null,
         couponCodes: promos.couponCodes,
         coupons: await this.coupons.forCheck(m, row.tenantId, promos.couponCodes ?? []),
       }, rewardPrices);

@@ -217,4 +217,20 @@ describe('Loyalty points on the till', () => {
     expect(order.promotions?.applied[0]).toMatchObject({ promotionId: 'promo-members' });
     t.pos.close();
   });
+  it('tier benefit: a promotion for Gold applies only once the customer is Gold, offline from the cached tier', async () => {
+    const t = await setUpSellingTill();
+    t.cloud.promotions = [{ ...WELCOME, id: 'promo-gold', name: 'Gold 10%', type: 'CUSTOMER', uniqueCoupons: false, loyaltyTiers: ['GOLD'] }];
+    await t.pos.pullMenu();
+    const { customer } = await t.pos.saveCustomer({ name: 'Nadeesha Silva', phone: '077 333 4455' });
+    t.cloud.editCustomer('0773334455', { loyaltyPoints: 50, loyaltyTier: 'SILVER' });
+    await t.pos.pullMenu();
+    let order = t.pos.orders.create({ channel: 'TAKEAWAY', customerId: customer.id });
+    order = t.pos.orders.addLine(order.id, { productId: 'p-biryani', quantity: 1 });
+    expect(order.promotions?.applied).toHaveLength(0);
+    t.cloud.editCustomer('0773334455', { loyaltyTier: 'GOLD' });
+    await t.pos.pullMenu();
+    order = t.pos.orders.addLine(order.id, { productId: 'p-biryani', quantity: 1 });
+    expect(order.promotions?.applied[0]).toMatchObject({ promotionId: 'promo-gold' });
+    t.pos.close();
+  });
 });

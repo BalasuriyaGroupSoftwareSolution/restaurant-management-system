@@ -1,7 +1,6 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { CouponEntity } from './entities/coupon.entity.js';
 import { CouponsService } from './coupons.service.js';
-import { LoyaltyAccountEntity } from '../loyalty/entities/loyalty.entities.js';
 import { CustomerIntelligenceService } from '../customers/customer-intelligence.service.js';
 import { DataSource, In, IsNull, type EntityManager } from 'typeorm';
 import {
@@ -17,7 +16,9 @@ import {
   type PromotionUsage,
 } from '@dineflow/promotion-core';
 import { calculateOrder } from '@dineflow/tax-core';
-import { Permission, PRODUCT_ITSELF } from '@dineflow/shared-types';
+import { FeatureKey, Permission, PRODUCT_ITSELF } from '@dineflow/shared-types';
+import { EntitlementsService } from '../entitlements/entitlements.service.js';
+import { LoyaltyService } from '../loyalty/loyalty.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { TaxPackService } from '../catalog/tax/tax-pack.service.js';
 import { BranchProductEntity } from '../catalog/entities/branch-product.entity.js';
@@ -54,6 +55,7 @@ const RULE_FIELDS = [
   'segments',
   'firstPurchaseOnly',
   'loyaltyMembersOnly',
+  'loyaltyTiers',
   'couponCode',
   'uniqueCoupons',
   'maxRedemptions',
@@ -82,6 +84,7 @@ export function toDefinition(p: PromotionEntity): PromotionDefinition {
     segments: p.segments,
     firstPurchaseOnly: p.firstPurchaseOnly,
     loyaltyMembersOnly: p.loyaltyMembersOnly,
+    loyaltyTiers: p.loyaltyTiers ?? [],
     couponCode: p.couponCode,
     uniqueCoupons: p.uniqueCoupons,
     maxRedemptions: p.maxRedemptions,
@@ -110,6 +113,7 @@ function cleanInput(dto: PromotionInputDto) {
     segments: [...new Set(dto.segments.map((s) => s.trim().toUpperCase()).filter(Boolean))].sort(),
     firstPurchaseOnly: dto.firstPurchaseOnly,
     loyaltyMembersOnly: dto.loyaltyMembersOnly,
+    loyaltyTiers: [...new Set((dto.loyaltyTiers ?? []).map((s) => s.trim().toUpperCase()).filter(Boolean))].sort(),
     couponCode: blankToNull(dto.couponCode)?.toUpperCase() ?? null,
     uniqueCoupons: dto.uniqueCoupons ?? false,
     maxRedemptions: dto.maxRedemptions ?? null,
@@ -186,6 +190,8 @@ export class PromotionsService {
     private readonly packs: TaxPackService,
     private readonly intelligence: CustomerIntelligenceService,
     private readonly coupons: CouponsService,
+    private readonly entitlements: EntitlementsService,
+    private readonly loyalty: LoyaltyService,
   ) {}
 
   private repo(m: EntityManager = this.dataSource.manager) {
@@ -430,7 +436,7 @@ export class PromotionsService {
     const others = dto.withActive ? (await this.repo().find({ where: { tenantId, status: PromotionStatus.Active, archivedAt: IsNull() } })).filter((p) => p.id !== draft.id).map(toDefinition) : [];
     const ids = [draft.id, ...others.map((o) => o.id)];
     const usage = await this.engineUsage(tenantId, ids, customer?.id ?? null);
-    const ctxt = { ...moment, branchId: branch.id, customer: customer ? { id: customer.id, segments: await this.intelligence.segmentsOf(tenantId, customer.id), previousOrders, loyaltyMember: await this.dataSource.getRepository(LoyaltyAccountEntity).exists({ where: { tenantId, customerId: customer.id } }) } : null, couponCodes: dto.couponCodes ?? [], coupons: await this.coupons.forCheck(this.dataSource.manager, tenantId, dto.couponCodes ?? []), usage };
+    const ctxt = { ...moment, branchId: branch.id, customer: customer ? { id: customer.id, segments: await this.intelligence.segmentsOf(tenantId, customer.id), previousOrders, ...(await this.loyalty.promotionFacts(tenantId, customer.id)) } : null, couponCodes: dto.couponCodes ?? [], coupons: await this.coupons.forCheck(this.dataSource.manager, tenantId, dto.couponCodes ?? []), usage };
 
     // Like the till: add the free items the engine asks for, then work it out again.
     let result = evaluatePromotions([draft, ...others], lines, ctxt, rewardPrices);
@@ -494,6 +500,8 @@ export class PromotionsService {
       throw new ForbiddenException('Branch staff can only make promotions for their own branch');
     }
     const tenantId = ctx.tenantId;
+    // Tier benefits need the loyalty tiers module.
+    if (input.loyaltyTiers.length) await this.entitlements.assert(tenantId, FeatureKey.LOYALTY_TIERS);
     const targets = allTargets(input.reward);
     const productIds = [...new Set(targets.map((t) => t.productId).filter((x): x is string => !!x))];
     const variantIds = [...new Set(targets.map((t) => t.variantId).filter((x): x is string => !!x))];

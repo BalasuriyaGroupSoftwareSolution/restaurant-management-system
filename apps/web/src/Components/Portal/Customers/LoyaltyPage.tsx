@@ -8,6 +8,9 @@ import { LoyaltyRulesPanel } from './LoyaltyRulesPanel';
 import { FeatureGate } from '../Modules/FeatureGate';
 import { LoyaltyApprovalsPanel } from './LoyaltyApprovalsPanel';
 import { LoyaltyRewardsPanel } from './LoyaltyRewardsPanel';
+import { Link } from 'react-router-dom';
+import { PORTAL_ROUTES } from '../Routes/definitions/portal-routes.def';
+import { useHasFeature } from '../Modules/features';
 import './Customers.scss';
 
 interface Tier {
@@ -94,6 +97,28 @@ export const LoyaltyPage = () => {
       .catch((e: unknown) => setError(e instanceof Error ? e.message : String(e)));
   }, [tenantId]);
   useEffect(load, [load]);
+
+  // Tier benefits: promotions and rewards limited to each tier (loyalty v2). Optional: staff without those rights see none.
+  const tiersOn = useHasFeature('loyalty.tiers');
+  const [benefits, setBenefits] = useState<Record<string, string[]>>({});
+  useEffect(() => {
+    if (!tenantId || !tiersOn) return;
+    let live = true;
+    void Promise.all([
+      dfApi<{ items: { name: string; state: string; loyaltyTiers?: string[] }[] }>('get', '/promotions?limit=100', tenantId).catch(() => ({ items: [] })),
+      dfApi<{ name: string; active: boolean; tierKeys: string[] }[]>('get', '/loyalty/rewards', tenantId).catch(() => []),
+    ]).then(([promos, rewards]) => {
+      if (!live) return;
+      const out: Record<string, string[]> = {};
+      const add = (k: string, label: string) => (out[k] = [...(out[k] ?? []), label]);
+      for (const p of promos.items) if (p.state === 'ACTIVE' || p.state === 'SCHEDULED') for (const k of p.loyaltyTiers ?? []) add(k, p.name);
+      for (const w of rewards) if (w.active) for (const k of w.tierKeys) add(k, `Reward: ${w.name}`);
+      setBenefits(out);
+    });
+    return () => {
+      live = false;
+    };
+  }, [tenantId, tiersOn]);
 
   const save = async () => {
     if (!form || !tenantId) return;
@@ -204,7 +229,17 @@ export const LoyaltyPage = () => {
 
       <Panel
         title="Tiers"
-        description="Optional. A customer is put in the highest tier their spending in the last 365 days reaches, every night and after each order. A tier can earn points faster."
+        description={
+          <>
+            Optional. A customer is put in the highest tier their spending in the last 365 days reaches, every night and after each order. A tier can earn points faster.
+            {tiersOn && (
+              <>
+                {' '}
+                For a tier discount or free item, <Link to={`/${PORTAL_ROUTES.PROMOTION_NEW}`}>make a promotion</Link> and tick the tier under who it is for.
+              </>
+            )}
+          </>
+        }
         actions={
           <button type="button" className="btn btn-outline btn-sm" disabled={form.tiers.length >= 10} onClick={() => set({ tiers: [...form.tiers, { key: '', name: '', minSpend: '', rate: '1' }] })}>
             <Plus size={16} />
@@ -223,6 +258,7 @@ export const LoyaltyPage = () => {
                 <th>Spend in 365 days ({currency})</th>
                 <th>Points rate (x)</th>
                 <th className="num">Members</th>
+                {tiersOn && <th>Benefits</th>}
                 <th />
               </tr>
             </thead>
@@ -239,6 +275,11 @@ export const LoyaltyPage = () => {
                     <input aria-label={`Tier ${i + 1} rate`} inputMode="decimal" value={t.rate} onChange={(e) => setTier(i, { rate: e.target.value })} />
                   </td>
                   <td className="num">{report.byTier.find((b) => b.key === t.key)?.members ?? 0}</td>
+                  {tiersOn && (
+                    <td className="small">
+                      {(benefits[t.key] ?? []).length ? (benefits[t.key] ?? []).join(' · ') : <span className="muted">Points rate only</span>}
+                    </td>
+                  )}
                   <td className="num">
                     <button type="button" className="btn btn-outline btn-sm" aria-label={`Remove tier ${i + 1}`} onClick={() => set({ tiers: form.tiers.filter((_, j) => j !== i) })}>
                       <Trash2 size={14} />

@@ -19,6 +19,7 @@ import { PromotionsModule } from '../src/promotions/promotions.module.js';
 import { LoyaltyModule } from '../src/loyalty/loyalty.module.js';
 import { SyncModule } from '../src/sync/sync.module.js';
 import type { UserEntity } from '../src/user-domain/user/entities/user.entity.js';
+import { EntitlementsService } from '../src/entitlements/entitlements.service.js';
 import { as, createTestApp, makeUser, pairTerminal, runE2e, setUpTenant } from './e2e-helpers.js';
 
 let seq = 0;
@@ -266,6 +267,31 @@ runE2e('Loyalty points and coupons (e2e)', () => {
     expect(a.tier).toEqual({ key: 'GOLD', name: 'Gold' });
     await push(order(14)); // 13 points x 1.5
     expect((await account()).history[0]).toMatchObject({ kind: 'EARN', points: 19 });
+  });
+
+  it('tier benefit: a promotion limited to Gold needs the tiers module, applies only to Gold customers, and reaches the till', async () => {
+    const gold = {
+      name: 'Gold 10%', description: null, type: 'CUSTOMER', priority: 0, stacking: 'COMBINE', branchIds: [], startsOn: null, endsOn: null, startTime: null, endTime: null, days: [],
+      minOrderMinor: null, customerIds: [], segments: [], firstPurchaseOnly: false, loyaltyMembersOnly: false, loyaltyTiers: ['gold'], couponCode: null, uniqueCoupons: false,
+      maxRedemptions: null, maxPerCustomer: null, budgetMinor: null, reward: { kind: 'DISCOUNT', scope: 'ORDER', targets: [], percentBp: 1000 },
+    };
+    const entitlements = app.get(EntitlementsService);
+    await entitlements.changeTenantFeature(owner.id, tenantId, 'loyalty.tiers', { status: 'SUSPENDED', source: 'GRANT', note: 'e2e' });
+    await api().post('/promotions').set(as(owner, tenantId)).send(gold).expect(403);
+    await entitlements.changeTenantFeature(owner.id, tenantId, 'loyalty.tiers', { status: 'ACTIVE', source: 'GRANT', note: 'e2e' });
+    const made = (await api().post('/promotions').set(as(owner, tenantId)).send(gold).expect(201)).body;
+    expect(made.loyaltyTiers).toEqual(['GOLD']);
+
+    // The customer is Gold (previous test): the preview gives the discount; with no customer it does not.
+    const preview = (customer: string | null) => api().post('/promotions/preview').set(as(owner, tenantId)).send({ promotion: gold, lines: [{ productId: rice, quantity: 1 }], customerId: customer }).expect(201);
+    expect((await preview(customerId)).body.applied).toHaveLength(1);
+    expect((await preview(null)).body.skipped[0]).toMatchObject({ reason: 'CUSTOMER_NEEDED' });
+
+    await api().post(`/promotions/${made.id}/submit`).set(as(owner, tenantId)).expect(201);
+    await api().post(`/promotions/${made.id}/approve`).set(as(owner, tenantId)).expect(201);
+    expect((await feed()).promotions.find((p) => p.id === made.id)?.loyaltyTiers).toEqual(['GOLD']);
+    // Archived so the later tests' totals stay as they were.
+    await api().post(`/promotions/${made.id}/end`).set(as(owner, tenantId)).expect(201);
   });
 
   it('a refund gives back the points used and takes back the points earned, once', async () => {

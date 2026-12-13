@@ -319,6 +319,7 @@ function eligibility(p: PromotionDefinition, ctx: PromotionContext, menuTotal: n
     if (p.segments?.length && !p.segments.some((s) => customer.segments.includes(s))) return 'NOT_THIS_CUSTOMER';
     if (p.firstPurchaseOnly && customer.previousOrders > 0) return 'NOT_FIRST_PURCHASE';
     if (p.loyaltyMembersOnly && !customer.loyaltyMember) return 'NOT_LOYALTY_MEMBER';
+    if (p.loyaltyTiers?.length && !(customer.loyaltyTier && p.loyaltyTiers.includes(customer.loyaltyTier.toUpperCase()))) return 'NOT_THIS_TIER';
   }
   const usage = ctx.usage?.[p.id];
   if (p.maxRedemptions && (usage?.total ?? 0) >= p.maxRedemptions) return 'LIMIT_REACHED';

@@ -76,6 +76,10 @@ export class PromotionEntity extends TenantOwnedEntity {
   @Column({ type: 'boolean', default: false })
   loyaltyMembersOnly!: boolean;
 
+  /** Only customers in these loyalty tiers (tier benefits, loyalty v2). Upper-case codes; empty = any customer. */
+  @Column({ type: 'varchar', length: 24, array: true, default: () => "'{}'" })
+  loyaltyTiers!: string[];
+
   /** Upper case. Unique per tenant among promotions not archived. */
   @Column({ type: 'varchar', length: 32, nullable: true })
   couponCode!: string | null;

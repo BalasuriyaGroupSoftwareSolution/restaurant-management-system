@@ -83,6 +83,14 @@ export class PromotionInputDto {
   @IsBoolean()
   loyaltyMembersOnly!: boolean;
 
+  /** Tier benefits: only customers in these loyalty tiers. Missing = any. */
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(10)
+  @IsString({ each: true })
+  @Length(1, 24, { each: true })
+  loyaltyTiers?: string[];
+
   @IsOptional()
   @IsString()
   @MaxLength(32)

@@ -652,6 +652,12 @@ export class LoyaltyService {
     return new Map(rows.map((r) => [r.customerId, { points: r.points, tier: r.tier }]));
   }
 
+  /** What promotions need to know about a customer's loyalty: in the programme, and which tier (tier benefits). */
+  async promotionFacts(tenantId: string, customerId: string, m: EntityManager = this.dataSource.manager): Promise<{ loyaltyMember: boolean; loyaltyTier: string | null }> {
+    const a = await m.findOne(LoyaltyAccountEntity, { where: { tenantId, customerId }, select: { id: true, tier: true } });
+    return { loyaltyMember: !!a, loyaltyTier: a?.tier ?? null };
+  }
+
   async isMember(tenantId: string, customerId: string, m: EntityManager = this.dataSource.manager): Promise<boolean> {
     return m.exists(LoyaltyAccountEntity, { where: { tenantId, customerId } });
   }

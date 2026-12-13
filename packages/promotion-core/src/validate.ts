@@ -90,5 +90,5 @@ export function promotionProblems(p: PromotionDefinition): string[] {
 
 /** Does the promotion depend on who the customer is? */
 export function needsCustomer(p: PromotionDefinition): boolean {
-  return !!(p.customerIds?.length || p.segments?.length || p.firstPurchaseOnly || p.loyaltyMembersOnly);
+  return !!(p.customerIds?.length || p.segments?.length || p.firstPurchaseOnly || p.loyaltyMembersOnly || p.loyaltyTiers?.length);
 }

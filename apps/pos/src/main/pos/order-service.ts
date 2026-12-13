@@ -1182,8 +1182,9 @@ export class OrderService {
     if (!customerId) return null;
     const c = this.db.prepare('SELECT paid_orders, segments FROM customer_cache WHERE id = ?').get(customerId) as { paid_orders: number | null; segments: string } | undefined;
     const local = (this.db.prepare(`SELECT count(*) AS n FROM orders WHERE customer_id = ? AND status = 'PAID' AND id <> ?`).get(customerId, orderId) as { n: number }).n;
-    const member = (this.db.prepare('SELECT loyalty_points FROM customer_cache WHERE id = ?').get(customerId) as { loyalty_points: number | null } | undefined)?.loyalty_points;
-    return { id: customerId, segments: JSON.parse(c?.segments ?? '[]') as string[], previousOrders: Math.max(c?.paid_orders ?? 0, local), loyaltyMember: member !== null && member !== undefined };
+    const loyalty = this.db.prepare('SELECT loyalty_points, loyalty_tier FROM customer_cache WHERE id = ?').get(customerId) as { loyalty_points: number | null; loyalty_tier: string | null } | undefined;
+    const member = loyalty?.loyalty_points;
+    return { id: customerId, segments: JSON.parse(c?.segments ?? '[]') as string[], previousOrders: Math.max(c?.paid_orders ?? 0, local), loyaltyMember: member !== null && member !== undefined, loyaltyTier: loyalty?.loyalty_tier ?? null };
   }
 
   /** Issued coupon codes with their uses: the cloud's count, plus this till's paid orders since the list came. */

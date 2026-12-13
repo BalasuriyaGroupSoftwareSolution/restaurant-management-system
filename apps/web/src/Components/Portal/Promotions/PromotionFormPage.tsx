@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, Plus, Trash2, X } from 'lucide-react';
 import { promotionProblems, type PromotionReward, type PromotionTarget, type PromotionType } from '@dineflow/promotion-core';
+import { useHasFeature } from '../Modules/features';
 import { dfApi } from '../../../API/dineflowApi';
 import { useTenantBranch } from '../BackOffice/useTenantBranch';
 import { ErrorBanner, Field, FieldRow, Loading, PageHeader, Panel } from '../UI/ui';
@@ -275,9 +276,18 @@ export const PromotionFormPage = () => {
   const [form, setForm] = useState<PromotionInput | null>(id ? null : emptyPromotion('PERCENTAGE'));
   const [customerNames, setCustomerNames] = useState<Record<string, string>>({});
   const [customerGroups, setCustomerGroups] = useState<Segment[]>([]);
+  const [tiers, setTiers] = useState<{ key: string; name: string }[]>([]);
+  const tiersOn = useHasFeature('loyalty.tiers');
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [touched, setTouched] = useState(false);
+
+  useEffect(() => {
+    if (!tenantId) return;
+    void dfApi<{ program: { tiers: { key: string; name: string }[] } }>('get', '/loyalty', tenantId)
+      .then((r) => setTiers(r.program.tiers ?? []))
+      .catch(() => setTiers([]));
+  }, [tenantId]);
 
   useEffect(() => {
     if (!id || !tenantId) return;
@@ -432,6 +442,22 @@ export const PromotionFormPage = () => {
                 Loyalty members only
               </label>
             </div>
+            {tiersOn && tiers.length > 0 && (
+              <Field label="Only for loyalty tiers" hint="Tier benefits, e.g. 10% off for Gold. None ticked = any customer.">
+                <div className="promo-days">
+                  {tiers.map((t) => (
+                    <label key={t.key} className="cust-check">
+                      <input
+                        type="checkbox"
+                        checked={(form.loyaltyTiers ?? []).includes(t.key)}
+                        onChange={() => set({ loyaltyTiers: (form.loyaltyTiers ?? []).includes(t.key) ? (form.loyaltyTiers ?? []).filter((k) => k !== t.key) : [...(form.loyaltyTiers ?? []), t.key] })}
+                      />
+                      {t.name}
+                    </label>
+                  ))}
+                </div>
+              </Field>
+            )}
             <label className="cust-check">
               <input type="checkbox" checked={!!form.uniqueCoupons} onChange={(e) => set({ uniqueCoupons: e.target.checked, couponCode: e.target.checked ? null : form.couponCode })} />
               Unique codes: each customer gets their own code (make them on the promotion page after saving)

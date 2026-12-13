@@ -121,6 +121,8 @@ export interface PromotionDefinition {
   segments?: string[] | null;
   firstPurchaseOnly?: boolean;
   loyaltyMembersOnly?: boolean;
+  /** Only customers in one of these loyalty tiers (tier benefits, loyalty v2). Upper-case tier codes. */
+  loyaltyTiers?: string[] | null;
   /** Needs this coupon code on the order (one code shared by everyone). */
   couponCode?: string | null;
   /**
@@ -156,6 +158,8 @@ export interface PromotionCustomer {
   /** Paid orders before this one (from the last sync plus this till's own). */
   previousOrders: number;
   loyaltyMember: boolean;
+  /** The customer's loyalty tier code, when they have one. */
+  loyaltyTier?: string | null;
 }
 
 export interface PromotionUsage {
@@ -232,6 +236,7 @@ export type SkipReason =
   | 'NOT_THIS_CUSTOMER'
   | 'NOT_FIRST_PURCHASE'
   | 'NOT_LOYALTY_MEMBER'
+  | 'NOT_THIS_TIER'
   | 'COUPON_NEEDED'
   | 'COUPON_EXPIRED'
   | 'COUPON_USED'
