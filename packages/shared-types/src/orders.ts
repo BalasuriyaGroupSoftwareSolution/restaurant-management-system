@@ -377,3 +377,14 @@ export interface TillFloorPlan {
   height: number;
   tables: { id: string; label: string; seats: number; shape: 'SQUARE' | 'ROUND' | 'LONG'; x: number; y: number; w: number; h: number }[];
 }
+
+/** A table booking in the next few hours, as a till shows it on the Tables view (reservations module). */
+export interface TillReservation {
+  reference: string;
+  guestName: string;
+  partySize: number;
+  startsAt: string;
+  durationMinutes: number;
+  tableIds: string[];
+  status: 'BOOKED' | 'SEATED';
+}

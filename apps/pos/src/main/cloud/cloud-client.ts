@@ -1,5 +1,5 @@
 import type { PromotionFeed } from '@dineflow/promotion-core';
-import { DEVICE_AUTH_SCHEME, type PosUpdateManifest, type SyncPullResponse, type SyncPushEvent, type SyncPushResponse, type CustomerRecord, type CustomerSummary, type TerminalPairingResult, type TaxDocumentView, type TerminalStaffSnapshot, type TillVoucherAnswer, type TillVoucherFeed, type TillVoucherSale, type TillFloorPlan } from '@dineflow/shared-types';
+import { DEVICE_AUTH_SCHEME, type PosUpdateManifest, type SyncPullResponse, type SyncPushEvent, type SyncPushResponse, type CustomerRecord, type CustomerSummary, type TerminalPairingResult, type TaxDocumentView, type TerminalStaffSnapshot, type TillVoucherAnswer, type TillVoucherFeed, type TillVoucherSale, type TillFloorPlan, type TillReservation } from '@dineflow/shared-types';
 
 /** The cloud said this till's credentials are no longer valid (disabled, lost or unpaired). */
 export class DeviceRevokedError extends Error {}
@@ -44,6 +44,8 @@ export interface TerminalMe {
   kitchenStations?: { code: string; name: string; targetMinutes: number }[];
   /** This branch's floor plans and tables (tables module). Missing from older clouds. */
   floorPlans?: TillFloorPlan[];
+  /** Bookings at this branch in the next 12 hours (reservations module). Missing from older clouds. */
+  reservations?: TillReservation[];
 }
 
 export interface TillDocuments {

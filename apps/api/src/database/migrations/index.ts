@@ -27,6 +27,7 @@ import { AddPromotionLoyaltyTiers1797330000000 } from './1797330000000-AddPromot
 import { AddVoucherToPoints1797340000000 } from './1797340000000-AddVoucherToPoints.js';
 import { AddKitchenStations1797350000000 } from './1797350000000-AddKitchenStations.js';
 import { AddFloorPlansAndTables1797360000000 } from './1797360000000-AddFloorPlansAndTables.js';
+import { AddReservations1797370000000 } from './1797370000000-AddReservations.js';
 
 /**
  * Every migration, oldest first. When you generate a migration, add it here.
@@ -55,12 +56,13 @@ export const MIGRATIONS = [
   AddLoyaltyRulesAndExpiry1797030000000,
   AddFeatureEntitlements1797200000000,
   AddVouchersAndCorporate1797210000000,
-  AddModuleCatalogue1797300000000,
   AddVoucherTillSales1797220000000,
+  AddModuleCatalogue1797300000000,
   AddLoyaltyAdjustmentApprovals1797310000000,
   AddLoyaltyRewards1797320000000,
   AddPromotionLoyaltyTiers1797330000000,
   AddVoucherToPoints1797340000000,
   AddKitchenStations1797350000000,
   AddFloorPlansAndTables1797360000000,
+  AddReservations1797370000000,
 ];

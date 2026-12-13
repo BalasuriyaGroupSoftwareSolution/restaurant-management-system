@@ -8,6 +8,7 @@ import { TaxDocumentsPage } from '../TaxDocuments/TaxDocumentsPage';
 import { ReportsPage } from '../BackOffice/ReportsPage';
 import { KitchenPage } from '../Kitchen/KitchenPage';
 import { TablesPage } from '../Tables/TablesPage';
+import { ReservationsPage } from '../Reservations/ReservationsPage';
 import { StockPage } from '../BackOffice/StockPage';
 import { TillsPage } from '../BackOffice/TillsPage';
 import { SetupPage } from '../BackOffice/SetupPage';
@@ -86,6 +87,7 @@ export function AllRoutes() {
         <Route path={PORTAL_ROUTES.REPORTS} element={<ReportsPage />} />
         <Route path={PORTAL_ROUTES.KITCHEN} element={<KitchenPage />} />
         <Route path={PORTAL_ROUTES.TABLES} element={<TablesPage />} />
+        <Route path={PORTAL_ROUTES.RESERVATIONS} element={<ReservationsPage />} />
         <Route path={PORTAL_ROUTES.STOCK} element={<StockPage />} />
         <Route path={PORTAL_ROUTES.SETUP} element={<SetupPage />} />
         <Route path={PORTAL_ROUTES.TILLS} element={<TillsPage />} />

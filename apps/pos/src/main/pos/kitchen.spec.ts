@@ -162,4 +162,16 @@ describe('Kitchen tickets', () => {
     expect(t.pos.orders.listOpen().map((o) => o.tableLabel)).toEqual(['4']);
     t.pos.close();
   });
+  it('keeps the next bookings from the check-in and drops the ones that have ended', async () => {
+    const t = await setUpSellingTill();
+    const now = t.clock.now;
+    const at = (minutes: number) => new Date(now + minutes * 60_000).toISOString();
+    t.cloud.reservations = [
+      { reference: 'OLD123', guestName: 'Gone', partySize: 2, startsAt: at(-120), durationMinutes: 90, tableIds: ['tb1'], status: 'BOOKED' },
+      { reference: 'NEW123', guestName: 'Perera', partySize: 4, startsAt: at(60), durationMinutes: 90, tableIds: ['tb1'], status: 'BOOKED' },
+    ];
+    await t.pos.checkIn();
+    expect(t.pos.reservations().map((r) => r.guestName)).toEqual(['Perera']);
+    t.pos.close();
+  });
 });

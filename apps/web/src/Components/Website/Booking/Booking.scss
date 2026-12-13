@@ -1,0 +1,126 @@
+.booking {
+  min-height: 100vh;
+  display: flex;
+  justify-content: center;
+  padding: 2rem 1rem;
+  background: #f6f4ef;
+  font-family: inherit;
+}
+
+.booking-card {
+  width: 100%;
+  max-width: 32rem;
+  align-self: flex-start;
+  background: #fff;
+  border-radius: 1rem;
+  padding: 1.75rem;
+  box-shadow: 0 10px 30px rgba(17, 24, 39, 0.08);
+
+  h1 {
+    margin: 0 0 0.25rem;
+    font-size: 1.6rem;
+  }
+
+  h2 {
+    margin: 1.25rem 0 0.5rem;
+    font-size: 1.05rem;
+  }
+
+  label {
+    display: flex;
+    flex-direction: column;
+    gap: 0.3rem;
+    margin-bottom: 0.75rem;
+    font-weight: 600;
+    font-size: 0.9rem;
+  }
+
+  input,
+  select,
+  textarea {
+    font: inherit;
+    font-weight: 400;
+    padding: 0.6rem 0.75rem;
+    border: 1px solid #d1d5db;
+    border-radius: 0.6rem;
+  }
+}
+
+.booking-sub {
+  color: #4b5563;
+  margin: 0;
+}
+
+.booking-note {
+  background: #fef3c7;
+  border-radius: 0.6rem;
+  padding: 0.6rem 0.8rem;
+}
+
+.booking-row {
+  display: grid;
+  grid-template-columns: 2fr 1fr;
+  gap: 0.75rem;
+  margin-top: 1rem;
+}
+
+.booking-hint {
+  color: #6b7280;
+  font-size: 0.85rem;
+  margin: 0;
+}
+
+.booking-slots {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(5rem, 1fr));
+  gap: 0.5rem;
+
+  button {
+    font: inherit;
+    padding: 0.6rem 0;
+    border-radius: 0.6rem;
+    border: 1px solid #d1d5db;
+    background: #fff;
+    cursor: pointer;
+
+    &.is-on {
+      background: #111827;
+      color: #fff;
+      border-color: #111827;
+    }
+  }
+}
+
+.booking-trap {
+  position: absolute;
+  left: -10000px;
+  width: 1px;
+  height: 1px;
+}
+
+.booking-submit {
+  width: 100%;
+  margin-top: 0.75rem;
+  padding: 0.85rem;
+  font: inherit;
+  font-weight: 700;
+  border: 0;
+  border-radius: 0.75rem;
+  background: #111827;
+  color: #fff;
+  cursor: pointer;
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+}
+
+.booking-big {
+  font-size: 1.2rem;
+  font-weight: 700;
+}
+
+.booking-error {
+  color: #b91c1c;
+}

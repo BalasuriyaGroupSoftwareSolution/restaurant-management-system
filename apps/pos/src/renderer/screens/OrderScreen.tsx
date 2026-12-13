@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ComponentType } from 'react';
 import { Armchair, Bike, ChefHat, CreditCard, Gift, LayoutGrid, Minus, Pencil, Plus, Printer, ReceiptText, Search, ShoppingBag, Trash2, UserRound, X } from 'lucide-react';
 import { PromotionsPanel } from './PromotionsPanel';
 import { LoyaltyPanel } from './LoyaltyPanel';
-import { findVariant, type BranchMenu, type BranchMenuProduct, type BranchMenuVariant, type CustomerRecord, type TillFloorPlan } from '@dineflow/shared-types';
+import { findVariant, type BranchMenu, type BranchMenuProduct, type BranchMenuVariant, type CustomerRecord, type TillFloorPlan, type TillReservation } from '@dineflow/shared-types';
 import { TablesView } from './TablesView';
 import { formatMinor } from '@dineflow/tax-core';
 import type { InvoiceOutcome, PayResult, StaffTile } from '../../shared/ipc-contract';
@@ -88,6 +88,7 @@ export function OrderScreen({ menuVersion, online, cardProvider }: { menuVersion
   const [recent, setRecent] = useState<OrderSummary[]>([]);
   const [search, setSearch] = useState('');
   const [plans, setPlans] = useState<TillFloorPlan[]>([]);
+  const [bookings, setBookings] = useState<TillReservation[]>([]);
   const [showTables, setShowTables] = useState(false);
   const entry = useRef<HTMLInputElement>(null);
   const dialogOpen = !!(details || picking || pending || paying || paid);
@@ -321,7 +322,10 @@ export function OrderScreen({ menuVersion, online, cardProvider }: { menuVersion
         {/* The queue: open orders to switch between, or today's paid ones. */}
         <div className="df-card flex items-center gap-2 p-1.5">
           {plans.length > 0 && (
-            <button type="button" className="df-btn h-10 shrink-0 bg-ink px-3 text-white" onClick={() => setShowTables(true)}>
+            <button type="button" className="df-btn h-10 shrink-0 bg-ink px-3 text-white" onClick={() => {
+              void window.dineflow.orders.bookings().then(setBookings);
+              setShowTables(true);
+            }}>
               <LayoutGrid size={16} />
               Tables
             </button>
@@ -413,6 +417,7 @@ export function OrderScreen({ menuVersion, online, cardProvider }: { menuVersion
         <TablesView
           plans={plans}
           open={open}
+          bookings={bookings}
           money={money}
           onClose={() => setShowTables(false)}
           onOpen={(id) => {

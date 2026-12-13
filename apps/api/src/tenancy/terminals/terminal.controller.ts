@@ -20,6 +20,7 @@ import type { TerminalEntity } from '../entities/terminal.entity.js';
 import { EntitlementsService } from '../../entitlements/entitlements.service.js';
 import { KitchenService } from '../../kitchen/kitchen.service.js';
 import { TablesService } from '../../tables/tables.service.js';
+import { ReservationsService } from '../../reservations/reservations.service.js';
 
 @Controller('terminals')
 export class TerminalController {
@@ -29,6 +30,7 @@ export class TerminalController {
     @Optional() private readonly entitlements?: EntitlementsService,
     @Optional() private readonly kitchen?: KitchenService,
     @Optional() private readonly tables?: TablesService,
+    @Optional() private readonly reservations?: ReservationsService,
   ) {}
 
   // ---- Called by the POS app (no user login) ----
@@ -55,7 +57,9 @@ export class TerminalController {
     const kitchenStations = this.kitchen ? await this.kitchen.forTill(terminal.tenantId, terminal.branchId) : [];
     // Floor plans for the till's table view, while the plan includes tables.
     const floorPlans = this.tables && features.includes('tables.basic') ? await this.tables.forTill(terminal.tenantId, terminal.branchId) : [];
-    return { ...instanceToPlain(saved), features, kitchenStations, floorPlans };
+    // Bookings for the next 12 hours, so the Tables view can show reserved tables.
+    const reservations = this.reservations && features.includes('reservations.basic') ? await this.reservations.forTill(terminal.tenantId, terminal.branchId) : [];
+    return { ...instanceToPlain(saved), features, kitchenStations, floorPlans, reservations };
   }
 
   /** Staff and role permissions for offline PIN sign-in on this terminal. */

@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { Landing } from '../Landing/Landing';
+import { BookingPage } from '../Booking/BookingPage';
 import { portalHref } from '../portal-link';
 import { WEBSITE_ROUTES } from './definitions/website-routes.def';
 
@@ -33,6 +34,7 @@ export function WebsiteRoutes() {
   return (
     <Routes>
       <Route path={WEBSITE_ROUTES.INDEX} element={<Landing />} />
+      <Route path={WEBSITE_ROUTES.BOOK} element={<BookingPage />} />
       {TO_PORTAL.map((p) => (
         <Route key={p} path={p} element={<ToPortal path={p} />} />
       ))}

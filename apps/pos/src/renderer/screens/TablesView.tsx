@@ -1,6 +1,6 @@
 import { useState } from 'react';
-import { Users, X } from 'lucide-react';
-import type { TillFloorPlan } from '@dineflow/shared-types';
+import { CalendarClock, Users, X } from 'lucide-react';
+import type { TillFloorPlan, TillReservation } from '@dineflow/shared-types';
 import type { OrderSummary } from '../../shared/orders';
 import { Dialog, cn, useNow } from '../ui';
 
@@ -15,6 +15,18 @@ export function tableOrders(open: OrderSummary[]) {
   return byLabel;
 }
 
+const clock = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
+
+/** The next booking on each table that starts within two hours (or is late), by table id. */
+export function upcomingByTable(bookings: TillReservation[], now: number) {
+  const soon = new Map<string, TillReservation>();
+  for (const b of [...bookings].sort((x, y) => Date.parse(x.startsAt) - Date.parse(y.startsAt))) {
+    if (b.status !== 'BOOKED' || Date.parse(b.startsAt) > now + 2 * 3600_000) continue;
+    for (const t of b.tableIds) if (!soon.has(t)) soon.set(t, b);
+  }
+  return soon;
+}
+
 /**
  * The floor plan (tables module): free tables in white, tables with an open
  * order in gold with the bill and how long they have sat. Tap a free table to
@@ -24,6 +36,7 @@ export function tableOrders(open: OrderSummary[]) {
 export function TablesView({
   plans,
   open,
+  bookings,
   money,
   onOpen,
   onStart,
@@ -31,6 +44,7 @@ export function TablesView({
 }: {
   plans: TillFloorPlan[];
   open: OrderSummary[];
+  bookings: TillReservation[];
   money: (minor: number) => string;
   onOpen: (orderId: string) => void;
   onStart: (label: string, guests: number) => void;
@@ -41,6 +55,8 @@ export function TablesView({
   const now = useNow(30_000);
   const plan = plans.find((p) => p.id === planId) ?? plans[0];
   const taken = tableOrders(open);
+  const booked = upcomingByTable(bookings, now);
+  const later = bookings.filter((b) => b.status === 'BOOKED' && Date.parse(b.startsAt) > now - 30 * 60_000).slice(0, 6);
   if (!plan) return null;
   const busy = plan.tables.filter((t) => taken.has(t.label.trim().toLowerCase())).length;
 
@@ -63,6 +79,16 @@ export function TablesView({
           Close
         </button>
       </div>
+      {later.length > 0 && (
+        <div className="mb-3 flex items-center gap-2 overflow-x-auto text-sm" data-testid="bookings">
+          <CalendarClock size={16} className="shrink-0 text-blue-700" />
+          {later.map((b) => (
+            <span key={b.reference} className="df-pill shrink-0 bg-blue-50 text-blue-900">
+              {clock(b.startsAt)} · {b.guestName} ({b.partySize})
+            </span>
+          ))}
+        </div>
+      )}
       <div
         className="grid min-h-0 flex-1 gap-2 rounded-2xl bg-white p-3 shadow-sm"
         style={{ gridTemplateColumns: `repeat(${plan.width}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${plan.height}, minmax(0, 1fr))` }}
@@ -71,6 +97,7 @@ export function TablesView({
           const orders = taken.get(t.label.trim().toLowerCase()) ?? [];
           const first = orders[0];
           const minutes = first ? Math.floor((now - Date.parse(first.openedAt)) / 60_000) : 0;
+          const booking = booked.get(t.id);
           return (
             <button
               key={t.id}
@@ -80,7 +107,7 @@ export function TablesView({
               className={cn(
                 'flex flex-col items-center justify-center border-2 p-1 text-center transition',
                 t.shape === 'ROUND' ? 'rounded-full' : 'rounded-xl',
-                first ? 'border-gold bg-gold/30 text-ink' : 'border-gray-200 bg-gray-50 hover:border-ink',
+                first ? 'border-gold bg-gold/30 text-ink' : booking ? 'border-blue-300 bg-blue-50 hover:border-ink' : 'border-gray-200 bg-gray-50 hover:border-ink',
               )}
               style={{ gridColumn: `${t.x + 1} / span ${t.w}`, gridRow: `${t.y + 1} / span ${t.h}` }}
               onClick={() => (first ? onOpen(first.id) : setSeating({ label: t.label, seats: t.seats }))}
@@ -89,6 +116,10 @@ export function TablesView({
               {first ? (
                 <span className="text-xs">
                   {money(orders.reduce((s, o) => s + o.totalMinor, 0))} · {minutes} min{orders.length > 1 ? ` · ${orders.length} bills` : ''}
+                </span>
+              ) : booking ? (
+                <span className="text-xs text-blue-900">
+                  Booked {clock(booking.startsAt)} · {booking.guestName} ({booking.partySize})
                 </span>
               ) : (
                 <span className="flex items-center gap-1 text-xs text-gray-500">
