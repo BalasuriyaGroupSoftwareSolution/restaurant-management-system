@@ -1,5 +1,5 @@
 import type { PromotionFeed } from '@dineflow/promotion-core';
-import { DEVICE_AUTH_SCHEME, type PosUpdateManifest, type SyncPullResponse, type SyncPushEvent, type SyncPushResponse, type CustomerRecord, type CustomerSummary, type TerminalPairingResult, type TaxDocumentView, type TerminalStaffSnapshot } from '@dineflow/shared-types';
+import { DEVICE_AUTH_SCHEME, type PosUpdateManifest, type SyncPullResponse, type SyncPushEvent, type SyncPushResponse, type CustomerRecord, type CustomerSummary, type TerminalPairingResult, type TaxDocumentView, type TerminalStaffSnapshot, type TillVoucherAnswer, type TillVoucherFeed } from '@dineflow/shared-types';
 
 /** The cloud said this till's credentials are no longer valid (disabled, lost or unpaired). */
 export class DeviceRevokedError extends Error {}
@@ -21,12 +21,25 @@ export interface DeviceCredentials {
   deviceSecret: string;
 }
 
+/** What the till sends to check a voucher against a bill. */
+export interface TillVoucherRequest {
+  code: string;
+  posOrderId: string;
+  billTotalMinor: number;
+  dueMinor: number;
+  lines: { productId: string; categoryId: string | null; amountMinor: number }[];
+  customerId?: string | null;
+  override?: { staffMemberId: string; reason: string } | null;
+}
+
 export interface TerminalMe {
   id: string;
   tenantId: string;
   branchId: string;
   code: string;
   status: string;
+  /** Features the restaurant's plan turns on (e.g. voucher.basic). Missing from older clouds. */
+  features?: string[];
 }
 
 export interface TillDocuments {
@@ -106,6 +119,29 @@ export class CloudClient {
   /** The approved promotions this till may apply, with usage (Stage 7). */
   promotions(creds: DeviceCredentials): Promise<PromotionFeed> {
     return this.request<PromotionFeed>(`${creds.apiUrl}/sync/promotions`, { headers: this.auth(creds) }, true);
+  }
+
+  /** Vouchers this till may accept offline (voucher module). */
+  vouchers(creds: DeviceCredentials): Promise<TillVoucherFeed> {
+    return this.request<TillVoucherFeed>(`${creds.apiUrl}/sync/vouchers`, { headers: this.auth(creds) }, true);
+  }
+
+  /** Asks the cloud whether a voucher can pay this bill. Nothing is held. */
+  voucherLookup(creds: DeviceCredentials, body: TillVoucherRequest): Promise<TillVoucherAnswer> {
+    return this.post<TillVoucherAnswer>(creds, '/sync/vouchers/lookup', body);
+  }
+
+  /** Holds the amount on the voucher for this bill (safe to send again with the same key). */
+  voucherReserve(creds: DeviceCredentials, body: TillVoucherRequest & { amountMinor: number; idempotencyKey: string }): Promise<TillVoucherAnswer> {
+    return this.post<TillVoucherAnswer>(creds, '/sync/vouchers/reserve', body);
+  }
+
+  voucherRelease(creds: DeviceCredentials, idempotencyKey: string): Promise<{ ok: boolean }> {
+    return this.post<{ ok: boolean }>(creds, '/sync/vouchers/release', { idempotencyKey });
+  }
+
+  private post<T>(creds: DeviceCredentials, path: string, body: unknown): Promise<T> {
+    return this.request<T>(`${creds.apiUrl}${path}`, { method: 'POST', headers: { ...this.auth(creds), 'Content-Type': 'application/json' }, body: JSON.stringify(body) }, true);
   }
 
   /** All customers, or only those changed after `since` (the newest updatedAt the till already has). */

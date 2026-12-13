@@ -72,3 +72,25 @@ export type PayInput =
   | { method: 'CASH'; tenderedMinor: number }
   | { method: 'CARD_TERMINAL'; amountMinor: number; reference: string; cardLast4?: string | null }
   | { method: 'CARD_INTEGRATED'; amountMinor: number };
+
+/** What the cashier enters to pay with a voucher (voucher module). */
+export interface VoucherPayInput {
+  /** As scanned or typed (spaces, dashes and lower case are fine). */
+  code: string;
+  /** Take less than the voucher allows (split bill). Empty: as much as allowed. */
+  amountMinor?: number | null;
+  /** A manager's PIN to override one restriction (minimum bill, start date, customer, items). */
+  approval?: Approval | null;
+  overrideReason?: string | null;
+}
+
+/** A voucher the till has checked and may take as a payment. */
+export interface VoucherTaken {
+  code: string;
+  voucherId: string | null;
+  amountMinor: number;
+  mode: 'ONLINE' | 'OFFLINE';
+  reservationKey: string | null;
+  overrideBy: string | null;
+  overrideReason: string | null;
+}

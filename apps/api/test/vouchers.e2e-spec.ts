@@ -1,3 +1,4 @@
+import { createHmac } from 'node:crypto';
 /**
  * Vouchers, stages 3–7: campaigns, issuing, the till's online check and hold,
  * settling synced orders exactly once, offline conflicts between tills,
@@ -202,11 +203,16 @@ runE2e('Vouchers: campaigns, issuing and redemption (e2e)', () => {
     const v = (await api().post(`/vouchers/campaigns/${c.id}/issue`).set(as(owner, tenantId)).send({}).expect(201)).body;
     meal = v.id;
     // The offline feed carries a keyed hash, never the code.
+    // The till's check-in says which features the plan turns on, so it can show the voucher tab.
+    expect((await api().get('/terminals/me').set('Authorization', till2).expect(200)).body.features).toEqual(expect.arrayContaining(['voucher.basic']));
     const feed = (await api().get('/sync/vouchers').set('Authorization', till2).expect(200)).body;
     expect(feed.enabled).toBe(true);
     const cached = feed.vouchers.find((x: { id: string }) => x.id === v.id);
     expect(cached).toMatchObject({ balanceMinor: 100000 });
     expect(cached.codeHash).toMatch(/^[0-9a-f]{64}$/);
+    // The till finds a typed code by hashing it with the key sent in the feed.
+    expect(feed.hashKey).toMatch(/^[0-9a-f]{64}$/);
+    expect(createHmac('sha256', Buffer.from(feed.hashKey, 'hex')).update(v.code).digest('hex')).toBe(cached.codeHash);
     expect(JSON.stringify(feed)).not.toContain(v.code);
     // Gift vouchers are online only by default, so the gift campaign set to LIMITED is there; an ONLINE_ONLY one would not be.
     expect(feed.campaigns.map((x: { id: string }) => x.id)).toEqual(expect.arrayContaining([c.id, giftCampaign]));

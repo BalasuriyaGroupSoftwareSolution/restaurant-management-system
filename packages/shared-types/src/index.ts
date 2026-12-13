@@ -7,3 +7,4 @@ export * from "./documents.js";
 export * from "./platform.js";
 export * from "./customers.js";
 export * from "./entitlements.js";
+export * from "./vouchers.js";

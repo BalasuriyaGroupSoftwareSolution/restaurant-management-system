@@ -85,7 +85,9 @@ export function receiptDoc(order: PosOrder, o: ReceiptOptions): PrintDoc {
   for (const p of order.payments.filter((x) => x.status === 'APPROVED')) {
     const label = p.amountMinor < 0 ? `Refund ${METHOD_TEXT[p.method]}` : METHOD_TEXT[p.method];
     parts.push({ kind: 'row', left: label, right: money(p.tenderedMinor ?? p.amountMinor) });
-    if (p.reference && p.amountMinor > 0 && p.method !== 'CASH') parts.push({ kind: 'text', text: `   Approval ${p.reference}${p.cardLast4 ? ` card ****${p.cardLast4}` : ''}` });
+    // A voucher code is money: only its last 4 characters are printed.
+    if (p.method === 'VOUCHER' && p.reference && p.amountMinor > 0) parts.push({ kind: 'text', text: `   Voucher ****${p.reference.slice(-4)}` });
+    else if (p.reference && p.amountMinor > 0 && p.method !== 'CASH') parts.push({ kind: 'text', text: `   Approval ${p.reference}${p.cardLast4 ? ` card ****${p.cardLast4}` : ''}` });
     if (p.changeMinor > 0) parts.push({ kind: 'row', left: 'Change', right: money(p.changeMinor) });
   }
   if (order.status === 'REFUNDED') parts.push({ kind: 'center', text: 'REFUNDED', bold: true });

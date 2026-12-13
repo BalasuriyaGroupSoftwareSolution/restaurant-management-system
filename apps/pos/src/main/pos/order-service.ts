@@ -24,7 +24,9 @@ import type {
   PosOrderLine,
   PosOrderStatus,
 } from '../../shared/orders.js';
+  VoucherTaken,
 
+import type { OrderVoucherUse } from '@dineflow/shared-types';
 /** Thrown for anything the cashier must fix; the message is shown on screen. */
 export class OrderError extends Error {
   constructor(
@@ -86,6 +88,7 @@ interface OrderRow {
   excluded_promotions: string;
   loyalty: string | null;
 }
+  vouchers?: string;
 
 
 
@@ -399,6 +402,7 @@ export class OrderService {
       const sent = order.lines.filter((l) => l.sentAt && !l.voidedAt);
       if (sent.length) this.addTickets(order.id, 'CANCEL', sent);
       audit(this.db, 'order.voided', staff, { orderId, approvedBy: by, reason: why });
+      this.db.prepare('DELETE FROM voucher_local_use WHERE order_id = ?').run(order.id);
     });
   }
 
@@ -772,6 +776,33 @@ export class OrderService {
         });
       }
       this.db.prepare(`UPDATE orders SET status = 'REFUNDED', void_reason = ? WHERE id = ?`).run(why, order.id);
+  /**
+   * Takes a voucher the till has already checked (online with the cloud, or
+   * against its offline copy) as a VOUCHER payment. The voucher use goes to
+   * the cloud with the order, which settles the balance once.
+   */
+  takeVoucher(orderId: string, t: VoucherTaken, onSaved?: (paymentId: string) => void): PosOrder {
+    const staff = this.requireStaff(Permission.VOUCHER_REDEEM);
+    const ctx = this.sellable();
+    const order = this.editable(orderId);
+    if (!ctx.shiftId) throw new OrderError('Open a shift first (Shift, then Open shift)');
+    if (order.lines.every((l) => l.voidedAt)) throw new OrderError('Add an item first');
+    if (order.payments.some((p) => p.status === 'PENDING')) throw new OrderError('A card payment is still waiting for the card provider. Check it before taking another payment.');
+    if ((order.vouchers ?? []).some((v) => v.code === t.code)) throw new OrderError('This voucher is already on this bill');
+    const due = OrderService.due(order);
+    if (!Number.isSafeInteger(t.amountMinor) || t.amountMinor <= 0 || t.amountMinor > due) throw new OrderError('The voucher amount must be more than 0 and not more than what is due');
+    const at = new Date(this.now()).toISOString();
+    const payment: PosPayment = { id: uuidv7(this.now()), method: 'VOUCHER', status: 'APPROVED', amountMinor: t.amountMinor, tenderedMinor: null, changeMinor: 0, reference: t.code, cardLast4: null, takenBy: staff, takenAt: at, shiftId: ctx.shiftId, refundOf: null };
+    const use: OrderVoucherUse = { code: t.code, kind: 'STORED_VALUE', paymentId: payment.id, amountMinor: t.amountMinor, mode: t.mode, reservationKey: t.reservationKey, appliedAt: at, appliedBy: staff, overrideBy: t.overrideBy, overrideReason: t.overrideReason };
+    return this.write(order.id, 'order.payment_added', () => {
+      this.insertPayment(order.id, payment);
+      this.db.prepare('UPDATE orders SET vouchers = ? WHERE id = ?').run(JSON.stringify([...(order.vouchers ?? []), use]), order.id);
+      onSaved?.(payment.id);
+      this.markPaidIfCovered(order.id, ctx.shiftId!);
+      audit(this.db, 'order.voucher_taken', staff, { orderId, code: formatMasked(t.code), amountMinor: t.amountMinor, mode: t.mode, overrideBy: t.overrideBy });
+    }, false);
+  }
+
       audit(this.db, 'order.refunded', staff, { orderId, approvedBy: by, reason: why });
     }, false);
   }
@@ -822,6 +853,8 @@ export class OrderService {
     const paid = (this.db.prepare(`SELECT coalesce(sum(amount_minor), 0) AS p FROM payments WHERE order_id = ? AND status = 'APPROVED'`).get(orderId) as { p: number }).p;
     if (paid >= total) {
       this.db.prepare(`UPDATE orders SET status = 'PAID', paid_at = ?, shift_id = ? WHERE id = ?`).run(new Date(this.now()).toISOString(), shiftId, orderId);
+      // Vouchers paid with get their value back (the cloud does the same when the refund syncs).
+      this.db.prepare('DELETE FROM voucher_local_use WHERE order_id = ?').run(order.id);
     }
   }
 
@@ -1224,4 +1257,10 @@ function toOrder(r: OrderRow, lines: LineRow[], payments: PaymentRow[], tickets:
       promoDiscountMinor: l.promo_discount_minor ?? 0,
     })),
   };
+}
+    vouchers: JSON.parse(r.vouchers ?? '[]') as OrderVoucherUse[],
+
+/** A voucher code for logs and receipts: only the last 4 characters show. */
+export function formatMasked(code: string): string {
+  return code.length <= 4 ? code : `${'*'.repeat(Math.min(8, code.length - 4))}${code.slice(-4)}`;
 }

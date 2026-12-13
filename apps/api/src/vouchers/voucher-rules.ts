@@ -2,9 +2,22 @@ import { createHmac } from 'node:crypto';
 import type { VoucherRules } from '@dineflow/voucher-core';
 import type { VoucherCampaignEntity, VoucherEntity } from './entities/voucher.entities.js';
 
-/** HMAC-SHA256 of a canonical code, keyed per tenant. Tills cache this instead of codes. */
+/**
+ * The key a tenant's tills hash codes with (derived from the server secret, so
+ * one restaurant's key says nothing about another's). Sent to that tenant's
+ * tills with the offline voucher list.
+ */
+export function tillHashKey(secret: string, tenantId: string): string {
+  return createHmac('sha256', secret).update(`voucher-till-key:${tenantId}`).digest('hex');
+}
+
+/**
+ * HMAC-SHA256 of a canonical code with the tenant's till key. Tills cache
+ * this instead of codes: a copied till database gives no usable codes, and a
+ * till can still recognise a code the customer shows while offline.
+ */
 export function codeHash(secret: string, tenantId: string, code: string): string {
-  return createHmac('sha256', secret).update(`${tenantId}:${code}`).digest('hex');
+  return createHmac('sha256', Buffer.from(tillHashKey(secret, tenantId), 'hex')).update(code).digest('hex');
 }
 
 /** The rules voucher-core checks, from a voucher and its campaign. A voucher's own dates win. */

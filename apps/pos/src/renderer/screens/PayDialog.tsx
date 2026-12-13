@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { parseToMinor } from '@dineflow/tax-core';
 import type { PayResult } from '../../shared/ipc-contract';
 import type { PayInput, PosOrder } from '../../shared/orders';
+import { VoucherPayPanel } from './VoucherPayPanel';
 
 const btn = 'df-btn';
 
@@ -38,7 +39,16 @@ export function PayDialog({
   onDone: (result: Extract<PayResult, { ok: true }>) => void;
   onClose: () => void;
 }) {
-  const [tab, setTab] = useState<'CASH' | 'CARD_TERMINAL' | 'CARD_INTEGRATED'>('CASH');
+  const [tab, setTab] = useState<'CASH' | 'CARD_TERMINAL' | 'CARD_INTEGRATED' | 'VOUCHER'>('CASH');
+  const [vouchers, setVouchers] = useState(false);
+  useEffect(() => {
+    let live = true;
+    // Shown only when the restaurant's plan has vouchers and this person may take them.
+    void window.dineflow.payments.voucherStatus().then((s) => live && setVouchers(s.canRedeem));
+    return () => {
+      live = false;
+    };
+  }, []);
   const [amount, setAmount] = useState('');
   const [code, setCode] = useState('');
   const [last4, setLast4] = useState('');
@@ -77,6 +87,7 @@ export function PayDialog({
               ['CASH', 'Cash'],
               ['CARD_TERMINAL', 'Card machine'],
               ...(cardProvider ? [['CARD_INTEGRATED', 'Card']] : []),
+              ...(vouchers ? [['VOUCHER', 'Voucher']] : []),
             ] as [typeof tab, string][]
           ).map(([k, label]) => (
             <button key={k} type="button" className={`${btn} ${tab === k ? 'df-btn-dark' : 'df-btn-light'}`} onClick={() => setTab(k)}>
@@ -149,6 +160,8 @@ export function PayDialog({
             </button>
           </>
         )}
+
+        {tab === 'VOUCHER' && <VoucherPayPanel order={current} left={left} online={online} money={money} onDone={onDone} />}
 
         {message && (
           <p role="alert" className="rounded-xl bg-amber-50 p-3 text-sm text-amber-900">

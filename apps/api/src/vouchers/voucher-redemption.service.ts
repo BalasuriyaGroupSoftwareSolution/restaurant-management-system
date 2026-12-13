@@ -11,7 +11,7 @@ import type { TerminalEntity } from '../tenancy/entities/terminal.entity.js';
 import { TenantEntity } from '../tenancy/entities/tenant.entity.js';
 import type { SalesOrderEntity } from '../sync/entities/sales-order.entity.js';
 import { VoucherCampaignEntity, VoucherEntity, VoucherLedgerEntity, VoucherRedemptionEntity, VoucherReservationEntity } from './entities/voucher.entities.js';
-import { rulesOf } from './voucher-rules.js';
+import { codeHash, rulesOf, tillHashKey } from './voucher-rules.js';
 import { VouchersService } from './vouchers.service.js';
 
 /** An online hold lasts this long; the cashier normally finishes the bill well before. */
@@ -231,9 +231,9 @@ export class VoucherRedemptionService {
     const campaigns = (await this.dataSource.getRepository(VoucherCampaignEntity).find({ where: { tenantId: terminal.tenantId, status: 'ACTIVE' } })).filter(
       (c) => !c.archivedAt && c.offlinePolicy !== 'ONLINE_ONLY' && (!c.branchIds?.length || c.branchIds.includes(terminal.branchId)) && (!c.expiresOn || c.expiresOn >= today),
     );
-    if (!campaigns.length) return { enabled: true, vouchers: [], campaigns: [], truncated: false, serverTime };
+    if (!campaigns.length) return { enabled: true, hashKey: tillHashKey(this.vouchers.secret(), terminal.tenantId), vouchers: [], campaigns: [], truncated: false, serverTime };
     const rows = (await this.dataSource.query(
-      `SELECT v.id, v."campaignId", v."codeHash", v.status, v."balanceMinor"::bigint AS "balanceMinor", v."usesCount", v."customerId", v."lockedTerminalId", v."startsOn"::text AS "startsOn", v."expiresOn"::text AS "expiresOn"
+      `SELECT v.id, v."campaignId", v.code, v.status, v."balanceMinor"::bigint AS "balanceMinor", v."usesCount", v."customerId", v."lockedTerminalId", v."startsOn"::text AS "startsOn", v."expiresOn"::text AS "expiresOn"
          FROM voucher v JOIN voucher_campaign c ON c.id = v."campaignId"
         WHERE v."tenantId" = $1 AND v."campaignId" = ANY($2) AND v.status = 'ACTIVE'
           AND (c."offlinePolicy" <> 'TERMINAL_LOCKED' OR v."lockedTerminalId" = $3)
@@ -241,9 +241,12 @@ export class VoucherRedemptionService {
         ORDER BY coalesce(v."expiresOn", c."expiresOn") NULLS LAST, v.id
         LIMIT $5`,
       [terminal.tenantId, campaigns.map((c) => c.id), terminal.id, today, TILL_VOUCHER_CACHE_MAX + 1],
-    )) as { id: string; campaignId: string; codeHash: string; status: string; balanceMinor: string; usesCount: number; customerId: string | null; lockedTerminalId: string | null; startsOn: string | null; expiresOn: string | null }[];
+    )) as { id: string; campaignId: string; code: string; status: string; balanceMinor: string; usesCount: number; customerId: string | null; lockedTerminalId: string | null; startsOn: string | null; expiresOn: string | null }[];
+    const secret = this.vouchers.secret();
     return {
       enabled: true,
+      /** The till hashes what the cashier types with this key and looks the hash up in `vouchers`. */
+      hashKey: tillHashKey(this.vouchers.secret(), terminal.tenantId),
       campaigns: campaigns.map((c) => ({
         id: c.id,
         name: c.name,
@@ -261,7 +264,8 @@ export class VoucherRedemptionService {
         offlinePolicy: c.offlinePolicy,
         offlineLimitMinor: c.offlineLimitMinor,
       })),
-      vouchers: rows.slice(0, TILL_VOUCHER_CACHE_MAX).map((r) => ({ ...r, balanceMinor: Number(r.balanceMinor) })),
+      // Hashed here from the code (never sent), so the till's key and the hashes always match.
+      vouchers: rows.slice(0, TILL_VOUCHER_CACHE_MAX).map(({ code, ...r }) => ({ ...r, codeHash: codeHash(secret, terminal.tenantId, code), balanceMinor: Number(r.balanceMinor) })),
       truncated: rows.length > TILL_VOUCHER_CACHE_MAX,
       serverTime,
     };

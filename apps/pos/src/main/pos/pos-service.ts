@@ -15,6 +15,10 @@ import { MenuSync } from '../cloud/menu-sync.js';
 import { CustomerDirectory } from '../cloud/customer-directory.js';
 import { localCustomerSummary } from './customer-summary.js';
 import { PromotionCache } from './promotion-cache.js';
+import { VoucherCache, billLines, offlineAnswer, OVERRIDABLE, type VoucherAnswer } from './vouchers.js';
+import { parseCode } from '@dineflow/voucher-core';
+import { Permission } from '@dineflow/shared-types';
+import { uuidv7 } from '../ids.js';
 import { OutboxPusher } from '../cloud/outbox-push.js';
 import { POS_TAX_PACKS } from './tax-packs.js';
 import { OrderError, OrderService, type OrderContext } from './order-service.js';
@@ -23,7 +27,7 @@ import { NoCardProvider, type CardProvider } from './card-provider.js';
 import { NetworkPrinter, NoPrinter, validPrinterConfig, type Printer, type PrinterConfig } from '../printing/printers.js';
 import { kitchenDoc, receiptDoc, shiftDoc, taxDocumentDoc, type PrintDoc } from '../printing/receipt.js';
 import { toHtml } from '../printing/receipt-html.js';
-import type { InvoiceRequestInput, PayInput, PosOrder, TaxDocumentView } from '../../shared/orders.js';
+import type { InvoiceRequestInput, PayInput, PosOrder, TaxDocumentView, VoucherPayInput } from '../../shared/orders.js';
 import type { InvoiceOutcome } from '../../shared/ipc-contract.js';
 import { DEFAULT_KITCHEN_STATION, type BranchMenu, type CustomerRecord } from '@dineflow/shared-types';
 
@@ -70,6 +74,7 @@ export class PosService {
   private menus: MenuSync;
   private customers: CustomerDirectory;
   private promotions: PromotionCache;
+  private vouchers: VoucherCache;
   private outbox: OutboxPusher;
   private orderService: OrderService;
   private shiftService: ShiftService;
@@ -97,6 +102,7 @@ export class PosService {
     this.menus = new MenuSync(this.db, this.cloud);
     this.customers = new CustomerDirectory(this.db, this.cloud, this.now);
     this.promotions = new PromotionCache(this.db, this.cloud);
+    this.vouchers = new VoucherCache(this.db, this.cloud);
     this.outbox = new OutboxPusher(this.db, this.cloud, this.now);
     this.orderService = this.makeOrders();
     this.shiftService = this.makeShifts();
@@ -157,7 +163,11 @@ export class PosService {
 
   /** Takes a payment; when the order is fully paid, prints the receipt (and opens the drawer for cash). */
   async pay(orderId: string, input: PayInput): Promise<PayOutcome> {
-    const order = await this.orderService.pay(orderId, input);
+    return this.finishPayment(await this.orderService.pay(orderId, input));
+  }
+
+  /** Receipt (or tax invoice) once an order is fully paid. */
+  private async finishPayment(order: PosOrder): Promise<PayOutcome> {
     if (order.status !== 'PAID') return { order, printed: false, printMessage: null, invoice: null };
     if (order.invoiceRequest) {
       // The cloud issues the tax invoice; give it a few seconds. If it is not back in time
@@ -552,12 +562,15 @@ export class PosService {
         message: this.terminals.isRevoked() ? 'This till was disabled' : 'This till is not paired',
       };
     try {
-      await this.cloud.me(creds, this.options.appVersion);
+      const me = await this.cloud.me(creds, this.options.appVersion);
+      // Features the plan turns on; an older cloud sends none (then nothing is hidden by it).
+      setMeta(this.db, 'features', me.features ? JSON.stringify(me.features) : null);
       const snapshot = await this.cloud.staff(creds);
       saveStaffSnapshot(this.db, snapshot);
       setMeta(this.db, 'last_check_in_at', new Date(this.now()).toISOString());
       await this.menus.pull(creds, new Date(this.now()));
       await this.pullPromotions(creds);
+      await this.pullVouchers(creds);
       try {
         await this.customers.sync(this.terminals.get()!.tenantId, creds);
       } catch (error) {
@@ -621,6 +634,7 @@ export class PosService {
     try {
       await this.menus.pull(creds, new Date(this.now()));
       await this.pullPromotions(creds);
+      await this.pullVouchers(creds);
       const terminal = this.terminals.get();
       if (terminal) {
         try {
@@ -652,6 +666,146 @@ export class PosService {
     } catch (error) {
       if (error instanceof DeviceRevokedError) throw error;
     }
+  }
+
+  private async pullVouchers(creds: DeviceCredentials): Promise<void> {
+    try {
+      await this.vouchers.pull(creds, new Date(this.now()));
+    } catch (error) {
+      // An older cloud without vouchers, or a network blip: the old list stays.
+      if (error instanceof DeviceRevokedError) throw error;
+    }
+  }
+
+  // ---------- vouchers ----------
+
+  /** Whether voucher payments are offered on this till (the plan has them, and the person signed in may take them). */
+  voucherStatus(): { enabled: boolean; canRedeem: boolean; pulledAt: string | null } {
+    const features = JSON.parse(getMeta(this.db, 'features') ?? 'null') as string[] | null;
+    const enabled = features ? features.includes('voucher.basic') : this.vouchers.enabled();
+    return { enabled, canRedeem: enabled && this.auth.can(Permission.VOUCHER_REDEEM), pulledAt: this.vouchers.pulledAt() };
+  }
+
+  private voucherRequest(order: PosOrder, code: string, override: { staffMemberId: string; reason: string } | null) {
+    const category = new Map((this.menu()?.products ?? []).map((p) => [p.id, p.categoryId]));
+    return {
+      code,
+      posOrderId: order.id,
+      billTotalMinor: order.totalMinor,
+      dueMinor: OrderService.due(order),
+      lines: billLines(order, (id) => category.get(id) ?? null),
+      customerId: order.customerId ?? null,
+      override,
+    };
+  }
+
+  private offlineCheck(order: PosOrder, code: string, ignore: string | null): VoucherAnswer {
+    const state = this.state();
+    const req = this.voucherRequest(order, code, null);
+    return offlineAnswer(this.vouchers, {
+      code,
+      order,
+      dueMinor: req.dueMinor,
+      lines: req.lines,
+      branchId: state.terminal?.branchId ?? '',
+      terminalId: state.terminal?.terminalId ?? '',
+      timeZone: this.menus.settings()?.timeZone ?? 'UTC',
+      now: this.now(),
+      ignoreRules: ignore,
+    });
+  }
+
+  /**
+   * Checks a voucher for this bill: with the cloud when it can be reached,
+   * otherwise against the till's offline copy (by the campaign's offline
+   * rules). Nothing is taken.
+   */
+  async checkVoucher(orderId: string, code: string): Promise<VoucherAnswer> {
+    if (!this.voucherStatus().enabled) throw new OrderError('Vouchers are not part of this restaurant’s plan');
+    const order = this.orderService.get(orderId);
+    const creds = this.terminals.credentials();
+    if (creds && this.online) {
+      try {
+        return { ...(await this.cloud.voucherLookup(creds, this.voucherRequest(order, code, null))), mode: 'ONLINE' };
+      } catch (error) {
+        if (error instanceof DeviceRevokedError) throw error;
+        if (error instanceof CloudRequestError) return { ok: false, reason: 'REFUSED', message: error.message, voucher: null, overridable: false, mode: 'ONLINE' };
+        // Unreachable: use the offline rules.
+      }
+    }
+    return this.offlineCheck(order, code, null);
+  }
+
+  /**
+   * Pays with a gift (stored-value) voucher. Online, the cloud checks it and
+   * holds the amount for this bill; offline, the till's copy and the
+   * campaign's offline rules decide. A manager's PIN may override one
+   * restriction (minimum bill, start date, customer, items), never the
+   * balance or whether the voucher is valid.
+   */
+  async payVoucher(orderId: string, input: VoucherPayInput): Promise<PayOutcome> {
+    if (!this.voucherStatus().enabled) throw new OrderError('Vouchers are not part of this restaurant’s plan');
+    if (!this.auth.can(Permission.VOUCHER_REDEEM)) throw new OrderError('You do not have permission to take vouchers');
+    const parsed = parseCode(input.code);
+    if (!parsed.ok) throw new OrderError(parsed.message);
+    const code = parsed.code;
+    const order = this.orderService.get(orderId);
+
+    let override: { staffMemberId: string; reason: string } | null = null;
+    if (input.approval) {
+      const reason = (input.overrideReason ?? '').trim();
+      if (reason.length < 3) throw new OrderError('Say why the restriction is overridden', true);
+      const ok = await this.auth.verifyApprover(input.approval.staffId, input.approval.pin, (st) => st.permissions.includes(Permission.VOUCHER_OVERRIDE));
+      if (!ok.ok) throw new OrderError(ok.message, true);
+      override = { staffMemberId: input.approval.staffId, reason: reason.slice(0, 200) };
+    }
+
+    const creds = this.terminals.credentials();
+    let answer: VoucherAnswer | null = null;
+    let reservationKey: string | null = null;
+    if (creds && this.online) {
+      const key = `${order.id}:${uuidv7(this.now())}`.slice(0, 80);
+      try {
+        const r = await this.cloud.voucherReserve(creds, { ...this.voucherRequest(order, code, override), amountMinor: input.amountMinor ?? 0, idempotencyKey: key });
+        answer = { ...r, mode: 'ONLINE' };
+        reservationKey = r.ok ? (r.reservationKey ?? key) : null;
+      } catch (error) {
+        if (error instanceof DeviceRevokedError) throw error;
+        if (error instanceof CloudRequestError) throw new OrderError(error.message);
+        answer = null; // unreachable: offline rules below
+      }
+    }
+    if (!answer) {
+      const first = this.offlineCheck(order, code, null);
+      answer = !first.ok && override && OVERRIDABLE.has(first.reason) ? this.offlineCheck(order, code, first.reason) : first;
+    }
+    if (!answer.ok) throw new OrderError(answer.message, answer.overridable);
+    if (answer.kind !== 'STORED_VALUE') {
+      if (reservationKey && creds) await this.cloud.voucherRelease(creds, reservationKey).catch(() => undefined);
+      throw new OrderError('This is a discount voucher. Add it as a coupon on the order instead of taking it as a payment.');
+    }
+    const amount = input.amountMinor ? Math.min(input.amountMinor, answer.applyMinor) : answer.applyMinor;
+    const voucherId = this.vouchers.find(code)?.entry.id ?? null;
+    let saved: PosOrder;
+    try {
+      saved = this.orderService.takeVoucher(
+        orderId,
+        { code, voucherId, amountMinor: amount, mode: answer.mode, reservationKey, overrideBy: override?.staffMemberId ?? null, overrideReason: override?.reason ?? null },
+        (paymentId) => {
+          // Counted against the till's offline copy until the cloud has the order.
+          if (voucherId) this.vouchers.addLocalUse(voucherId, orderId, paymentId, amount, new Date(this.now()).toISOString());
+        },
+      );
+    } catch (error) {
+      if (reservationKey && creds) await this.cloud.voucherRelease(creds, reservationKey).catch(() => undefined);
+      throw error;
+    }
+    return this.finishPayment(saved);
+  }
+
+  /** A refunded or voided order gives its vouchers' value back to the till's offline count. */
+  voucherOrderClosed(orderId: string): void {
+    this.vouchers.removeLocalUses(orderId);
   }
 
   /** Whether automatic promotions are on, for the status bar. */
@@ -792,6 +946,7 @@ export class PosService {
       this.auth = new PinAuth(this.db, this.now);
       this.menus = new MenuSync(this.db, this.cloud);
       this.promotions = new PromotionCache(this.db, this.cloud);
+      this.vouchers = new VoucherCache(this.db, this.cloud);
       this.outbox = new OutboxPusher(this.db, this.cloud, this.now);
       this.orderService = this.makeOrders();
       this.shiftService = this.makeShifts();

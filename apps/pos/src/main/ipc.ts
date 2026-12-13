@@ -3,7 +3,7 @@ import { IpcChannel } from '../shared/ipc-contract.js';
 import { isTrustedSender } from './security.js';
 import type { PayOutcome, PosService } from './pos/pos-service.js';
 import { OrderError } from './pos/order-service.js';
-import type { AddLineInput, Approval, InvoiceRequestInput, NewOrderInput, OrderDiscountInput, OrderResult, PayInput, PosOrder } from '../shared/orders.js';
+import type { AddLineInput, Approval, InvoiceRequestInput, NewOrderInput, OrderDiscountInput, OrderResult, PayInput, PosOrder, VoucherPayInput } from '../shared/orders.js';
 import type { CustomerRegistrationInput, CustomerSaveResult, PayResult, ShiftResult } from '../shared/ipc-contract.js';
 import type { PosShift } from '@dineflow/shared-types';
 
@@ -83,6 +83,12 @@ async function orderAction(work: () => PosOrder | Promise<PosOrder>): Promise<Or
       };
     throw error;
   }
+}
+
+function voucherPayInput(value: unknown): VoucherPayInput {
+  const v = obj<Record<string, unknown>>(value);
+  const amount = v.amountMinor === undefined || v.amountMinor === null ? null : int(v.amountMinor);
+  return { code: text(v.code, 40), amountMinor: amount, approval: approval(v.approval) ?? null, overrideReason: optText(v.overrideReason, 200) ?? null };
 }
 
 function payInput(value: unknown): PayInput {
@@ -253,6 +259,16 @@ export function registerIpc(ipcMain: IpcMain, pos: () => PosService, appUrl: () 
   handle(IpcChannel.PAY, (orderId, input) => payAction(() => pos().pay(id(orderId), payInput(input))));
   handle(IpcChannel.PAY_CHECK_CARD, (orderId) => orderAction(() => pos().orders.checkPendingCard(id(orderId))));
   handle(IpcChannel.REFUND, (orderId, reason, appr) => orderAction(() => pos().orders.refund(id(orderId), text(reason, 400), approval(appr))));
+  handle(IpcChannel.VOUCHER_STATUS, () => pos().voucherStatus());
+  handle(IpcChannel.VOUCHER_CHECK, async (orderId, code) => {
+    try {
+      return await pos().checkVoucher(id(orderId), text(code, 40));
+    } catch (error) {
+      if (error instanceof OrderError) return { ok: false, reason: 'ERROR', message: error.message, voucher: null, overridable: false, mode: 'OFFLINE' };
+      throw error;
+    }
+  });
+  handle(IpcChannel.VOUCHER_PAY, (orderId, input) => payAction(() => pos().payVoucher(id(orderId), voucherPayInput(input))));
   handle(IpcChannel.LIST_RECENT, () => pos().orders.listRecent());
   handle(IpcChannel.PRINT_RECEIPT, (orderId) => pos().printReceipt(id(orderId)));
   handle(IpcChannel.INVOICE_REQUEST, (orderId, input) => orderAction(() => pos().requestInvoice(id(orderId), invoiceInput(input))));

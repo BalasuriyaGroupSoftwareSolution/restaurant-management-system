@@ -1,4 +1,5 @@
-import { Body, Controller, Get, Headers, HttpCode, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Headers, HttpCode, Optional, Param, Patch, Post, Query, UseGuards } from '@nestjs/common';
+import { instanceToPlain } from 'class-transformer';
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 import { BRANCH_MANAGER_ROLES, TerminalStatus } from '@dineflow/shared-types';
 import { Public } from '../../auth/decorators/public.decorator.js';
@@ -16,12 +17,14 @@ import {
 import { DeviceAuthGuard } from './device-auth.guard.js';
 import { CurrentTerminal } from './current-terminal.decorator.js';
 import type { TerminalEntity } from '../entities/terminal.entity.js';
+import { EntitlementsService } from '../../entitlements/entitlements.service.js';
 
 @Controller('terminals')
 export class TerminalController {
   constructor(
     private readonly service: TerminalService,
     private readonly staff: TerminalStaffService,
+    @Optional() private readonly entitlements?: EntitlementsService,
   ) {}
 
   // ---- Called by the POS app (no user login) ----
@@ -41,7 +44,10 @@ export class TerminalController {
   @UseGuards(DeviceAuthGuard)
   @Get('me')
   async me(@CurrentTerminal() terminal: TerminalEntity, @Headers('x-dineflow-pos-version') appVersion?: string) {
-    return this.service.recordAppVersion(terminal, appVersion);
+    const saved = await this.service.recordAppVersion(terminal, appVersion);
+    // The features the restaurant's plan and add-ons turn on, so the till shows only what it may use (e.g. vouchers).
+    const features = this.entitlements ? await this.entitlements.enabledKeys(terminal.tenantId) : [];
+    return { ...instanceToPlain(saved), features };
   }
 
   /** Staff and role permissions for offline PIN sign-in on this terminal. */

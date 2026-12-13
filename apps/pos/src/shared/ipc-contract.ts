@@ -1,7 +1,11 @@
 import type { BranchMenu } from '@dineflow/shared-types';
 import type { KitchenTicketStatus, PosShift } from '@dineflow/shared-types';
 import type { KitchenTicketView } from './kitchen.js';
-import type { AddLineInput, Approval, InvoiceRequestInput, LoyaltyStatus, NewOrderInput, OrderDiscountInput, OrderResult, OrderSummary, PayInput, PosOrder } from './orders.js';
+import type { AddLineInput, Approval, InvoiceRequestInput, LoyaltyStatus, NewOrderInput, OrderDiscountInput, OrderResult, OrderSummary, PayInput, PosOrder, VoucherPayInput } from './orders.js';
+import type { TillVoucherAnswer } from '@dineflow/shared-types';
+
+/** A voucher check as the Pay screen shows it. */
+export type VoucherCheckResult = (TillVoucherAnswer & { mode: 'ONLINE' | 'OFFLINE' }) | { ok: false; reason: 'ERROR'; message: string; voucher: null; overridable: false; mode: 'OFFLINE' };
 import type { PrinterConfig } from './printer.js';
 import type { CustomerRecord, CustomerSummary } from '@dineflow/shared-types';
 
@@ -47,6 +51,9 @@ export const IpcChannel = {
   PAY: 'pos:pay',
   PAY_CHECK_CARD: 'pos:pay-check-card',
   REFUND: 'pos:refund',
+  VOUCHER_STATUS: 'pos:voucher-status',
+  VOUCHER_CHECK: 'pos:voucher-check',
+  VOUCHER_PAY: 'pos:voucher-pay',
   LIST_RECENT: 'pos:list-recent',
   PRINT_RECEIPT: 'pos:print-receipt',
   SHIFT_CURRENT: 'pos:shift-current',
@@ -244,6 +251,12 @@ export interface DineflowBridge {
     refund(orderId: string, reason: string, approval?: Approval): Promise<OrderResult>;
     listRecent(): Promise<OrderSummary[]>;
     printReceipt(orderId: string): Promise<ActionResult>;
+    /** Whether this till offers voucher payments (plan feature and the signed-in person's rights). */
+    voucherStatus(): Promise<{ enabled: boolean; canRedeem: boolean; pulledAt: string | null }>;
+    /** Checks a voucher code against the bill; takes nothing. */
+    checkVoucher(orderId: string, code: string): Promise<VoucherCheckResult>;
+    /** Pays (part of) the bill with a gift voucher. */
+    payVoucher(orderId: string, input: VoucherPayInput): Promise<PayResult>;
     /** Stage 10: record (or remove, with null) the customer's invoice request. */
     requestInvoice(orderId: string, input: InvoiceRequestInput | null): Promise<OrderResult>;
     /** Stage 10: ask the cloud for the requested invoice and print it. */

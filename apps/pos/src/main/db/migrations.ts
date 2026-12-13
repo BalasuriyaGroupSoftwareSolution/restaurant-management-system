@@ -316,4 +316,35 @@ export const POS_MIGRATIONS: readonly PosMigration[] = [
       ALTER TABLE orders ADD COLUMN loyalty TEXT;
     `,
   },
+  {
+    id: 11,
+    name: 'vouchers',
+    sql: `
+      -- Vouchers this till may accept offline. Codes are never stored: only
+      -- their keyed hash, so a copied till database gives no usable codes.
+      CREATE TABLE voucher_cache (
+        code_hash   TEXT PRIMARY KEY,
+        id          TEXT NOT NULL,
+        campaign_id TEXT NOT NULL,
+        data        TEXT NOT NULL
+      );
+      CREATE TABLE voucher_campaign_cache (
+        id   TEXT PRIMARY KEY,
+        data TEXT NOT NULL
+      );
+      -- What this till took from each voucher since the cloud last confirmed
+      -- it (offline limits and balances count these).
+      CREATE TABLE voucher_local_use (
+        payment_id   TEXT PRIMARY KEY,
+        voucher_id   TEXT NOT NULL,
+        order_id     TEXT NOT NULL,
+        amount_minor INTEGER NOT NULL,
+        created_at   TEXT NOT NULL
+      );
+      CREATE INDEX idx_voucher_local_use_voucher ON voucher_local_use(voucher_id);
+      CREATE INDEX idx_voucher_local_use_order ON voucher_local_use(order_id);
+      -- Vouchers used on the order (OrderVoucherUse[] as JSON).
+      ALTER TABLE orders ADD COLUMN vouchers TEXT NOT NULL DEFAULT '[]';
+    `,
+  },
 ];

@@ -155,6 +155,8 @@ run('Stage 2: tenants, branches, terminals, staff (e2e)', () => {
     const deviceAuth = `Device ${paired.body.terminalId}.${paired.body.deviceSecret}`;
     const me = await request(server).get('/terminals/me').set('Authorization', deviceAuth).expect(200);
     expect(me.body.status).toBe(TerminalStatus.ACTIVE);
+    expect(me.body.deviceSecretHash).toBeUndefined();
+    expect(Array.isArray(me.body.features)).toBe(true);
     await request(server).get('/terminals/me').set('Authorization', `Device ${paired.body.terminalId}.nope`).expect(401);
 
     // 6. Staff: a branch manager linked to a login, with a PIN.

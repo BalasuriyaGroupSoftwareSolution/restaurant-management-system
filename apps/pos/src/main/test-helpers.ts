@@ -2,7 +2,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import bcrypt from 'bcryptjs';
-import type { MenuChange, PosOrder, CustomerRecord, CustomerSummary, SyncPullResponse, SyncPushEvent, SyncPushResult, TaxDocumentView, TerminalPairingResult, TerminalStaffSnapshot } from '@dineflow/shared-types';
+import type { MenuChange, PosOrder, CustomerRecord, CustomerSummary, SyncPullResponse, SyncPushEvent, SyncPushResult, TaxDocumentView, TerminalPairingResult, TerminalStaffSnapshot, TillVoucherAnswer, TillVoucherFeed } from '@dineflow/shared-types';
 import { CustomerStatus, customerCode, normalizeCustomerPhone } from '@dineflow/shared-types';
 import { KeyStore, type Protector } from './secrets.js';
 import { PosService } from './pos/pos-service.js';
@@ -127,6 +127,13 @@ export class FakeCloud {
   /** Issued unique coupon codes and the loyalty programme sent with the promotions (Stage 10). */
   coupons: NonNullable<PromotionFeed['coupons']> = {};
   loyalty: PromotionFeed['loyalty'] = null;
+  /** Plan features sent with the check-in; undefined = an older cloud that sends none. */
+  features: string[] | undefined = undefined;
+  /** What GET /sync/vouchers sends (voucher module). */
+  voucherFeed: TillVoucherFeed = { enabled: false, campaigns: [], vouchers: [], truncated: false, serverTime: new Date().toISOString() };
+  /** What POST /sync/vouchers/lookup and /reserve answer; set by a test. */
+  voucherAnswer: ((body: Record<string, unknown>, path: 'lookup' | 'reserve') => TillVoucherAnswer) | null = null;
+  voucherCalls: { path: string; body: Record<string, unknown> }[] = [];
   /** Purchase summaries the fake cloud answers with, by customer id. */
   summaries = new Map<string, CustomerSummary>();
   private clock = Date.parse('2026-12-01T00:00:00.000Z');
@@ -163,6 +170,15 @@ export class FakeCloud {
         return json(401, { message: 'Invalid device credentials' });
       }
       if (u.endsWith('/terminals/me/staff')) return json(200, this.snapshot);
+      if (u.endsWith('/sync/vouchers')) return json(200, this.voucherFeed);
+      const voucherPath = /\/sync\/vouchers\/(lookup|reserve|release)$/.exec(u);
+      if (voucherPath) {
+        const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        this.voucherCalls.push({ path: voucherPath[1]!, body });
+        if (voucherPath[1] === 'release') return json(200, { ok: true, released: true });
+        if (!this.voucherAnswer) return json(404, { message: 'Not found' });
+        return json(200, this.voucherAnswer(body, voucherPath[1] as 'lookup' | 'reserve'));
+      }
       if (u.endsWith('/sync/promotions')) return json(200, { promotions: this.promotions, usage: this.promotionUsage, coupons: this.coupons, loyalty: this.loyalty, serverTime: new Date().toISOString() } satisfies PromotionFeed);
       const summary = /\/sync\/customers\/([^/?]+)\/summary$/.exec(u);
       if (summary) {
@@ -237,7 +253,7 @@ export class FakeCloud {
           documents,
         });
       }
-      if (u.endsWith('/terminals/me')) return json(200, { id: PAIRED.terminalId, status: 'ACTIVE' });
+      if (u.endsWith('/terminals/me')) return json(200, { id: PAIRED.terminalId, status: 'ACTIVE', ...(this.features ? { features: this.features } : {}) });
       return json(404, { message: 'Not found' });
     };
     return handler(url, init);

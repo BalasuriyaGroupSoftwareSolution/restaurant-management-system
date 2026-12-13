@@ -102,7 +102,7 @@ describe('Offline menu cache', () => {
     });
     const before = cloud.calls.length;
     expect(await pos.pullMenu()).toEqual({ ok: true });
-    expect(cloud.calls.length - before).toBe(3); // menu delta, promotions and shared customer refresh
+    expect(cloud.calls.length - before).toBe(4); // menu delta, promotions, vouchers and shared customer refresh
 
     expect(priceOf(pos, 'p-biryani')).toBe(195000);
     expect(priceOf(pos, 'p-fried-rice')).toBe(99000); // this branch's own price
