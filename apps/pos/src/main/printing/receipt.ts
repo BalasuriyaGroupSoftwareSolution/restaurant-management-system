@@ -19,7 +19,7 @@ export interface PrintDoc {
   openDrawer: boolean;
 }
 
-const METHOD_TEXT = { CASH: 'Cash', CARD_TERMINAL: 'Card (bank machine)', CARD_INTEGRATED: 'Card' } as const;
+const METHOD_TEXT = { CASH: 'Cash', CARD_TERMINAL: 'Card (bank machine)', CARD_INTEGRATED: 'Card', VOUCHER: 'Voucher' } as const;
 const CHANNEL_TEXT = { DINE_IN: 'Dine in', TAKEAWAY: 'Takeaway', DELIVERY: 'Delivery' } as const;
 
 export interface ReceiptOptions {

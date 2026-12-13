@@ -27,6 +27,7 @@ import { TaxDocumentService } from '../tax-documents/tax-document.service.js';
 import { StockService } from '../back-office/stock.service.js';
 import { CustomerIntelligenceService } from '../customers/customer-intelligence.service.js';
 import { LoyaltyService } from '../loyalty/loyalty.service.js';
+import { VoucherRedemptionService } from '../vouchers/voucher-redemption.service.js';
 import { findCustomerForOrder } from '../customers/customer-records.js';
 import { PromotionCheckService } from '../promotions/promotion-check.service.js';
 
@@ -55,6 +56,7 @@ export class SyncPushService {
     private readonly promotions: PromotionCheckService,
     private readonly customers: CustomerIntelligenceService,
     private readonly loyalty: LoyaltyService,
+    private readonly vouchers: VoucherRedemptionService,
   ) {}
 
   async push(terminal: TerminalEntity, events: SyncPushEventDto[]): Promise<SyncPushResponse> {
@@ -205,6 +207,8 @@ export class SyncPushService {
     await this.promotions.afterOrder(m, row, order);
     // Points: in this transaction, keyed by order, so a repeated push never counts twice.
     await this.loyalty.afterOrder(m, row, order);
+    // Vouchers: keyed by order and payment, so a repeated push never spends twice; conflicts are flagged, never refused.
+    await this.vouchers.afterOrder(m, row, order);
     await this.taxDocs.recordTillRequest(m, row);
     return { status: SyncPushStatus.Applied };
   }

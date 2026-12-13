@@ -143,7 +143,7 @@ export class ShiftService {
          FROM orders WHERE shift_id = ? AND status IN ('PAID', 'REFUNDED')`,
       )
       .get(shiftId) as { n: number; total: number; tax: number; discount: number };
-    const byMethod: Record<PaymentMethod, number> = { CASH: 0, CARD_TERMINAL: 0, CARD_INTEGRATED: 0 };
+    const byMethod: Record<PaymentMethod, number> = { CASH: 0, CARD_TERMINAL: 0, CARD_INTEGRATED: 0, VOUCHER: 0 };
     for (const row of this.db
       .prepare(`SELECT method, coalesce(sum(amount_minor), 0) AS amount FROM payments WHERE shift_id = ? AND status = 'APPROVED' AND amount_minor > 0 GROUP BY method`)
       .all(shiftId) as { method: PaymentMethod; amount: number }[]) {

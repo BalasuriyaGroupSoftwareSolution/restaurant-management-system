@@ -212,7 +212,7 @@ runE2e('Stage 7: tills upload orders (e2e)', () => {
       closeNote: null,
       version: 3,
       movements: [],
-      totals: { orders: 1, salesMinor: 180000, taxMinor: 27458, discountMinor: 0, voidedOrders: 0, refundsMinor: 0, byMethod: { CASH: 180000, CARD_TERMINAL: 0, CARD_INTEGRATED: 0 }, payInsMinor: 0, payOutsMinor: 0, expectedCashMinor: 680000 },
+      totals: { orders: 1, salesMinor: 180000, taxMinor: 27458, discountMinor: 0, voidedOrders: 0, refundsMinor: 0, byMethod: { CASH: 180000, CARD_TERMINAL: 0, CARD_INTEGRATED: 0, VOUCHER: 0 }, payInsMinor: 0, payOutsMinor: 0, expectedCashMinor: 680000 },
     };
     const r = await push(till1, [event(unpaid, 'order.created'), event(paid, 'order.payment_added'), { ...event(order('s', 'T1-0', 1)), type: 'shift.closed', aggregateId: shiftId, payload: shift }]);
     expect(statuses(r)).toEqual(['APPLIED', 'APPLIED', 'APPLIED']);

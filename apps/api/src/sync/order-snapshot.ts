@@ -1,7 +1,7 @@
 import type { PosOrder } from '@dineflow/shared-types';
 
 const STATUSES = new Set(['OPEN', 'SENT_TO_KITCHEN', 'PAID', 'VOIDED', 'REFUNDED']);
-const METHODS = new Set(['CASH', 'CARD_TERMINAL', 'CARD_INTEGRATED']);
+const METHODS = new Set(['CASH', 'CARD_TERMINAL', 'CARD_INTEGRATED', 'VOUCHER']);
 const PAYMENT_STATUSES = new Set(['PENDING', 'APPROVED', 'DECLINED', 'REFUNDED']);
 const CHANNELS = new Set(['DINE_IN', 'TAKEAWAY', 'DELIVERY']);
 
@@ -76,6 +76,20 @@ export function orderSnapshotProblem(p: unknown, aggregateId: string): string | 
       if (!METHODS.has(pay.method as string) || !PAYMENT_STATUSES.has(pay.status as string)) return `payments[${i}].method`;
       if (typeof pay.amountMinor !== 'number' || !Number.isSafeInteger(pay.amountMinor)) return `payments[${i}].amountMinor`;
       if (!isOptStr(pay.reference, 64) || !isOptStr(pay.cardLast4, 4)) return `payments[${i}].reference`;
+    }
+  }
+  // Vouchers used on the order (voucher module). A sale is never refused for a voucher problem the cloud can flag.
+  if (o.vouchers !== undefined && o.vouchers !== null) {
+    if (!Array.isArray(o.vouchers) || o.vouchers.length > 20) return 'vouchers';
+    for (const [i, raw] of (o.vouchers as unknown[]).entries()) {
+      const v = raw as Record<string, unknown>;
+      if (typeof v !== 'object' || v === null || !isStr(v.code, 40)) return `vouchers[${i}]`;
+      if (v.kind !== 'DISCOUNT' && v.kind !== 'STORED_VALUE') return `vouchers[${i}].kind`;
+      if (v.mode !== 'ONLINE' && v.mode !== 'OFFLINE') return `vouchers[${i}].mode`;
+      if (!isInt(v.amountMinor) || !isOptStr(v.paymentId ?? null, 36) || !isOptStr(v.reservationKey ?? null, 80)) return `vouchers[${i}] amounts`;
+      if (v.kind === 'STORED_VALUE' && !isStr(v.paymentId, 36)) return `vouchers[${i}].paymentId`;
+      if (!isDate(v.appliedAt) || !isStr(v.appliedBy, 40)) return `vouchers[${i}].appliedAt`;
+      if (!isOptStr(v.overrideBy ?? null, 40) || !isOptStr(v.overrideReason ?? null, 200)) return `vouchers[${i}].override`;
     }
   }
   // Invoice requests arrive from Stage 10 tills. The TIN itself is checked when the cloud issues the invoice.

@@ -147,6 +147,33 @@ export interface PosOrder {
   promotions?: OrderPromotions | null;
   /** Loyalty points used as a discount on this order (Stage 10). */
   loyalty?: OrderLoyaltyRedemption | null;
+  /** Vouchers used on this order (voucher module). Missing on orders from older tills. */
+  vouchers?: OrderVoucherUse[] | null;
+}
+
+/**
+ * A voucher used on an order. STORED_VALUE vouchers are also a VOUCHER payment
+ * (paymentId); DISCOUNT vouchers are coupon codes the promotion engine uses.
+ * The cloud settles the balance once per payment and flags conflicts between
+ * offline tills; a sale is never undone by sync.
+ */
+export interface OrderVoucherUse {
+  /** Canonical code (no spaces or dashes in the body). */
+  code: string;
+  kind: 'DISCOUNT' | 'STORED_VALUE';
+  /** STORED_VALUE: the VOUCHER payment. */
+  paymentId: string | null;
+  /** STORED_VALUE: amount taken. DISCOUNT: 0 (the promotion holds the discount). */
+  amountMinor: number;
+  /** ONLINE = the cloud checked and held it; OFFLINE = checked against the till's cache. */
+  mode: 'ONLINE' | 'OFFLINE';
+  /** The cloud hold (online only). */
+  reservationKey: string | null;
+  appliedAt: string;
+  appliedBy: string;
+  /** A manager let a restriction be overridden (manager PIN on the till). */
+  overrideBy: string | null;
+  overrideReason: string | null;
 }
 
 /**
@@ -227,6 +254,8 @@ export const PaymentMethod = {
   Cash: 'CASH',
   CardTerminal: 'CARD_TERMINAL',
   CardIntegrated: 'CARD_INTEGRATED',
+  /** A gift or corporate voucher with a value (reference = the voucher code). */
+  Voucher: 'VOUCHER',
 } as const;
 export type PaymentMethod = (typeof PaymentMethod)[keyof typeof PaymentMethod];
 

@@ -220,7 +220,7 @@ runE2e('Stage 11: back office (e2e)', () => {
     expect(r.orders).toEqual({ paid: 1, refunded: 1, voided: 1, open: 1 });
     expect(r.salesMinor).toBe(720000);
     expect(r.refundsMinor).toBe(360000);
-    expect(r.byPayment).toEqual({ CASH: 0, CARD_TERMINAL: 720000, CARD_INTEGRATED: 0 });
+    expect(r.byPayment).toEqual({ CASH: 0, CARD_TERMINAL: 720000, CARD_INTEGRATED: 0, VOUCHER: 0 });
     expect(r.byChannel).toEqual([{ channel: 'DINE_IN', orders: 1, salesMinor: 720000 }]);
     expect(r.byHour).toEqual([{ hour: 12, orders: 1, salesMinor: 720000 }]);
     expect(r.topItems[0]).toEqual({ name: 'Biryani', quantity: 4, salesMinor: 720000 });

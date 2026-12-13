@@ -68,7 +68,7 @@ export class ReportsService {
     }
 
     // Money taken, by how it was paid (refunds subtract).
-    const byPayment: Record<PaymentMethod, number> = { CASH: 0, CARD_TERMINAL: 0, CARD_INTEGRATED: 0 };
+    const byPayment: Record<PaymentMethod, number> = { CASH: 0, CARD_TERMINAL: 0, CARD_INTEGRATED: 0, VOUCHER: 0 };
     for (const o of [...paid, ...refunded]) {
       for (const p of o.snapshot.payments ?? []) if (p.status === 'APPROVED') byPayment[p.method] += p.amountMinor;
     }

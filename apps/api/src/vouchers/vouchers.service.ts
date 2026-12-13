@@ -494,7 +494,7 @@ export class VouchersService {
       .createQueryBuilder('v')
       .innerJoinAndMapOne('v.campaign', VoucherCampaignEntity, 'c', 'c.id = v."campaignId"')
       .where('v."tenantId" = :t', { t: ctx.tenantId })
-      .orderBy('v."createdAt"', 'DESC')
+      .orderBy('v.createdAt', 'DESC')
       .addOrderBy('v.code', 'ASC')
       .take(Math.min(Math.max(q.limit ?? 100, 1), 500))
       .skip(Math.max(q.offset ?? 0, 0));
@@ -527,7 +527,7 @@ export class VouchersService {
     let discountUses: unknown[] = [];
     if (c.kind === 'DISCOUNT') {
       discountUses = await this.dataSource.query(
-        `SELECT r."salesOrderId", r."businessDate", r."discountMinor"::bigint AS "discountMinor", r.status, r."flagReason" FROM promotion_redemption r WHERE r."tenantId" = $1 AND r."couponCode" = $2 ORDER BY r."createdAt"`,
+        `SELECT r."salesOrderId", r."businessDate", r."discountMinor"::bigint AS "discountMinor", r.status, r.note FROM promotion_redemption r WHERE r."tenantId" = $1 AND r."couponCode" = $2 ORDER BY r."createdAt"`,
         [ctx.tenantId, v.code],
       );
     }
