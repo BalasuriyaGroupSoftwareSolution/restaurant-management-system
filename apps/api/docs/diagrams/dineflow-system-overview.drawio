@@ -1,6 +1,6 @@
 <mxfile host="65bd71144e">
     <diagram id="overview" name="System overview">
-        <mxGraphModel dx="1213" dy="864" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="2000" pageHeight="1215" math="0" shadow="0">
+        <mxGraphModel dx="760" dy="639" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="2000" pageHeight="1215" math="0" shadow="0">
             <root>
                 <mxCell id="0"/>
                 <mxCell id="1" parent="0"/>
@@ -19,7 +19,7 @@
                 <mxCell id="n5" value="&lt;font color=&quot;#1a1a1a&quot;&gt;&lt;b&gt;Preload&lt;/b&gt; – typed IPC bridge (contextBridge, &lt;i&gt;shared/ipc-contract.ts&lt;/i&gt;)&lt;/font&gt;" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;fontSize=11;align=center;verticalAlign=middle;" parent="1" vertex="1">
                     <mxGeometry x="60" y="262" width="560" height="40" as="geometry"/>
                 </mxCell>
-                <mxCell id="n6" value="&lt;b&gt;Main process – Node.js&lt;/b&gt; (all business logic runs here)" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;align=center;verticalAlign=top;container=0;spacingTop=4;" parent="1" vertex="1">
+                <mxCell id="n6" value="&lt;font color=&quot;#1a1a1a&quot;&gt;&lt;b&gt;Main process – Node.js&lt;/b&gt; (all business logic runs here)&lt;/font&gt;" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=12;align=center;verticalAlign=top;container=0;spacingTop=4;" parent="1" vertex="1">
                     <mxGeometry x="60" y="314" width="560" height="300" as="geometry"/>
                 </mxCell>
                 <mxCell id="n7" value="&lt;font color=&quot;#1a1a1a&quot;&gt;&lt;b&gt;Orders&lt;/b&gt;&lt;br&gt;order-service&lt;br&gt;lines, modifiers, kitchen tickets&lt;/font&gt;" style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#ffffff;strokeColor=#6c8ebf;fontSize=11;align=center;verticalAlign=middle;" parent="1" vertex="1">
