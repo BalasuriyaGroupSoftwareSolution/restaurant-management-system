@@ -9,10 +9,16 @@ const PREV: Record<KitchenTicketStatus, KitchenTicketStatus | null> = { NEW: nul
 const ACTION: Record<KitchenTicketStatus, string> = { NEW: 'Start', PREPARING: 'Ready', READY: 'Served', DONE: '' };
 const CHANNEL = { DINE_IN: 'Dine in', TAKEAWAY: 'Takeaway', DELIVERY: 'Delivery' } as const;
 
-/** Minutes since the ticket was made; amber after 10, red after 20. */
-function age(createdAt: string, now: number) {
+/**
+ * Minutes since the ticket was made. With a station target from the cloud:
+ * amber from two thirds of it, red once it is late. Without: amber after 10,
+ * red after 20.
+ */
+function age(createdAt: string, now: number, targetMinutes?: number) {
   const minutes = Math.floor((now - Date.parse(createdAt)) / 60_000);
-  return { minutes, tone: minutes >= 20 ? 'bg-red-600 text-white' : minutes >= 10 ? 'bg-amber-400 text-ink' : 'bg-gray-100 text-gray-700' };
+  const red = targetMinutes ?? 20;
+  const amber = targetMinutes ? Math.ceil((targetMinutes * 2) / 3) : 10;
+  return { minutes, late: minutes >= red, tone: minutes >= red ? 'bg-red-600 text-white' : minutes >= amber ? 'bg-amber-400 text-ink' : 'bg-gray-100 text-gray-700' };
 }
 
 /**
@@ -26,6 +32,13 @@ export function KitchenScreen({ standalone }: { standalone: boolean }) {
   const [now, setNow] = useState(() => Date.now());
   const [tick, setTick] = useState(0);
   const [message, setMessage] = useState<string | null>(null);
+  const [config, setConfig] = useState<{ code: string; name: string; targetMinutes: number }[]>([]);
+
+  useEffect(() => {
+    void window.dineflow.kitchen.stations().then(setConfig);
+  }, []);
+  const nameOf = (code: string) => config.find((c) => c.code === code)?.name ?? code;
+  const targetOf = (code: string) => config.find((c) => c.code === code)?.targetMinutes;
 
   useEffect(() => {
     let live = true;
@@ -67,7 +80,7 @@ export function KitchenScreen({ standalone }: { standalone: boolean }) {
           <option value="">All stations</option>
           {stations.map((s) => (
             <option key={s} value={s}>
-              {s}
+              {nameOf(s)}
             </option>
           ))}
         </select>
@@ -98,12 +111,12 @@ export function KitchenScreen({ standalone }: { standalone: boolean }) {
               </div>
               <div className="space-y-3 overflow-y-auto">
                 {list.map((t) => {
-                  const a = age(t.createdAt, now);
+                  const a = age(t.createdAt, now, targetOf(t.station));
                   return (
                     <article
                       key={t.id}
                       data-testid="kitchen-ticket"
-                      className={cn('flex flex-col rounded-2xl border-2 bg-white shadow-sm', t.kind === 'CANCEL' ? 'border-red-500 bg-red-50' : a.minutes >= 20 ? 'border-red-400' : 'border-transparent')}
+                      className={cn('flex flex-col rounded-2xl border-2 bg-white shadow-sm', t.kind === 'CANCEL' ? 'border-red-500 bg-red-50' : a.late ? 'border-red-400' : 'border-transparent')}
                     >
                       <header className="flex items-center justify-between gap-2 p-4 pb-1">
                         <span className="text-xl font-black">#{t.number}</span>
@@ -113,9 +126,9 @@ export function KitchenScreen({ standalone }: { standalone: boolean }) {
                       </header>
                       <div className="flex justify-between px-4 text-xs text-gray-500">
                         <span>
-                          {t.station} · {t.receiptNo} {t.printed ? '' : '· not printed'}
+                          {nameOf(t.station)} · {t.receiptNo} {t.printed ? '' : '· not printed'}
                         </span>
-                        <span className={cn('rounded-full px-2 font-bold', a.tone)}>{a.minutes} min</span>
+                        <span className={cn('rounded-full px-2 font-bold', a.tone)}>{a.minutes} min{a.late ? ' · late' : ''}</span>
                       </div>
                       <div className="flex-1 px-4 pt-3">
                         {t.kind === 'CANCEL' && <p className="font-bold text-red-700">CANCEL: stop making</p>}

@@ -317,6 +317,7 @@ export function registerIpc(ipcMain: IpcMain, pos: () => PosService, appUrl: () 
   });
   handle(IpcChannel.KITCHEN_REPRINT, (ticketId) => pos().reprintKitchenTicket(id(ticketId)));
   handle(IpcChannel.KITCHEN_PRINTERS, () => pos().kitchenPrinters());
+  handle(IpcChannel.KITCHEN_STATIONS, () => pos().kitchenStations());
   handle(IpcChannel.KITCHEN_PRINTER_SET, (station, config) => pos().setKitchenPrinter(text(station, 40), obj(config)));
   handle(IpcChannel.KITCHEN_OPEN_WINDOW, () => openKitchenWindow());
   handle(IpcChannel.LIST_BACKUPS, () => pos().listBackups());

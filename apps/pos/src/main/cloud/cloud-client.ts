@@ -40,6 +40,8 @@ export interface TerminalMe {
   status: string;
   /** Features the restaurant's plan turns on (e.g. voucher.basic). Missing from older clouds. */
   features?: string[];
+  /** Kitchen station names and target minutes (KDS). Missing from older clouds. */
+  kitchenStations?: { code: string; name: string; targetMinutes: number }[];
 }
 
 export interface TillDocuments {

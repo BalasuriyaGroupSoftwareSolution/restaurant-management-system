@@ -436,6 +436,12 @@ export class PosService {
     }
   }
 
+  /** Station names and target minutes from the cloud (KDS); empty until the first check-in that sends them. */
+  kitchenStations(): { code: string; name: string; targetMinutes: number }[] {
+    const raw = getMeta(this.db, 'kitchen_stations');
+    return raw ? (JSON.parse(raw) as { code: string; name: string; targetMinutes: number }[]) : [];
+  }
+
   kitchenPrinters(): Record<string, PrinterConfig> {
     const raw = getMeta(this.db, 'kitchen_printers');
     return raw ? (JSON.parse(raw) as Record<string, PrinterConfig>) : {};
@@ -565,6 +571,8 @@ export class PosService {
       const me = await this.cloud.me(creds, this.options.appVersion);
       // Features the plan turns on; an older cloud sends none (then nothing is hidden by it).
       setMeta(this.db, 'features', me.features ? JSON.stringify(me.features) : null);
+      // Kept from the last check-in when an older cloud sends none, so the kitchen screen works offline.
+      if (me.kitchenStations) setMeta(this.db, 'kitchen_stations', JSON.stringify(me.kitchenStations));
       const snapshot = await this.cloud.staff(creds);
       saveStaffSnapshot(this.db, snapshot);
       setMeta(this.db, 'last_check_in_at', new Date(this.now()).toISOString());

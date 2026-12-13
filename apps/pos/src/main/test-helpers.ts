@@ -129,6 +129,8 @@ export class FakeCloud {
   loyalty: PromotionFeed['loyalty'] = null;
   /** Plan features sent with the check-in; undefined = an older cloud that sends none. */
   features: string[] | undefined = undefined;
+  /** Kitchen stations sent with the check-in (KDS); undefined = an older cloud. */
+  kitchenStations: { code: string; name: string; targetMinutes: number }[] | undefined = undefined;
   /** What GET /sync/vouchers sends (voucher module). */
   voucherFeed: TillVoucherFeed = { enabled: false, campaigns: [], vouchers: [], truncated: false, serverTime: new Date().toISOString() };
   /** What POST /sync/vouchers/lookup and /reserve answer; set by a test. */
@@ -253,7 +255,7 @@ export class FakeCloud {
           documents,
         });
       }
-      if (u.endsWith('/terminals/me')) return json(200, { id: PAIRED.terminalId, status: 'ACTIVE', ...(this.features ? { features: this.features } : {}) });
+      if (u.endsWith('/terminals/me')) return json(200, { id: PAIRED.terminalId, status: 'ACTIVE', ...(this.features ? { features: this.features } : {}), ...(this.kitchenStations ? { kitchenStations: this.kitchenStations } : {}) });
       return json(404, { message: 'Not found' });
     };
     return handler(url, init);

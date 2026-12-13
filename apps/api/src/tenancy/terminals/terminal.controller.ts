@@ -18,6 +18,7 @@ import { DeviceAuthGuard } from './device-auth.guard.js';
 import { CurrentTerminal } from './current-terminal.decorator.js';
 import type { TerminalEntity } from '../entities/terminal.entity.js';
 import { EntitlementsService } from '../../entitlements/entitlements.service.js';
+import { KitchenService } from '../../kitchen/kitchen.service.js';
 
 @Controller('terminals')
 export class TerminalController {
@@ -25,6 +26,7 @@ export class TerminalController {
     private readonly service: TerminalService,
     private readonly staff: TerminalStaffService,
     @Optional() private readonly entitlements?: EntitlementsService,
+    @Optional() private readonly kitchen?: KitchenService,
   ) {}
 
   // ---- Called by the POS app (no user login) ----
@@ -47,7 +49,9 @@ export class TerminalController {
     const saved = await this.service.recordAppVersion(terminal, appVersion);
     // The features the restaurant's plan and add-ons turn on, so the till shows only what it may use (e.g. vouchers).
     const features = this.entitlements ? await this.entitlements.enabledKeys(terminal.tenantId) : [];
-    return { ...instanceToPlain(saved), features };
+    // Kitchen station names and target times for the kitchen screen (KDS).
+    const kitchenStations = this.kitchen ? await this.kitchen.forTill(terminal.tenantId, terminal.branchId) : [];
+    return { ...instanceToPlain(saved), features, kitchenStations };
   }
 
   /** Staff and role permissions for offline PIN sign-in on this terminal. */

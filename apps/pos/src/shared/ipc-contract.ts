@@ -71,6 +71,7 @@ export const IpcChannel = {
   KITCHEN_SET_STATUS: 'pos:kitchen-set-status',
   KITCHEN_REPRINT: 'pos:kitchen-reprint',
   KITCHEN_PRINTERS: 'pos:kitchen-printers',
+  KITCHEN_STATIONS: 'pos:kitchen-stations',
   KITCHEN_PRINTER_SET: 'pos:kitchen-printer-set',
   KITCHEN_OPEN_WINDOW: 'pos:kitchen-open-window',
   INVOICE_REQUEST: 'pos:invoice-request',
@@ -280,6 +281,8 @@ export interface DineflowBridge {
     setStatus(ticketId: string, status: KitchenTicketStatus): Promise<{ ok: true; ticket: KitchenTicketView } | { ok: false; message: string }>;
     reprint(ticketId: string): Promise<ActionResult>;
     printers(): Promise<Record<string, PrinterConfig>>;
+    /** Station names and target minutes set in the cloud. */
+    stations(): Promise<{ code: string; name: string; targetMinutes: number }[]>;
     setPrinter(station: string, config: PrinterConfig): Promise<ActionResult>;
     openWindow(): Promise<void>;
   };

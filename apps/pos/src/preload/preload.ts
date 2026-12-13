@@ -71,6 +71,7 @@ const bridge: DineflowBridge = {
     setStatus: (ticketId, status) => ipcRenderer.invoke(IpcChannel.KITCHEN_SET_STATUS, ticketId, status),
     reprint: (ticketId) => ipcRenderer.invoke(IpcChannel.KITCHEN_REPRINT, ticketId),
     printers: () => ipcRenderer.invoke(IpcChannel.KITCHEN_PRINTERS),
+    stations: () => ipcRenderer.invoke(IpcChannel.KITCHEN_STATIONS),
     setPrinter: (station, config) => ipcRenderer.invoke(IpcChannel.KITCHEN_PRINTER_SET, station, config),
     openWindow: () => ipcRenderer.invoke(IpcChannel.KITCHEN_OPEN_WINDOW),
   }),

@@ -136,4 +136,18 @@ describe('Kitchen tickets', () => {
     await bar.close();
     pos.close();
   });
+  it('keeps the station names and target times from the cloud, also when an older cloud sends none', async () => {
+    const t = await setUpSellingTill();
+    expect(t.pos.kitchenStations()).toEqual([]);
+    t.cloud.kitchenStations = [{ code: 'GRILL', name: 'Grill', targetMinutes: 12 }];
+    await t.pos.checkIn();
+    expect(t.pos.kitchenStations()).toEqual([{ code: 'GRILL', name: 'Grill', targetMinutes: 12 }]);
+    t.cloud.kitchenStations = undefined;
+    await t.pos.checkIn();
+    expect(t.pos.kitchenStations()).toEqual([{ code: 'GRILL', name: 'Grill', targetMinutes: 12 }]);
+    t.cloud.kitchenStations = [];
+    await t.pos.checkIn();
+    expect(t.pos.kitchenStations()).toEqual([]);
+    t.pos.close();
+  });
 });
