@@ -16,8 +16,10 @@ import { AddPromotions1796990000000 } from './1796990000000-AddPromotions.js';
 import { AddCustomerIntelligence1797000000000 } from './1797000000000-AddCustomerIntelligence.js';
 import { AddLoyaltyAndCoupons1797010000000 } from './1797010000000-AddLoyaltyAndCoupons.js';
 import { AddFeatureEntitlements1797200000000 } from './1797200000000-AddFeatureEntitlements.js';
+import { AddVouchersAndCorporate1797210000000 } from './1797210000000-AddVouchersAndCorporate.js';
 import { AlignCustomerSchemaNames1797020000000 } from './1797020000000-AlignCustomerSchemaNames.js';
 import { AddLoyaltyRulesAndExpiry1797030000000 } from './1797030000000-AddLoyaltyRulesAndExpiry.js';
+import { AddModuleCatalogue1797300000000 } from './1797300000000-AddModuleCatalogue.js';
 
 /**
  * Every migration, oldest first. When you generate a migration, add it here.
@@ -45,4 +47,6 @@ export const MIGRATIONS = [
   AlignCustomerSchemaNames1797020000000,
   AddLoyaltyRulesAndExpiry1797030000000,
   AddFeatureEntitlements1797200000000,
+  AddVouchersAndCorporate1797210000000,
+  AddModuleCatalogue1797300000000,
 ];

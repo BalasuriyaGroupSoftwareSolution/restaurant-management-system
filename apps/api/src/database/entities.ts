@@ -21,6 +21,7 @@ import { PROMOTION_ENTITIES } from '../promotions/entities/index.js';
 import { CUSTOMER_INTELLIGENCE_ENTITIES } from '../customers/entities/index.js';
 import { LOYALTY_ENTITIES } from '../loyalty/entities/loyalty.entities.js';
 import { ENTITLEMENT_ENTITIES } from '../entitlements/entities/entitlement.entities.js';
+import { VOUCHER_ENTITIES } from '../vouchers/entities/voucher.entities.js';
 
 /** Every TypeORM entity. Add new entities here so the app and the migration CLI both see them. */
 export const ENTITIES = [
@@ -45,4 +46,5 @@ export const ENTITIES = [
   ...CUSTOMER_INTELLIGENCE_ENTITIES,
   ...LOYALTY_ENTITIES,
   ...ENTITLEMENT_ENTITIES,
+  ...VOUCHER_ENTITIES,
 ];

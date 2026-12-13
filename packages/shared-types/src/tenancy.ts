@@ -125,6 +125,26 @@ export const Permission = {
   CUSTOMER_EXPORT: 'customer.export',
   /** Read the audit log and login history. */
   AUDIT_VIEW: 'audit.view',
+  /** See vouchers, campaigns, balances and redemption history (back office). */
+  VOUCHER_VIEW: 'voucher.view',
+  /** Create and edit voucher campaigns and single vouchers. */
+  VOUCHER_MANAGE: 'voucher.manage',
+  /** Generate batches of voucher codes. Cashiers only with a special grant. */
+  VOUCHER_BULK_GENERATE: 'voucher.bulk_generate',
+  /** Cancel vouchers, one or many. */
+  VOUCHER_CANCEL: 'voucher.cancel',
+  /** Download voucher lists and print voucher sheets (they contain codes). */
+  VOUCHER_EXPORT: 'voucher.export',
+  /** Redeem vouchers on the till. */
+  VOUCHER_REDEEM: 'voucher.redeem',
+  /** Override a voucher restriction (manager PIN on the till), correct a balance, resolve a flagged redemption. */
+  VOUCHER_OVERRIDE: 'voucher.override',
+  /** Voucher reports and financial figures. */
+  VOUCHER_REPORTS: 'voucher.reports',
+  /** Corporate accounts, agreements, employees and allocations. */
+  CORPORATE_MANAGE: 'corporate.manage',
+  /** Corporate settlements: draft, issue, mark paid. */
+  CORPORATE_SETTLE: 'corporate.settle',
 } as const;
 export type Permission = (typeof Permission)[keyof typeof Permission];
 
@@ -148,6 +168,7 @@ const MANAGER_EXCLUDED: readonly Permission[] = [
   P.MARKETPLACE_REQUEST,
   P.CUSTOMER_EXPORT,
   P.AUDIT_VIEW,
+  P.CORPORATE_SETTLE,
 ];
 
 /** Starting permissions for each role. A tenant may change them, except OWNER's. */
@@ -164,7 +185,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Readonly<
     maxDiscountPercent: 100,
   },
   ACCOUNTANT: {
-    permissions: [P.REPORTS_VIEW, P.MARKETPLACE_VIEW, P.AUDIT_VIEW],
+    permissions: [P.REPORTS_VIEW, P.MARKETPLACE_VIEW, P.AUDIT_VIEW, P.VOUCHER_VIEW, P.VOUCHER_EXPORT, P.VOUCHER_REPORTS, P.CORPORATE_SETTLE],
     maxDiscountPercent: 0,
   },
   CASHIER: {
@@ -175,6 +196,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Readonly<
       P.PAYMENT_TAKE,
       P.SHIFT_OPEN_CLOSE,
       P.TAX_INVOICE_REQUEST,
+      P.VOUCHER_REDEEM,
     ],
     maxDiscountPercent: 10,
   },

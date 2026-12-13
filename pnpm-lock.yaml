@@ -218,6 +218,9 @@ importers:
       '@dineflow/validation':
         specifier: workspace:*
         version: link:../../packages/validation
+      '@dineflow/voucher-core':
+        specifier: workspace:*
+        version: link:../../packages/voucher-core
       '@keyv/redis':
         specifier: ^6.1.0
         version: 6.1.0(keyv@6.1.0)
@@ -439,6 +442,9 @@ importers:
       '@dineflow/tax-country-lk':
         specifier: workspace:*
         version: link:../../packages/tax-country-lk
+      '@dineflow/voucher-core':
+        specifier: workspace:*
+        version: link:../../packages/voucher-core
       '@eslint/js':
         specifier: ^10.0.1
         version: 10.0.1(eslint@10.16.0(jiti@2.7.0)(supports-color@8.1.1))
