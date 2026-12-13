@@ -156,7 +156,7 @@ were already failing before Stage 13 because they use a fixed date).
 ## Added alongside Stage 13 (Platform operations)
 
 - **Customer subscription invoices & printable receipts:** **Platform > Restaurants > (restaurant)** can issue open invoices (emailed to the owner) and void them; recording a payment settles an open invoice or creates a paid receipt. Both Platform and **Billing** provide a **View / Print** invoice dialog.
-- **Till auto-update:** **Platform > POS updates** publishes Windows POS installer releases (`/pos-updates/latest` and `latest.yml`) and shows every till's installed version. Tills download and verify checksums automatically on check-in and prompt managers to **Install & restart** between orders.
+- **Till auto-update:** **Platform > POS updates** publishes Windows POS installer releases (`/pos-updates/latest` and `latest.yml`) and shows every till's installed version. Releases go out in steps (0/10/25/50/100% of tills). Tills download and verify them on check-in and install them by themselves when free; managers can postpone up to 3 days or install at once. See [pos-auto-update.md](pos-auto-update.md).
 - **Automated cloud database & document backups:** `BackupService` runs daily at 01:00 Sri Lanka time (`BACKUP_ENABLED=true`), uploads gzipped `pg_dump` and tax-document archives to S3/Garage, prunes archives older than `BACKUP_RETENTION_DAYS`, and exposes history/downloads/manual trigger in **Platform > Backups**.
 
 ## Later stages

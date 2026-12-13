@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
@@ -21,6 +22,23 @@ export function compareSemver(a: string, b: string): number {
   return (aPre ?? '').localeCompare(bPre ?? '');
 }
 
+/**
+ * Which rollout bucket (0-99) a till falls in for one release. The same till
+ * always gets the same bucket for the same release, so raising the rollout
+ * from 10% to 50% only adds tills; nobody who already has it is dropped.
+ */
+export function rolloutBucket(releaseId: string, terminalId: string): number {
+  return createHash('sha256').update(`${releaseId}:${terminalId}`).digest().readUInt32BE(0) % 100;
+}
+
+/** Whether a till is offered this release. Without a till id, only fully rolled-out releases count. */
+export function inRollout(release: Pick<PosReleaseEntity, 'id' | 'rolloutPercent'>, terminalId?: string | null): boolean {
+  const percent = release.rolloutPercent ?? 100;
+  if (percent >= 100) return true;
+  if (percent <= 0 || !terminalId) return false;
+  return rolloutBucket(release.id, terminalId) < percent;
+}
+
 function toSummary(r: PosReleaseEntity): PosReleaseSummary {
   return {
     id: r.id,
@@ -33,6 +51,7 @@ function toSummary(r: PosReleaseEntity): PosReleaseSummary {
     sizeBytes: r.sizeBytes,
     releaseNotes: r.releaseNotes,
     mandatory: r.mandatory,
+    rolloutPercent: r.rolloutPercent ?? 100,
     active: r.active,
     publishedAt: r.publishedAt.toISOString(),
   };
@@ -49,8 +68,22 @@ function toManifest(r: PosReleaseEntity): PosUpdateManifest {
     sizeBytes: r.sizeBytes,
     releaseNotes: r.releaseNotes,
     mandatory: r.mandatory,
+    rolloutPercent: r.rolloutPercent ?? 100,
     publishedAt: r.publishedAt.toISOString(),
   };
+}
+
+interface FleetTill {
+  id: string;
+  tenantId: string;
+  tenantName: string;
+  branchCode: string;
+  code: string;
+  name: string;
+  status: string;
+  appVersion: string | null;
+  lastSeenAt: string | null;
+  offeredLatest: boolean;
 }
 
 function yamlStr(value: string): string {
@@ -69,11 +102,23 @@ export class PosUpdatesService {
     private readonly dataSource: DataSource,
   ) {}
 
-  async latest(channel = 'stable'): Promise<PosUpdateManifest | null> {
+  /**
+   * The newest active release this till is offered. A release still being
+   * rolled out is skipped for tills outside its share, which then get the
+   * newest release they are in (usually the previous version).
+   */
+  async latest(channel = 'stable', terminalId?: string | null): Promise<PosUpdateManifest | null> {
     const active = await this.repo.find({ where: { channel, active: true } });
-    if (!active.length) return null;
     active.sort((a, b) => compareSemver(b.version, a.version) || b.publishedAt.getTime() - a.publishedAt.getTime());
-    return toManifest(active[0]!);
+    const offered = active.find((release) => inRollout(release, terminalId));
+    return offered ? toManifest(offered) : null;
+  }
+
+  /** The newest active release, whatever its rollout (shown on the platform page). */
+  private async newestActive(channel = 'stable'): Promise<PosReleaseEntity | null> {
+    const active = await this.repo.find({ where: { channel, active: true } });
+    active.sort((a, b) => compareSemver(b.version, a.version) || b.publishedAt.getTime() - a.publishedAt.getTime());
+    return active[0] ?? null;
   }
 
   /** Standard electron-builder generic feed YAML (latest.yml). */
@@ -117,6 +162,7 @@ export class PosUpdatesService {
         sizeBytes: dto.sizeBytes ?? null,
         releaseNotes: dto.releaseNotes?.trim() || null,
         mandatory: dto.mandatory ?? false,
+        rolloutPercent: dto.rolloutPercent ?? 100,
         active: true,
         publishedAt: new Date(),
         publishedByUserId: actor.userId,
@@ -130,6 +176,7 @@ export class PosUpdatesService {
     if (!release) throw new NotFoundException('POS release not found');
     if (dto.active !== undefined) release.active = dto.active;
     if (dto.mandatory !== undefined) release.mandatory = dto.mandatory;
+    if (dto.rolloutPercent !== undefined) release.rolloutPercent = dto.rolloutPercent;
     if (dto.releaseNotes !== undefined) release.releaseNotes = dto.releaseNotes.trim() || null;
     return toSummary(await this.repo.save(release));
   }
@@ -137,6 +184,7 @@ export class PosUpdatesService {
   /** Shows which POS app versions are currently running across all restaurants. */
   async fleetStatus(): Promise<{
     latestVersion: string | null;
+    latestRolloutPercent: number | null;
     tills: {
       id: string;
       tenantId: string;
@@ -147,10 +195,11 @@ export class PosUpdatesService {
       status: string;
       appVersion: string | null;
       lastSeenAt: string | null;
+      offeredLatest: boolean;
     }[];
   }> {
     const [latest, tills] = await Promise.all([
-      this.latest('stable'),
+      this.newestActive('stable'),
       this.dataSource.query(
         `SELECT x.id, x."tenantId", t.name AS "tenantName", b.code AS "branchCode",
                 x.code, x.name, x.status, x."appVersion", x."lastSeenAt"
@@ -162,6 +211,14 @@ export class PosUpdatesService {
           LIMIT 500`,
       ),
     ]);
-    return { latestVersion: latest?.version ?? null, tills };
+    return {
+      latestVersion: latest?.version ?? null,
+      latestRolloutPercent: latest ? (latest.rolloutPercent ?? 100) : null,
+      tills: (tills as Omit<FleetTill, 'offeredLatest'>[]).map((till) => ({
+        ...till,
+        // Whether this till is in the newest release's rollout share (so it should update to it).
+        offeredLatest: latest ? inRollout(latest, till.id) : false,
+      })),
+    };
   }
 }

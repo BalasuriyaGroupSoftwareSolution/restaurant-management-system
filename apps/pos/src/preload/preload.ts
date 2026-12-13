@@ -21,6 +21,7 @@ const bridge: DineflowBridge = {
   updates: Object.freeze({
     check: () => ipcRenderer.invoke(IpcChannel.UPDATE_CHECK),
     install: () => ipcRenderer.invoke(IpcChannel.UPDATE_INSTALL),
+    postpone: () => ipcRenderer.invoke(IpcChannel.UPDATE_POSTPONE),
   }),
   orders: Object.freeze({
     listOpen: () => ipcRenderer.invoke(IpcChannel.ORDER_LIST_OPEN),

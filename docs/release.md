@@ -45,7 +45,7 @@ git tag pos-v0.1.0
 git push origin pos-v0.1.0
 ```
 
-The workflow then also makes a **draft** GitHub release with the installer, `.sha256`, `.blockmap` and `latest.yml`. Check it, press Publish, then copy the `.exe` download URL and SHA-512 printed by the workflow into **Platform > POS updates** in DineFlow Cloud. Paired tills check for updates on every check-in, download and verify the checksum in the background, and let a manager click **Install & restart** between orders.
+The workflow then also makes a **draft** GitHub release with the installer, `.sha256`, `.blockmap` and `latest.yml`. Check it, press Publish, then copy the `.exe` download URL and SHA-512 printed by the workflow into **Platform > POS updates** in DineFlow Cloud. Publish it to 10% of tills first, then 50% and 100%. Paired tills download and verify it in the background and install it by themselves when they are free (no open order, unused for 15 minutes, shift closed or 2-5 am). See [pos-auto-update.md](pos-auto-update.md).
 The tag must equal `pos-v` + the version, or the workflow stops.
 
 **On a developer's PC (Windows):**
@@ -62,10 +62,11 @@ Balasuriya Group Software Solutions, then add the repository secrets `WIN_CSC_LI
 and `WIN_CSC_KEY_PASSWORD` (Settings > Secrets and variables > Actions). On a PC set `CSC_LINK` and
 `CSC_KEY_PASSWORD` before `dist:win`. Never commit the certificate.
 
-**Installing on a till:** run the installer as an administrator the first time (it installs for all users in
-Program Files). Open DineFlow POS, pair it with the code from the dashboard, sign in with a PIN.
-Uninstalling keeps the till's data (orders not yet sent are never deleted). After the first install, tills
-auto-update from **Platform > POS updates** (or by running a newer installer over the old one); the data and pairing stay.
+**Installing on a till:** sign in to Windows as the user that will run the POS and run the installer. It
+installs for that Windows user (no administrator needed, so later updates are silent) and opens by itself.
+Pair it with the code from the dashboard, sign in with a PIN. Uninstalling keeps the till's data (orders not
+yet sent are never deleted). After the first install, tills update themselves from **Platform > POS updates**
+(see [pos-auto-update.md](pos-auto-update.md)); the data and pairing stay.
 
 ## 3. Put DineFlow Cloud (API) on a server
 

@@ -63,6 +63,7 @@ export const IpcChannel = {
   INVOICE_PRINT: 'pos:invoice-print',
   UPDATE_CHECK: 'pos:update-check',
   UPDATE_INSTALL: 'pos:update-install',
+  UPDATE_POSTPONE: 'pos:update-postpone',
 } as const;
 export type IpcChannel = (typeof IpcChannel)[keyof typeof IpcChannel];
 
@@ -76,6 +77,14 @@ export interface PosUpdateState {
   downloadedFile: string | null;
   checkedAt: string | null;
   error: string | null;
+  /** What a downloaded update is waiting for before the till installs it by itself (null = nothing downloaded). */
+  waitingFor: 'NOT_READY' | 'FAILED_TOO_OFTEN' | 'RETRY_LATER' | 'POSTPONED' | 'OPEN_ORDERS' | 'IN_USE' | 'SHIFT_OPEN' | null;
+  /** A manager postponed the automatic install until this time. */
+  postponedUntil: string | null;
+  /** If a manager presses Postpone now, the install moves to this time. null = it cannot be postponed (required, or 3-day limit reached). */
+  canPostponeUntil: string | null;
+  /** Failed automatic installs of this version so far (it stops trying after 3). */
+  failedAttempts: number;
 }
 
 /** Why the till may not sell right now. Empty when it may. */
@@ -197,6 +206,8 @@ export interface DineflowBridge {
   updates: {
     check(): Promise<ActionResult>;
     install(): Promise<ActionResult>;
+    /** Manager only: move the automatic install of a normal update back by a day (at most 3 days). */
+    postpone(): Promise<ActionResult>;
   };
   orders: {
     listOpen(): Promise<OrderSummary[]>;

@@ -1,10 +1,11 @@
-import { app, BrowserWindow, dialog, ipcMain, protocol, safeStorage, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, powerMonitor, protocol, safeStorage, session, shell } from 'electron';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { MENU_PULL_INTERVAL_MS, OUTBOX_PUSH_INTERVAL_MS } from '@dineflow/shared-types';
 import { KeyStore } from './secrets.js';
 import { PosService } from './pos/pos-service.js';
 import { registerIpc } from './ipc.js';
+import { checkInstallerPublisher } from './cloud/installer-signature.js';
 import { MENU_IMAGE_SCHEME, MenuImageCache, useMenuImageCache } from './cloud/menu-images.js';
 import {
   contentSecurityPolicy,
@@ -16,6 +17,8 @@ import {
 
 const CHECK_IN_EVERY_MS = 5 * 60_000;
 const BACKUP_EVERY_MS = 6 * 60 * 60_000;
+/** How often the till asks itself whether it may install a downloaded update now. */
+const AUTO_UPDATE_TICK_MS = 60_000;
 
 const devServerUrl = app.isPackaged ? null : (process.env.DINEFLOW_DEV_SERVER_URL ?? null);
 const appUrl = devServerUrl ?? pathToFileURL(join(__dirname, '../renderer/index.html')).toString();
@@ -69,6 +72,12 @@ function startPos(): PosService {
     keys,
     appVersion: app.getVersion(),
     quitApp: () => app.quit(),
+    idleSeconds: () => powerMonitor.getSystemIdleTime(),
+    // Windows only: the update must be signed by the same publisher as this POS (skipped while the POS itself is unsigned).
+    verifyInstaller:
+      process.platform === 'win32'
+        ? (installer) => checkInstallerPublisher(installer, process.execPath, undefined, (m) => console.warn(`[updates] ${m}`))
+        : undefined,
     systemPrint,
   });
 }
@@ -191,6 +200,8 @@ void app.whenReady().then(() => {
   setInterval(() => void pos?.pullMenu(), MENU_PULL_INTERVAL_MS);
   setInterval(() => void pos?.pushOutbox(), OUTBOX_PUSH_INTERVAL_MS);
   setInterval(() => pos?.backupNow(), BACKUP_EVERY_MS);
+  // Development builds never replace themselves.
+  if (app.isPackaged) setInterval(() => void pos?.autoUpdateTick(), AUTO_UPDATE_TICK_MS);
 });
 
 app.on('window-all-closed', () => {

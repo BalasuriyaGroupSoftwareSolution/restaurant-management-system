@@ -2,10 +2,10 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import bcrypt from 'bcryptjs';
-import type { MenuChange, PosOrder, CustomerRecord, SyncPullResponse, SyncPushEvent, SyncPushResult, TaxDocumentView, TerminalPairingResult, TerminalStaffSnapshot } from '@dineflow/shared-types';
+import type { MenuChange, PosOrder, PosUpdateManifest, CustomerRecord, SyncPullResponse, SyncPushEvent, SyncPushResult, TaxDocumentView, TerminalPairingResult, TerminalStaffSnapshot } from '@dineflow/shared-types';
 import { normalizeCustomerPhone } from '@dineflow/shared-types';
 import { KeyStore, type Protector } from './secrets.js';
-import { PosService } from './pos/pos-service.js';
+import { PosService, type PosServiceOptions } from './pos/pos-service.js';
 import { CloudClient } from './cloud/cloud-client.js';
 import type { CardProvider, CardResult } from './pos/card-provider.js';
 import { createServer, type AddressInfo } from 'node:net';
@@ -120,6 +120,8 @@ export class FakeCloud {
   invoiceDocs = new Map<string, TaxDocumentView[]>();
   invoiceProblem: string | null = null;
   customers = new Map<string, CustomerRecord>();
+  /** POS auto-update: the release the cloud offers (null = none) and the installer bytes it serves. */
+  posUpdate: { manifest: PosUpdateManifest; payload: Buffer } | null = null;
   private invoiceSeq = 0;
 
   /** Changes the cloud's menu: the next pull sends this row again. */
@@ -136,6 +138,9 @@ export class FakeCloud {
         const body = JSON.parse(String(init?.body)) as { pairingCode: string };
         return body.pairingCode === 'ABCD2345' ? json(200, PAIRED) : json(401, { message: 'Pairing code is wrong or has expired' });
       }
+      // The update feed and the installer download need no device login (like the real cloud).
+      if (u.includes('/pos-updates/latest')) return json(200, this.posUpdate?.manifest ?? null);
+      if (this.posUpdate && u === this.posUpdate.manifest.downloadUrl) return new Response(new Uint8Array(this.posUpdate.payload));
       const auth = new Headers(init?.headers).get('authorization');
       if (this.mode === 'revoked' || auth !== `Device ${PAIRED.terminalId}.${PAIRED.deviceSecret}`) {
         return json(401, { message: 'Invalid device credentials' });
@@ -420,7 +425,7 @@ export function sampleMenu(): MenuChange[] {
 export const PRODUCT_BASE = base;
 
 /** A paired till with a menu, the cashier Nimal signed in, and Stage 6 permissions. */
-export async function setUpSellingTill(options: { cards?: CardProvider; invoiceWaitMs?: number } = {}) {
+export async function setUpSellingTill(options: { cards?: CardProvider; invoiceWaitMs?: number; extra?: Partial<PosServiceOptions> } = {}) {
   const dir = tempDir();
   const cloud = new FakeCloud();
   // Give the cashier and manager the permissions Stage 6 checks.
@@ -455,6 +460,7 @@ export async function setUpSellingTill(options: { cards?: CardProvider; invoiceW
       now: () => clock.now,
       cards: options.cards,
       invoiceWaitMs: options.invoiceWaitMs ?? 1_500,
+      ...options.extra,
     });
   const pos = make();
   await pos.pair('https://api.dineflow.example.com', 'ABCD2345');

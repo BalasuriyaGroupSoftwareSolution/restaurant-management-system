@@ -40,9 +40,14 @@ win:
   signtoolOptions:
     publisherName: Balasuriya Group Software Solutions
 nsis:
-  oneClick: false
-  perMachine: true
-  allowToChangeInstallationDirectory: false
+  # Per-user, one-click install (into %LOCALAPPDATA%\Programs). This is what lets a
+  # till update itself silently: a per-machine install needs a Windows admin (UAC)
+  # prompt for every update, which nobody is there to click at 3 am.
+  # Tills that were installed per-machine before must be uninstalled and
+  # reinstalled once (see docs/pos-auto-update.md). Till data is kept.
+  oneClick: true
+  perMachine: false
+  runAfterFinish: true
   createDesktopShortcut: always
   # Keep the till's data (orders not yet synced!) when uninstalling.
   deleteAppDataOnUninstall: false

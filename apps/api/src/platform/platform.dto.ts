@@ -174,12 +174,26 @@ export class CreatePosReleaseDto {
   @IsOptional()
   @IsBoolean()
   mandatory?: boolean;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(100)
+  rolloutPercent?: number;
 }
 
 export class UpdatePosReleaseDto {
   @IsOptional()
   @IsBoolean()
   active?: boolean;
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(100)
+  rolloutPercent?: number;
 
   @IsOptional()
   @IsBoolean()

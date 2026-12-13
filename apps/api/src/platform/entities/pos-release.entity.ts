@@ -40,6 +40,14 @@ export class PosReleaseEntity extends BaseEntity {
   @Column({ type: 'boolean', default: true })
   active!: boolean;
 
+  /**
+   * Staged rollout: the share of tills (0-100) that are offered this release.
+   * Each till always lands in the same bucket for a release, so raising the
+   * number only ever adds tills. Tills outside it get the previous release.
+   */
+  @Column({ type: 'smallint', default: 100 })
+  rolloutPercent!: number;
+
   @Column({ type: 'timestamptz' })
   publishedAt!: Date;
 

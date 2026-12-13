@@ -159,6 +159,8 @@ export interface PosUpdateManifest {
   sizeBytes: number | null;
   releaseNotes: string | null;
   mandatory: boolean;
+  /** Share of tills (0-100) offered this release; the rest stay on the previous one. */
+  rolloutPercent: number;
   publishedAt: string;
 }
 

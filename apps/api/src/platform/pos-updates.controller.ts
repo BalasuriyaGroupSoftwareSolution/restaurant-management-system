@@ -12,8 +12,10 @@ export class PosUpdatesController {
 
   @Public()
   @Get('latest')
-  async latest(@Query('channel') channel?: string) {
-    return (await this.updates.latest(channel || 'stable')) ?? null;
+  async latest(@Query('channel') channel?: string, @Query('terminal') terminal?: string) {
+    // `terminal` (the till's id) only decides whether a staged rollout includes this till.
+    const terminalId = terminal && /^[A-Za-z0-9_-]{1,64}$/.test(terminal) ? terminal : null;
+    return (await this.updates.latest(channel || 'stable', terminalId)) ?? null;
   }
 
   @Public()
