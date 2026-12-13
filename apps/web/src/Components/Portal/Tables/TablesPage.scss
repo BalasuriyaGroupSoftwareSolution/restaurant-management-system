@@ -1,0 +1,67 @@
+.tables-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 320px;
+  gap: 1rem;
+  align-items: start;
+
+  @media (max-width: 1100px) {
+    grid-template-columns: 1fr;
+  }
+}
+
+.tables-grid {
+  display: grid;
+  gap: 4px;
+  padding: 12px;
+  aspect-ratio: 3 / 2;
+  min-height: 320px;
+}
+
+.tables-cell {
+  border: 1px dashed var(--ui-border, #e5e7eb);
+  border-radius: 6px;
+  background: transparent;
+  cursor: copy;
+
+  &:hover,
+  &.is-target {
+    background: rgba(234, 179, 8, 0.12);
+  }
+}
+
+.tables-table {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  border: 2px solid #d1d5db;
+  border-radius: 10px;
+  background: #f9fafb;
+  font-size: 0.8rem;
+  cursor: pointer;
+
+  strong {
+    font-size: 1rem;
+  }
+
+  span {
+    color: #6b7280;
+  }
+
+  &.shape-round {
+    border-radius: 999px;
+  }
+
+  &.is-selected {
+    border-color: #111827;
+    background: #fef3c7;
+  }
+}
+
+.tables-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}

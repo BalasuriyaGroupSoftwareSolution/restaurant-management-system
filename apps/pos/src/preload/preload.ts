@@ -26,6 +26,7 @@ const bridge: DineflowBridge = {
   }),
   orders: Object.freeze({
     listOpen: () => ipcRenderer.invoke(IpcChannel.ORDER_LIST_OPEN),
+    floorPlans: () => ipcRenderer.invoke(IpcChannel.TABLES_PLANS),
     get: (orderId) => ipcRenderer.invoke(IpcChannel.ORDER_GET, orderId),
     create: (input) => ipcRenderer.invoke(IpcChannel.ORDER_CREATE, input),
     updateDetails: (orderId, input) => ipcRenderer.invoke(IpcChannel.ORDER_UPDATE_DETAILS, orderId, input),

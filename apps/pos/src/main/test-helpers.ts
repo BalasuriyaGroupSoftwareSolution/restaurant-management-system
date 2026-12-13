@@ -131,6 +131,8 @@ export class FakeCloud {
   features: string[] | undefined = undefined;
   /** Kitchen stations sent with the check-in (KDS); undefined = an older cloud. */
   kitchenStations: { code: string; name: string; targetMinutes: number }[] | undefined = undefined;
+  /** Floor plans sent with the check-in (tables module); undefined = an older cloud. */
+  floorPlans: unknown[] | undefined = undefined;
   /** What GET /sync/vouchers sends (voucher module). */
   voucherFeed: TillVoucherFeed = { enabled: false, campaigns: [], vouchers: [], truncated: false, serverTime: new Date().toISOString() };
   /** What POST /sync/vouchers/lookup and /reserve answer; set by a test. */
@@ -255,7 +257,7 @@ export class FakeCloud {
           documents,
         });
       }
-      if (u.endsWith('/terminals/me')) return json(200, { id: PAIRED.terminalId, status: 'ACTIVE', ...(this.features ? { features: this.features } : {}), ...(this.kitchenStations ? { kitchenStations: this.kitchenStations } : {}) });
+      if (u.endsWith('/terminals/me')) return json(200, { id: PAIRED.terminalId, status: 'ACTIVE', ...(this.features ? { features: this.features } : {}), ...(this.kitchenStations ? { kitchenStations: this.kitchenStations } : {}), ...(this.floorPlans ? { floorPlans: this.floorPlans } : {}) });
       return json(404, { message: 'Not found' });
     };
     return handler(url, init);

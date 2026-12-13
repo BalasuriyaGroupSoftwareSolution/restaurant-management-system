@@ -33,6 +33,7 @@ import { AuditModule } from './audit/audit.module.js';
 import { CustomersModule } from './customers/customers.module.js';
 import { LoyaltyModule } from './loyalty/loyalty.module.js';
 import { KitchenModule } from './kitchen/kitchen.module.js';
+import { TablesModule } from './tables/tables.module.js';
 import { PromotionsModule } from './promotions/promotions.module.js';
 import { RequestContextMiddleware } from './common/request-context.middleware.js';
 import { EnrichContextGuard } from './common/enrich-context.guard.js';
@@ -76,6 +77,7 @@ import { HealthModule } from './health/health.module.js';
     CustomersModule,
     LoyaltyModule,
     KitchenModule,
+    TablesModule,
     PromotionsModule,
     SeedModule,
     StorageModule,

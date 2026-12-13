@@ -366,3 +366,12 @@ export function orderTaxInput(order: PosOrder) {
   }
   return { date: order.businessDate, orderDiscount, lines };
 }
+
+/** A room or area of a branch with its tables, as a till draws it (tables module). Positions are grid cells. */
+export interface TillFloorPlan {
+  id: string;
+  name: string;
+  width: number;
+  height: number;
+  tables: { id: string; label: string; seats: number; shape: 'SQUARE' | 'ROUND' | 'LONG'; x: number; y: number; w: number; h: number }[];
+}

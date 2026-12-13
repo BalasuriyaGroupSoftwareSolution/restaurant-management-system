@@ -26,6 +26,7 @@ import { AddLoyaltyRewards1797320000000 } from './1797320000000-AddLoyaltyReward
 import { AddPromotionLoyaltyTiers1797330000000 } from './1797330000000-AddPromotionLoyaltyTiers.js';
 import { AddVoucherToPoints1797340000000 } from './1797340000000-AddVoucherToPoints.js';
 import { AddKitchenStations1797350000000 } from './1797350000000-AddKitchenStations.js';
+import { AddFloorPlansAndTables1797360000000 } from './1797360000000-AddFloorPlansAndTables.js';
 
 /**
  * Every migration, oldest first. When you generate a migration, add it here.
@@ -61,4 +62,5 @@ export const MIGRATIONS = [
   AddPromotionLoyaltyTiers1797330000000,
   AddVoucherToPoints1797340000000,
   AddKitchenStations1797350000000,
+  AddFloorPlansAndTables1797360000000,
 ];

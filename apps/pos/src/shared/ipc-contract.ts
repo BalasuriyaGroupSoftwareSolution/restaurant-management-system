@@ -1,4 +1,4 @@
-import type { BranchMenu } from '@dineflow/shared-types';
+import type { BranchMenu, TillFloorPlan } from '@dineflow/shared-types';
 import type { KitchenTicketStatus, PosShift } from '@dineflow/shared-types';
 import type { KitchenTicketView } from './kitchen.js';
 import type { AddLineInput, Approval, InvoiceRequestInput, LoyaltyStatus, NewOrderInput, OrderDiscountInput, OrderResult, OrderSummary, PayInput, PosOrder, VoucherPayInput } from './orders.js';
@@ -72,6 +72,7 @@ export const IpcChannel = {
   KITCHEN_REPRINT: 'pos:kitchen-reprint',
   KITCHEN_PRINTERS: 'pos:kitchen-printers',
   KITCHEN_STATIONS: 'pos:kitchen-stations',
+  TABLES_PLANS: 'pos:tables-plans',
   KITCHEN_PRINTER_SET: 'pos:kitchen-printer-set',
   KITCHEN_OPEN_WINDOW: 'pos:kitchen-open-window',
   INVOICE_REQUEST: 'pos:invoice-request',
@@ -226,6 +227,8 @@ export interface DineflowBridge {
   };
   orders: {
     listOpen(): Promise<OrderSummary[]>;
+    /** This branch's floor plans and tables (tables module); empty when there are none. */
+    floorPlans(): Promise<TillFloorPlan[]>;
     get(orderId: string): Promise<PosOrder | null>;
     create(input: NewOrderInput): Promise<OrderResult>;
     updateDetails(orderId: string, input: NewOrderInput): Promise<OrderResult>;

@@ -29,7 +29,7 @@ import { kitchenDoc, receiptDoc, shiftDoc, taxDocumentDoc, type PrintDoc } from 
 import { toHtml } from '../printing/receipt-html.js';
 import type { InvoiceRequestInput, PayInput, PosOrder, TaxDocumentView, VoucherPayInput } from '../../shared/orders.js';
 import type { InvoiceOutcome } from '../../shared/ipc-contract.js';
-import { DEFAULT_KITCHEN_STATION, type BranchMenu, type CustomerRecord } from '@dineflow/shared-types';
+import { DEFAULT_KITCHEN_STATION, type BranchMenu, type CustomerRecord, type TillFloorPlan } from '@dineflow/shared-types';
 
 const HOUR_MS = 3_600_000;
 
@@ -442,6 +442,12 @@ export class PosService {
     return raw ? (JSON.parse(raw) as { code: string; name: string; targetMinutes: number }[]) : [];
   }
 
+  /** This branch's floor plans and tables from the cloud; empty without the tables module. */
+  floorPlans(): TillFloorPlan[] {
+    const raw = getMeta(this.db, 'floor_plans');
+    return raw ? (JSON.parse(raw) as TillFloorPlan[]) : [];
+  }
+
   kitchenPrinters(): Record<string, PrinterConfig> {
     const raw = getMeta(this.db, 'kitchen_printers');
     return raw ? (JSON.parse(raw) as Record<string, PrinterConfig>) : {};
@@ -573,6 +579,7 @@ export class PosService {
       setMeta(this.db, 'features', me.features ? JSON.stringify(me.features) : null);
       // Kept from the last check-in when an older cloud sends none, so the kitchen screen works offline.
       if (me.kitchenStations) setMeta(this.db, 'kitchen_stations', JSON.stringify(me.kitchenStations));
+      if (me.floorPlans) setMeta(this.db, 'floor_plans', JSON.stringify(me.floorPlans));
       const snapshot = await this.cloud.staff(creds);
       saveStaffSnapshot(this.db, snapshot);
       setMeta(this.db, 'last_check_in_at', new Date(this.now()).toISOString());

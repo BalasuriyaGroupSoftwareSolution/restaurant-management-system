@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type ComponentType } from 'react';
-import { Armchair, Bike, ChefHat, CreditCard, Gift, Minus, Pencil, Plus, Printer, ReceiptText, Search, ShoppingBag, Trash2, UserRound, X } from 'lucide-react';
+import { Armchair, Bike, ChefHat, CreditCard, Gift, LayoutGrid, Minus, Pencil, Plus, Printer, ReceiptText, Search, ShoppingBag, Trash2, UserRound, X } from 'lucide-react';
 import { PromotionsPanel } from './PromotionsPanel';
 import { LoyaltyPanel } from './LoyaltyPanel';
-import { findVariant, type BranchMenu, type BranchMenuProduct, type BranchMenuVariant, type CustomerRecord } from '@dineflow/shared-types';
+import { findVariant, type BranchMenu, type BranchMenuProduct, type BranchMenuVariant, type CustomerRecord, type TillFloorPlan } from '@dineflow/shared-types';
+import { TablesView } from './TablesView';
 import { formatMinor } from '@dineflow/tax-core';
 import type { InvoiceOutcome, PayResult, StaffTile } from '../../shared/ipc-contract';
 import { PayDialog } from './PayDialog';
@@ -86,12 +87,15 @@ export function OrderScreen({ menuVersion, online, cardProvider }: { menuVersion
   const [showPaid, setShowPaid] = useState(false);
   const [recent, setRecent] = useState<OrderSummary[]>([]);
   const [search, setSearch] = useState('');
+  const [plans, setPlans] = useState<TillFloorPlan[]>([]);
+  const [showTables, setShowTables] = useState(false);
   const entry = useRef<HTMLInputElement>(null);
   const dialogOpen = !!(details || picking || pending || paying || paid);
 
   useEffect(() => {
     let live = true;
     void window.dineflow.getMenu().then((m) => live && setMenu(m));
+    void window.dineflow.orders.floorPlans().then((p) => live && setPlans(p));
     return () => {
       live = false;
     };
@@ -316,6 +320,12 @@ export function OrderScreen({ menuVersion, online, cardProvider }: { menuVersion
 
         {/* The queue: open orders to switch between, or today's paid ones. */}
         <div className="df-card flex items-center gap-2 p-1.5">
+          {plans.length > 0 && (
+            <button type="button" className="df-btn h-10 shrink-0 bg-ink px-3 text-white" onClick={() => setShowTables(true)}>
+              <LayoutGrid size={16} />
+              Tables
+            </button>
+          )}
           <div className="flex shrink-0 gap-1 rounded-xl bg-gray-100 p-1">
             <button type="button" className={cn('h-8 rounded-lg px-2.5 text-sm font-semibold', !showPaid ? 'bg-white text-ink shadow' : 'text-gray-500')} onClick={() => setShowPaid(false)}>
               Open ({open.length})
@@ -399,6 +409,27 @@ export function OrderScreen({ menuVersion, online, cardProvider }: { menuVersion
         )}
       </aside>
 
+      {showTables && (
+        <TablesView
+          plans={plans}
+          open={open}
+          money={money}
+          onClose={() => setShowTables(false)}
+          onOpen={(id) => {
+            setShowTables(false);
+            setShowPaid(false);
+            void window.dineflow.orders.get(id).then(setOrder);
+          }}
+          onStart={(tableLabel, guests) => {
+            setShowTables(false);
+            setShowPaid(false);
+            setMode('DINE_IN');
+            localStorage.setItem(MODE_KEY, 'DINE_IN');
+            void startOrder({ channel: 'DINE_IN', tableLabel, guests });
+            focusEntry();
+          }}
+        />
+      )}
       {choosingCustomer && (
         <CustomerDialog
           current={isEditable(order) ? customer : null}

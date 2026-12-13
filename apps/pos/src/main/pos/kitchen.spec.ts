@@ -150,4 +150,16 @@ describe('Kitchen tickets', () => {
     expect(t.pos.kitchenStations()).toEqual([]);
     t.pos.close();
   });
+  it('keeps the floor plans from the check-in for the table view', async () => {
+    const t = await setUpSellingTill();
+    expect(t.pos.floorPlans()).toEqual([]);
+    const plan = { id: 'fp1', name: 'Inside', width: 10, height: 6, tables: [{ id: 'tb1', label: '4', seats: 4, shape: 'ROUND', x: 1, y: 2, w: 1, h: 1 }] };
+    t.cloud.floorPlans = [plan];
+    await t.pos.checkIn();
+    expect(t.pos.floorPlans()).toEqual([plan]);
+    // An order at table 4 keeps its label for the table view.
+    expect(t.pos.orders.create({ channel: 'DINE_IN', tableLabel: '4', guests: 3 })).toMatchObject({ tableLabel: '4', guests: 3 });
+    expect(t.pos.orders.listOpen().map((o) => o.tableLabel)).toEqual(['4']);
+    t.pos.close();
+  });
 });
