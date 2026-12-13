@@ -1,4 +1,4 @@
-import { app, BrowserWindow, dialog, ipcMain, powerMonitor, protocol, safeStorage, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Notification, powerMonitor, protocol, safeStorage, session, shell } from 'electron';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { MENU_PULL_INTERVAL_MS, OUTBOX_PUSH_INTERVAL_MS } from '@dineflow/shared-types';
@@ -6,6 +6,7 @@ import { KeyStore } from './secrets.js';
 import { PosService } from './pos/pos-service.js';
 import { registerIpc } from './ipc.js';
 import { checkInstallerPublisher } from './cloud/installer-signature.js';
+import { UpdateNotifier } from './cloud/update-notifier.js';
 import { MENU_IMAGE_SCHEME, MenuImageCache, useMenuImageCache } from './cloud/menu-images.js';
 import {
   contentSecurityPolicy,
@@ -53,6 +54,24 @@ protocol.registerSchemesAsPrivileged([{ scheme: MENU_IMAGE_SCHEME, privileges: {
 
 let pos: PosService | null = null;
 let win: BrowserWindow | null = null;
+const updateNotifier = new UpdateNotifier();
+// Windows shows notifications only for an app with this id (the same appId the installer registers).
+if (process.platform === 'win32') app.setAppUserModelId('lk.balasuriyagroup.dineflow.pos');
+
+/** Windows pop-up when an update is downloaded; clicking it brings the till to the front. */
+function notifyUpdate(): void {
+  if (!pos || !Notification.isSupported()) return;
+  const toast = updateNotifier.next(pos.state().update);
+  if (!toast) return;
+  const notification = new Notification({ title: toast.title, body: toast.body });
+  notification.on('click', () => {
+    if (!win) return;
+    if (win.isMinimized()) win.restore();
+    win.show();
+    win.focus();
+  });
+  notification.show();
+}
 
 function startPos(): PosService {
   const data = app.getPath('userData');
@@ -202,6 +221,7 @@ void app.whenReady().then(() => {
   setInterval(() => pos?.backupNow(), BACKUP_EVERY_MS);
   // Development builds never replace themselves.
   if (app.isPackaged) setInterval(() => void pos?.autoUpdateTick(), AUTO_UPDATE_TICK_MS);
+  setInterval(notifyUpdate, AUTO_UPDATE_TICK_MS);
 });
 
 app.on('window-all-closed', () => {

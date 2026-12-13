@@ -26,6 +26,11 @@ tag pos-vX.Y.Z       (release-pos.yml)          publish vX.Y.Z to 10% of tills  
 | A manager has not postponed it | A manager can delay a normal update a day at a time, for at most 3 days |
 | It has not failed 3 times already | A broken installer cannot restart the till again and again |
 
+**What staff see**, like Windows Update: when the update is downloaded, a Windows notification pops up
+at the bottom right ("DineFlow POS v0.4.0 is ready"). Clicking it brings the till to the front. The top bar
+shows **Update ready**, and a blue banner on every screen says when it will install, with **Install now**
+and **Postpone** for managers.
+
 A **required** (mandatory) update cannot be postponed, but still waits for the same safe moment.
 A manager can always press **Install now** (still refused while an order is open). A backup of the
 till's database is taken before every install. The till's data and pairing are kept.
@@ -49,7 +54,8 @@ the share get the previous version. 0% pauses a release.
 | `apps/pos/src/main/cloud/installer-signature.ts` (new) | The publisher check (PowerShell `Get-AuthenticodeSignature`) |
 | `apps/pos/src/main/cloud/pos-updater.ts` | Sends the till id (for rollout), runs the publisher check, starts the installer with `/S --updated --force-run` so DineFlow POS opens again after the install |
 | `apps/pos/src/main/pos/pos-service.ts` | `autoUpdateTick()`, `postponeUpdate()`, install attempts and their result on the next start (audit log: `pos.update_auto_install`, `pos.update_install`, `pos.update_postponed`, `pos.updated`, `pos.update_failed`) |
-| `apps/pos/src/main/main.ts` | Runs the tick every minute (installed app only, never in development); idle time from Electron `powerMonitor` |
+| `apps/pos/src/main/cloud/update-notifier.ts` (new) | Windows notification once per downloaded version |
+| `apps/pos/src/main/main.ts` | Shows the notification (click brings the till to the front); runs the tick every minute (installed app only, never in development); idle time from Electron `powerMonitor` |
 | `apps/pos/src/renderer/screens/HomeScreen.tsx` | Banner: what the update is waiting for, **Postpone** and **Install now** for managers |
 | `apps/api/.../pos-release.entity.ts`, migration `1797100000000-AddPosReleaseRollout` | New column `rolloutPercent` (existing releases: 100) |
 | `apps/api/src/platform/pos-updates.service.ts` | Rollout buckets; tills outside a rollout get the previous release; fleet table shows who is in the rollout |
@@ -75,7 +81,7 @@ Commit your current work first (or `git stash`), then:
 git switch feat/pos-auto-update
 pnpm install
 pnpm --filter @dineflow/shared-types build
-pnpm --filter @dineflow/pos test          # 95 tests, includes auto-update.spec.ts and update-policy.spec.ts
+pnpm --filter @dineflow/pos test          # 96 tests, includes auto-update.spec.ts and update-policy.spec.ts
 pnpm --filter @dineflow/api test          # 188 tests
 pnpm --filter @dineflow/pos test:smoke    # Electron smoke test at 1024x768
 ```
@@ -113,7 +119,8 @@ Only PCs where DineFlow POS was installed **before** this change (developer PCs,
 3. In the web app, sign in as a platform SUPER admin, open **Platform > POS updates**, publish
    version `0.3.1`, URL `http://localhost:8099/DineFlow-POS-Setup-0.3.1.exe`, the SHA-512, Send to **100%**.
 4. On the till: Settings > **Check for updates** (or wait up to 5 minutes).
-   Expected: the blue banner says v0.3.1 is downloaded and "installs by itself after nobody has used this till for 15 minutes".
+   Expected: a Windows notification "DineFlow POS v0.3.1 is ready" pops up at the bottom right (within a
+   minute); clicking it brings the till to the front. The blue banner says v0.3.1 is downloaded and "installs by itself after nobody has used this till for 15 minutes".
 5. Open an order with one item, then leave the PC alone for 15+ minutes.
    Expected: nothing happens; the banner says it waits for open orders.
 6. Void or pay the order, close the shift, and leave the PC alone for 15 minutes.
@@ -155,4 +162,5 @@ with a higher number (for example 0.4.1, built from the last good code) at 100%.
 | Settings: "The update is not validly signed" / "signed by ..." | The installer was not signed with the company certificate. Sign it and publish it as a new version |
 | Settings: "Could not download update (404)" | Wrong URL, or the file is not public. Open the URL in a private browser window: it must download without logging in |
 | The POS did not open again after an update at night | Rare (the installer failed after the POS closed). Open DineFlow POS from the desktop shortcut; data is kept, and the till tries again later |
+| No Windows notification appears | Windows Settings > System > Notifications: notifications on, and DineFlow POS allowed; Focus / Do not disturb off. The banner and **Update ready** badge still show |
 | Windows asks for an administrator during an update | That till still has the old per-machine install: do section 4 once |
