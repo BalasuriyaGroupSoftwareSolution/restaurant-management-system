@@ -27,6 +27,7 @@ import { BackOfficeModule } from './back-office/back-office.module.js';
 import { EntitlementsModule } from './entitlements/entitlements.module.js';
 import { VouchersModule } from './vouchers/vouchers.module.js';
 import { CorporateModule } from './corporate/corporate.module.js';
+import { VoucherReportsModule } from './voucher-reports/voucher-reports.module.js';
 import { PlatformModule } from './platform/platform.module.js';
 import { AuditModule } from './audit/audit.module.js';
 import { CustomersModule } from './customers/customers.module.js';
@@ -69,6 +70,7 @@ import { HealthModule } from './health/health.module.js';
     EntitlementsModule,
     VouchersModule,
     CorporateModule,
+    VoucherReportsModule,
     AuditModule,
     CustomersModule,
     LoyaltyModule,

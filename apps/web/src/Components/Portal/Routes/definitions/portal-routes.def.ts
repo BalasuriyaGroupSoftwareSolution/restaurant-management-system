@@ -21,6 +21,7 @@ export const PORTAL_ROUTES = {
   VOUCHER_CAMPAIGN: 'vouchers/campaigns/:id',
   VOUCHER_USES: 'vouchers/uses',
   VOUCHER_PRINT: 'vouchers/print',
+  VOUCHER_REPORTS: 'vouchers/reports',
   CORPORATE: 'corporate',
   CORPORATE_ACCOUNT: 'corporate/accounts/:id',
   CORPORATE_AGREEMENT: 'corporate/agreements/:id',

@@ -28,6 +28,7 @@ import { VoucherCampaignsPage } from '../Vouchers/VoucherCampaignsPage';
 import { VoucherCampaignPage } from '../Vouchers/VoucherCampaignPage';
 import { VoucherRedemptionsPage } from '../Vouchers/VoucherRedemptionsPage';
 import { VoucherPrintPage } from '../Vouchers/VoucherPrintPage';
+import { VoucherReportsPage } from '../Vouchers/VoucherReportsPage';
 import { CorporateAccountsPage } from '../Corporate/CorporateAccountsPage';
 import { CorporateAccountPage } from '../Corporate/CorporateAccountPage';
 import { CorporateAgreementPage } from '../Corporate/CorporateAgreementPage';
@@ -74,6 +75,7 @@ export function AllRoutes() {
         <Route path={PORTAL_ROUTES.VOUCHER_CAMPAIGN} element={<VoucherCampaignPage />} />
         <Route path={PORTAL_ROUTES.VOUCHER_USES} element={<VoucherRedemptionsPage />} />
         <Route path={PORTAL_ROUTES.VOUCHER_PRINT} element={<VoucherPrintPage />} />
+        <Route path={PORTAL_ROUTES.VOUCHER_REPORTS} element={<VoucherReportsPage />} />
         <Route path={PORTAL_ROUTES.CORPORATE} element={<CorporateAccountsPage />} />
         <Route path={PORTAL_ROUTES.CORPORATE_ACCOUNT} element={<CorporateAccountPage />} />
         <Route path={PORTAL_ROUTES.CORPORATE_AGREEMENT} element={<CorporateAgreementPage />} />

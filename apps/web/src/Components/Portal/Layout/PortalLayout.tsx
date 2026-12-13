@@ -49,6 +49,7 @@ const NAV: NavGroup[] = [
       { to: PORTAL_ROUTES.VOUCHERS, label: 'Voucher campaigns', icon: Gift },
       { to: PORTAL_ROUTES.VOUCHER_USES, label: 'Voucher uses', icon: ShieldAlert },
       { to: PORTAL_ROUTES.CORPORATE, label: 'Corporate', icon: Briefcase },
+      { to: PORTAL_ROUTES.VOUCHER_REPORTS, label: 'Voucher reports', icon: BarChart3 },
     ],
   },
   {

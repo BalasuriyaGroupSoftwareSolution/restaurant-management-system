@@ -22,6 +22,7 @@ import { PlatformModule } from '../src/platform/platform.module.js';
 import { EntitlementsModule } from '../src/entitlements/entitlements.module.js';
 import { EntitlementsService } from '../src/entitlements/entitlements.service.js';
 import { VouchersModule } from '../src/vouchers/vouchers.module.js';
+import { VoucherReportsModule } from '../src/voucher-reports/voucher-reports.module.js';
 import type { UserEntity } from '../src/user-domain/user/entities/user.entity.js';
 import { as, createTestApp, makeUser, pairTerminal, runE2e, setUpTenant } from './e2e-helpers.js';
 
@@ -116,7 +117,7 @@ runE2e('Vouchers: campaigns, issuing and redemption (e2e)', () => {
     process.env.AWS_REGION ??= 'us-east-1';
     process.env.AWS_ACCESS_KEY ??= 'e2e-access-key';
     process.env.AWS_SECRET_KEY ??= 'e2e-secret-key-16ch';
-    app = await createTestApp([TenancyModule, CatalogModule, AuditModule, CustomersModule, PromotionsModule, LoyaltyModule, PlatformModule, EntitlementsModule, VouchersModule, SyncModule]);
+    app = await createTestApp([TenancyModule, CatalogModule, AuditModule, CustomersModule, PromotionsModule, LoyaltyModule, PlatformModule, EntitlementsModule, VouchersModule, VoucherReportsModule, SyncModule]);
     owner = await makeUser(app, 'vch-owner@example.com');
     cashier = await makeUser(app, 'vch-cashier@example.com');
     other = await makeUser(app, 'vch-other@example.com');
@@ -328,5 +329,31 @@ runE2e('Vouchers: campaigns, issuing and redemption (e2e)', () => {
     const logged = (await db().query(`SELECT 1 FROM audit_log WHERE "tenantId" = $1 AND action LIKE 'voucher.export%'`, [tenantId])) as unknown[];
     expect(logged.length).toBeGreaterThan(0);
     await api().get(`/vouchers/export.csv?campaignId=${giftCampaign}`).set(as(cashier, tenantId)).expect(403);
+  });
+
+  it('the print sheet shows what a printed voucher needs and never the stored hash', async () => {
+    const res = (await api().post('/vouchers/print').set(as(owner, tenantId)).send({ ids: [gift.id] }).expect(200)).body;
+    expect(res).toMatchObject({ tenantName: 'Voucher Cafe', campaign: { id: giftCampaign }, vouchers: [expect.objectContaining({ code: gift.code })] });
+    expect(JSON.stringify(res)).not.toMatch(/codeHash/);
+    await api().post('/vouchers/print').set(as(cashier, tenantId)).send({ ids: [gift.id] }).expect(403);
+  });
+
+  it('the report keeps gift value owed, discounts and uses apart, and its sums add up', async () => {
+    const r = (await api().get('/voucher-reports').set(as(owner, tenantId)).expect(200)).body;
+    const g = r.gift;
+    expect(g.issuedMinor).toBeGreaterThanOrEqual(500000);
+    expect(g.openingOwedMinor).toBe(0); // everything happened in this period
+    expect(g.closingOwedMinor).toBe(g.openingOwedMinor + g.issuedMinor - g.redeemedMinor + g.reversedMinor + g.adjustedMinor - g.cancelledMinor - g.forfeitedMinor);
+    const balances = (await db().query(
+      `SELECT coalesce(sum(v."balanceMinor"), 0)::text AS s FROM voucher v JOIN voucher_campaign c ON c.id = v."campaignId" WHERE v."tenantId" = $1 AND c.kind = 'STORED_VALUE'`,
+      [tenantId],
+    )) as { s: string }[];
+    expect(g.closingOwedMinor).toBe(Number(balances[0]!.s));
+    expect(r.discount).toMatchObject({ uses: 1, discountMinor: 13500 });
+    expect(r.uses.count).toBeGreaterThan(0);
+    expect(r.campaigns.find((c: { id: string }) => c.id === giftCampaign)).toMatchObject({ kind: 'STORED_VALUE' });
+    await api().get('/voucher-reports?from=2026-13-01').set(as(owner, tenantId)).expect(400);
+    await api().get('/voucher-reports').set(as(cashier, tenantId)).expect(403);
+    await api().get('/voucher-reports').set(as(other, tenant2)).expect(403); // that restaurant's plan has no vouchers now
   });
 });
