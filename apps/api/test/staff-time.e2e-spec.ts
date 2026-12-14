@@ -1,0 +1,108 @@
+/**
+ * Phase 4, HR: clock in and out from a till (idempotent, a manager's
+ * correction wins), hours worked, manual entries and voids, and weekly
+ * rosters with planned against actual hours. Real PostgreSQL.
+ */
+import type { INestApplication } from '@nestjs/common';
+import request from 'supertest';
+import type { SyncPushEvent } from '@dineflow/shared-types';
+import { TenancyModule } from '../src/tenancy/tenancy.module.js';
+import { CatalogModule } from '../src/catalog/catalog.module.js';
+import { SyncModule } from '../src/sync/sync.module.js';
+import { AuditModule } from '../src/audit/audit.module.js';
+import { StaffTimeModule } from '../src/staff-time/staff-time.module.js';
+import { EntitlementsService } from '../src/entitlements/entitlements.service.js';
+import type { UserEntity } from '../src/user-domain/user/entities/user.entity.js';
+import { as, createTestApp, makeUser, pairTerminal, runE2e, setUpTenant } from './e2e-helpers.js';
+
+runE2e('Attendance and rosters (e2e)', () => {
+  let app: INestApplication;
+  let owner: UserEntity;
+  let accountant: UserEntity;
+  let tenantId: string;
+  let branchId: string;
+  let till: string;
+  let kamal: string;
+  let nimali: string;
+  let seq = 0;
+  const api = () => request(app.getHttpServer());
+  const push = async (entry: { id: string; staffMemberId: string; clockInAt: string; clockOutAt: string | null; version: number }) => {
+    const events: SyncPushEvent[] = [{ idempotencyKey: `att-${process.pid}-${++seq}-x`, type: 'attendance.updated', aggregateId: entry.id, payload: entry as unknown as SyncPushEvent['payload'], createdAt: entry.clockInAt }];
+    return (await api().post('/sync/push').set('Authorization', till).send({ events }).expect(200)).body.results[0];
+  };
+
+  beforeAll(async () => {
+    app = await createTestApp([TenancyModule, CatalogModule, SyncModule, AuditModule, StaffTimeModule]);
+    owner = await makeUser(app, 'hr-owner@example.com');
+    accountant = await makeUser(app, 'hr-accountant@example.com');
+    const t = await setUpTenant(app, owner, 'People Cafe', 'HR1');
+    tenantId = t.tenantId;
+    branchId = t.branchId;
+    till = await pairTerminal(app, owner, tenantId, branchId, 'T1');
+    for (const key of ['hr.attendance', 'hr.rostering']) await app.get(EntitlementsService).changeTenantFeature(owner.id, tenantId, key, { status: 'ACTIVE', source: 'GRANT', note: 'e2e' });
+    kamal = (await api().post('/staff').set(as(owner, tenantId)).send({ displayName: 'Kamal', role: 'CASHIER' }).expect(201)).body.id;
+    nimali = (await api().post('/staff').set(as(owner, tenantId)).send({ displayName: 'Nimali', role: 'WAITER' }).expect(201)).body.id;
+    await api().post('/staff').set(as(owner, tenantId)).send({ displayName: 'Anoma', role: 'ACCOUNTANT', userEmail: accountant.email }).expect(201);
+  });
+
+  afterAll(async () => {
+    await app?.close();
+  });
+
+  it('tills clock people in and out; hours add up; a manager correction wins', async () => {
+    const id = '01938a70-0000-7000-8000-00000000a001';
+    expect((await push({ id, staffMemberId: kamal, clockInAt: '2026-12-07T03:00:00.000Z', clockOutAt: null, version: 1 })).status).toBe('APPLIED');
+    let week = (await api().get(`/branches/${branchId}/attendance?from=2026-12-07&to=2026-12-13`).set(as(owner, tenantId)).expect(200)).body;
+    expect(week.onShiftNow).toEqual([expect.objectContaining({ name: 'Kamal' })]);
+    // Clocked out 8 hours later (version 2); an old copy arriving late is stale.
+    expect((await push({ id, staffMemberId: kamal, clockInAt: '2026-12-07T03:00:00.000Z', clockOutAt: '2026-12-07T11:00:00.000Z', version: 2 })).status).toBe('APPLIED');
+    expect((await push({ id, staffMemberId: kamal, clockInAt: '2026-12-07T03:00:00.000Z', clockOutAt: null, version: 1 })).status).toBe('STALE');
+    expect((await push({ id: '01938a70-0000-7000-8000-00000000a002', staffMemberId: kamal, clockInAt: '2026-12-08T03:00:00.000Z', clockOutAt: '2026-12-08T02:00:00.000Z', version: 1 })).status).toBe('REJECTED');
+    expect((await push({ id: '01938a70-0000-7000-8000-00000000a003', staffMemberId: 'nobody', clockInAt: '2026-12-08T03:00:00.000Z', clockOutAt: null, version: 1 })).status).toBe('REJECTED');
+
+    week = (await api().get(`/branches/${branchId}/attendance?from=2026-12-07&to=2026-12-13`).set(as(accountant, tenantId)).expect(200)).body;
+    expect(week.totals).toEqual([expect.objectContaining({ name: 'Kamal', minutes: 480, entries: 1, open: 0 })]);
+    expect(week.entries[0]).toMatchObject({ date: '2026-12-07', minutes: 480, source: 'TILL' });
+
+    const entryId = week.entries[0].id;
+    await api().patch(`/attendance/${entryId}`).set(as(owner, tenantId)).send({ clockInAt: '2026-12-07T03:30:00.000Z', clockOutAt: '2026-12-07T11:00:00.000Z' }).expect(400); // needs a reason
+    await api().patch(`/attendance/${entryId}`).set(as(owner, tenantId)).send({ clockInAt: '2026-12-07T03:30:00.000Z', clockOutAt: '2026-12-07T11:00:00.000Z', reason: 'Came in late, clocked early' }).expect(200);
+    await api().patch(`/attendance/${entryId}`).set(as(accountant, tenantId)).send({ clockInAt: '2026-12-07T03:30:00.000Z', reason: 'x' }).expect(403);
+    expect((await push({ id, staffMemberId: kamal, clockInAt: '2026-12-07T03:00:00.000Z', clockOutAt: '2026-12-07T12:00:00.000Z', version: 3 })).status).toBe('STALE');
+
+    // Nimali forgot to clock: a manager adds it; a wrong one is voided, not deleted.
+    await api().post(`/branches/${branchId}/attendance`).set(as(owner, tenantId)).send({ staffMemberId: nimali, clockInAt: '2026-12-08T04:00:00.000Z', clockOutAt: '2026-12-08T10:00:00.000Z', reason: 'Forgot to clock' }).expect(201);
+    const wrong = (await api().post(`/branches/${branchId}/attendance`).set(as(owner, tenantId)).send({ staffMemberId: nimali, clockInAt: '2026-12-09T04:00:00.000Z', clockOutAt: '2026-12-09T05:00:00.000Z', reason: 'Typo' }).expect(201)).body.id;
+    await api().post(`/attendance/${wrong}/void`).set(as(owner, tenantId)).send({ reason: 'Added twice' }).expect(204);
+    week = (await api().get(`/branches/${branchId}/attendance?from=2026-12-07&to=2026-12-13`).set(as(owner, tenantId)).expect(200)).body;
+    expect(week.totals.map((t: { name: string; minutes: number }) => [t.name, t.minutes])).toEqual([
+      ['Kamal', 450],
+      ['Nimali', 360],
+    ]);
+    expect(week.entries.find((e: { id: string }) => e.id === wrong)).toMatchObject({ voided: true, minutes: null });
+  });
+
+  it('rosters: shifts without overlaps, planned against worked hours, copy and publish', async () => {
+    const s = (body: object) => api().post(`/branches/${branchId}/roster/shifts`).set(as(owner, tenantId)).send(body);
+    await s({ staffMemberId: kamal, date: '2026-12-07', startTime: '08:30', endTime: '17:00', breakMinutes: 30 }).expect(201);
+    await s({ staffMemberId: kamal, date: '2026-12-07', startTime: '16:00', endTime: '20:00' }).expect(409);
+    await s({ staffMemberId: nimali, date: '2026-12-08', startTime: '18:00', endTime: '02:00' }).expect(201); // past midnight
+    await s({ staffMemberId: nimali, date: '2026-12-09', startTime: '10:00', endTime: '11:00', breakMinutes: 60 }).expect(400);
+    const week = (await api().get(`/branches/${branchId}/roster?week=2026-12-10`).set(as(accountant, tenantId)).expect(200)).body;
+    expect(week.weekStart).toBe('2026-12-07');
+    expect(week.published).toBe(false);
+    const byName = Object.fromEntries(week.staff.map((x: { name: string; plannedMinutes: number; workedMinutes: number }) => [x.name, [x.plannedMinutes, x.workedMinutes]]));
+    expect(byName.Kamal).toEqual([480, 450]);
+    expect(byName.Nimali).toEqual([480, 360]);
+    expect((await api().post(`/branches/${branchId}/roster/publish?week=2026-12-07`).set(as(owner, tenantId)).expect(201)).body.published).toBe(2);
+    expect((await api().post(`/branches/${branchId}/roster/copy`).set(as(owner, tenantId)).send({ from: '2026-12-07', to: '2026-12-14' }).expect(201)).body.copied).toBe(2);
+    await api().post(`/branches/${branchId}/roster/copy`).set(as(owner, tenantId)).send({ from: '2026-12-07', to: '2026-12-14' }).expect(409);
+    const next = (await api().get(`/branches/${branchId}/roster?week=2026-12-14`).set(as(owner, tenantId)).expect(200)).body;
+    expect(next.shifts.map((x: { date: string; published: boolean }) => [x.date, x.published])).toEqual([
+      ['2026-12-14', false],
+      ['2026-12-15', false],
+    ]);
+    await api().delete(`/roster/shifts/${next.shifts[0].id}`).set(as(owner, tenantId)).expect(204);
+    await api().post(`/branches/${branchId}/roster/shifts`).set(as(accountant, tenantId)).send({ staffMemberId: kamal, date: '2026-12-16', startTime: '08:00', endTime: '12:00' }).expect(403);
+  });
+});

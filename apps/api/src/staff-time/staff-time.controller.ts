@@ -1,0 +1,106 @@
+import { applyDecorators, Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Query, SetMetadata, UseGuards } from '@nestjs/common';
+import { IsISO8601, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
+import { BRANCH_MANAGER_ROLES, FeatureKey, StaffRole } from '@dineflow/shared-types';
+import { CurrentTenant } from '../tenancy/context/current-tenant.decorator.js';
+import { TENANT_ROLES_KEY, type TenantContext } from '../tenancy/context/tenant-context.js';
+import { TenantContextGuard } from '../tenancy/context/tenant-context.guard.js';
+import { FeatureGuard, REQUIRED_FEATURES_KEY } from '../entitlements/feature.guard.js';
+import { StaffTimeService } from './staff-time.service.js';
+
+/** Managers (and the accountant for reading), with the given module. */
+const People = (feature: string, ...extra: StaffRole[]) =>
+  applyDecorators(SetMetadata(TENANT_ROLES_KEY, [...BRANCH_MANAGER_ROLES, ...extra]), SetMetadata(REQUIRED_FEATURES_KEY, [feature]), UseGuards(TenantContextGuard, FeatureGuard));
+
+const ID = /^[A-Za-z0-9_-]{1,40}$/;
+const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const TIME = /^\d{2}:\d{2}$/;
+
+export class AttendanceDto {
+  @IsOptional() @Matches(ID) staffMemberId?: string;
+  @IsISO8601() clockInAt!: string;
+  @IsOptional() @IsISO8601() clockOutAt?: string | null;
+  @IsString() @MaxLength(300) reason!: string;
+}
+export class ReasonDto {
+  @IsString() @MaxLength(300) reason!: string;
+}
+export class RosterShiftDto {
+  @Matches(ID) staffMemberId!: string;
+  @Matches(DATE) date!: string;
+  @Matches(TIME) startTime!: string;
+  @Matches(TIME) endTime!: string;
+  @IsOptional() @IsInt() @Min(0) @Max(600) breakMinutes?: number;
+  @IsOptional() @IsString() @MaxLength(120) note?: string | null;
+}
+export class CopyWeekDto {
+  @Matches(DATE) from!: string;
+  @Matches(DATE) to!: string;
+}
+
+/** Attendance and rosters (Phase 4). */
+@Controller()
+export class StaffTimeController {
+  constructor(private readonly time: StaffTimeService) {}
+
+  @Get('branches/:branchId/attendance')
+  @People(FeatureKey.HR_ATTENDANCE, StaffRole.ACCOUNTANT)
+  attendance(@CurrentTenant() ctx: TenantContext, @Param('branchId') branchId: string, @Query('from') from: string, @Query('to') to: string) {
+    return this.time.attendance(ctx, branchId, from, to);
+  }
+
+  @Post('branches/:branchId/attendance')
+  @People(FeatureKey.HR_ATTENDANCE)
+  add(@CurrentTenant() ctx: TenantContext, @Param('branchId') branchId: string, @Body() dto: AttendanceDto) {
+    return this.time.addEntry(ctx, branchId, { staffMemberId: dto.staffMemberId ?? '', clockInAt: dto.clockInAt, clockOutAt: dto.clockOutAt, reason: dto.reason });
+  }
+
+  @Patch('attendance/:id')
+  @People(FeatureKey.HR_ATTENDANCE)
+  correct(@CurrentTenant() ctx: TenantContext, @Param('id') id: string, @Body() dto: AttendanceDto) {
+    return this.time.correct(ctx, id, dto);
+  }
+
+  @Post('attendance/:id/void')
+  @HttpCode(204)
+  @People(FeatureKey.HR_ATTENDANCE)
+  async void(@CurrentTenant() ctx: TenantContext, @Param('id') id: string, @Body() dto: ReasonDto) {
+    await this.time.voidEntry(ctx, id, dto.reason);
+  }
+
+  @Get('branches/:branchId/roster')
+  @People(FeatureKey.HR_ROSTERING, StaffRole.ACCOUNTANT)
+  week(@CurrentTenant() ctx: TenantContext, @Param('branchId') branchId: string, @Query('week') week: string) {
+    return this.time.week(ctx, branchId, week);
+  }
+
+  @Post('branches/:branchId/roster/shifts')
+  @People(FeatureKey.HR_ROSTERING)
+  createShift(@CurrentTenant() ctx: TenantContext, @Param('branchId') branchId: string, @Body() dto: RosterShiftDto) {
+    return this.time.saveShift(ctx, branchId, null, dto);
+  }
+
+  @Put('branches/:branchId/roster/shifts/:id')
+  @People(FeatureKey.HR_ROSTERING)
+  updateShift(@CurrentTenant() ctx: TenantContext, @Param('branchId') branchId: string, @Param('id') id: string, @Body() dto: RosterShiftDto) {
+    return this.time.saveShift(ctx, branchId, id, dto);
+  }
+
+  @Delete('roster/shifts/:id')
+  @HttpCode(204)
+  @People(FeatureKey.HR_ROSTERING)
+  async deleteShift(@CurrentTenant() ctx: TenantContext, @Param('id') id: string) {
+    await this.time.deleteShift(ctx, id);
+  }
+
+  @Post('branches/:branchId/roster/publish')
+  @People(FeatureKey.HR_ROSTERING)
+  publish(@CurrentTenant() ctx: TenantContext, @Param('branchId') branchId: string, @Query('week') week: string) {
+    return this.time.publish(ctx, branchId, week);
+  }
+
+  @Post('branches/:branchId/roster/copy')
+  @People(FeatureKey.HR_ROSTERING)
+  copy(@CurrentTenant() ctx: TenantContext, @Param('branchId') branchId: string, @Body() dto: CopyWeekDto) {
+    return this.time.copyWeek(ctx, branchId, dto.from, dto.to);
+  }
+}

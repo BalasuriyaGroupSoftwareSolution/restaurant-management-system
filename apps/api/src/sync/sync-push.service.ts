@@ -22,6 +22,7 @@ import { SalesOrderEntity, TaxCheck } from './entities/sales-order.entity.js';
 import { SyncEventEntity } from './entities/sync-event.entity.js';
 import { orderSnapshotProblem, shiftSnapshotProblem } from './order-snapshot.js';
 import { TillShiftEntity } from './entities/till-shift.entity.js';
+import { StaffTimeService } from '../staff-time/staff-time.service.js';
 import type { SyncPushEventDto } from './sync-push.dto.js';
 import { TaxDocumentService } from '../tax-documents/tax-document.service.js';
 import { StockService } from '../back-office/stock.service.js';
@@ -57,6 +58,7 @@ export class SyncPushService {
     private readonly customers: CustomerIntelligenceService,
     private readonly loyalty: LoyaltyService,
     private readonly vouchers: VoucherRedemptionService,
+    private readonly staffTime: StaffTimeService,
   ) {}
 
   async push(terminal: TerminalEntity, events: SyncPushEventDto[]): Promise<SyncPushResponse> {
@@ -150,7 +152,11 @@ export class SyncPushService {
     if (inserted.length === 0) return { idempotencyKey: key, status: SyncPushStatus.Duplicate };
     const eventId = inserted[0]!.id;
 
-    const outcome = event.type.startsWith('shift.') ? await this.applyShift(m, terminal, event) : await this.applyOrder(m, terminal, pack, event, countryCode);
+    const outcome = event.type.startsWith('shift.')
+      ? await this.applyShift(m, terminal, event)
+      : event.type.startsWith('attendance.')
+        ? await this.staffTime.applyFromTill(m, terminal, event.aggregateId, event.payload)
+        : await this.applyOrder(m, terminal, pack, event, countryCode);
     await m.update(SyncEventEntity, { id: eventId }, { status: outcome.status, error: outcome.error ?? null });
     return { idempotencyKey: key, ...outcome };
   }

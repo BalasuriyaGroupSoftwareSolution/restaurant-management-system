@@ -21,6 +21,7 @@ import { PromotionsModule } from '../promotions/promotions.module.js';
 import { CustomersModule } from '../customers/customers.module.js';
 import { LoyaltyModule } from '../loyalty/loyalty.module.js';
 import { VouchersModule } from '../vouchers/vouchers.module.js';
+import { StaffTimeModule } from '../staff-time/staff-time.module.js';
 
 /** POS tills: the menu feed (/sync/pull, Stage 5) and order upload (/sync/push, Stage 7). */
 @Module({
@@ -33,6 +34,7 @@ import { VouchersModule } from '../vouchers/vouchers.module.js';
     CustomersModule,
     LoyaltyModule,
     VouchersModule,
+    StaffTimeModule,
     TypeOrmModule.forFeature([
       TenantEntity,
       BranchEntity,
