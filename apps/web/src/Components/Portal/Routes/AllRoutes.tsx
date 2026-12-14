@@ -9,6 +9,7 @@ import { ReportsPage } from '../BackOffice/ReportsPage';
 import { KitchenPage } from '../Kitchen/KitchenPage';
 import { PurchasingPage } from '../Purchasing/PurchasingPage';
 import { StaffTimePage } from '../StaffTime/StaffTimePage';
+import { FinancePage } from '../Finance/FinancePage';
 import { FoodCostPage } from '../Purchasing/FoodCostPage';
 import { TablesPage } from '../Tables/TablesPage';
 import { ReservationsPage } from '../Reservations/ReservationsPage';
@@ -99,6 +100,7 @@ export function AllRoutes() {
         <Route path={PORTAL_ROUTES.STAFF} element={<StaffPage />} />
         <Route path={PORTAL_ROUTES.STAFF_ROLES} element={<RolesPage />} />
         <Route path={PORTAL_ROUTES.STAFF_TIME} element={<StaffTimePage />} />
+        <Route path={PORTAL_ROUTES.FINANCE} element={<FinancePage />} />
         <Route path={PORTAL_ROUTES.BILLING} element={<BillingPage />} />
         <Route path={PORTAL_ROUTES.MODULES} element={<ModulesPage />} />
         {/* Stage 13: the API refuses these to anyone who is not a platform admin. */}
