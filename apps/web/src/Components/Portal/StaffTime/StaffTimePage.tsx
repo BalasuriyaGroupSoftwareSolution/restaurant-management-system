@@ -5,7 +5,8 @@ import { useTenantBranch } from '../BackOffice/useTenantBranch';
 import { dayKey } from '../BackOffice/reports.types';
 import { Badge, Drawer, EmptyState, ErrorBanner, Field, FieldRow, PageHeader, Panel, RowMenu, StatCard, StatGrid, Tabs, Toolbar } from '../UI/ui';
 import { FeatureGate } from '../Modules/FeatureGate';
-import { LeavePanel, PayrollPanel } from './LeavePayroll';
+import { formatMinor } from '@dineflow/tax-core';
+import { LeavePanel, PayrollPanel, RulesPanel, StaffMealsPanel } from './LeavePayroll';
 
 interface AttendanceEntry {
   id: string;
@@ -428,11 +429,12 @@ function RosterPanel({ tenantId, branchId, onError }: { tenantId: string; branch
   );
 }
 
-type Tab = 'attendance' | 'roster' | 'leave' | 'payroll';
+type Tab = 'attendance' | 'roster' | 'leave' | 'payroll' | 'meals' | 'rules';
 
 /** Phase 4: hours worked (clock in and out on the tills) and weekly rosters. */
 export const StaffTimePage = () => {
-  const { tenantId, branchId } = useTenantBranch();
+  const { tenantId, branchId, currency } = useTenantBranch();
+  const money = useCallback((minor: number) => `${currency} ${formatMinor(minor, 2)}`, [currency]);
   const [tab, setTab] = useState<Tab>('attendance');
   const [error, setError] = useState<string | null>(null);
   const onError = useCallback((e: string) => setError(e), []);
@@ -446,6 +448,8 @@ export const StaffTimePage = () => {
           { id: 'roster', label: 'Roster' },
           { id: 'leave', label: 'Leave' },
           { id: 'payroll', label: 'Payroll hours' },
+          { id: 'meals', label: 'Staff meals' },
+          { id: 'rules', label: 'Rules' },
         ]}
         value={tab}
         onChange={setTab}
@@ -468,7 +472,17 @@ export const StaffTimePage = () => {
       )}
       {tenantId && branchId && tab === 'payroll' && (
         <FeatureGate feature="hr.attendance" name="Attendance">
-          <PayrollPanel tenantId={tenantId} branchId={branchId} onError={onError} />
+          <PayrollPanel tenantId={tenantId} branchId={branchId} onError={onError} money={money} />
+        </FeatureGate>
+      )}
+      {tenantId && branchId && tab === 'meals' && (
+        <FeatureGate feature="hr.attendance" name="Attendance">
+          <StaffMealsPanel tenantId={tenantId} branchId={branchId} onError={onError} money={money} />
+        </FeatureGate>
+      )}
+      {tenantId && tab === 'rules' && (
+        <FeatureGate feature="hr.attendance" name="Attendance">
+          <RulesPanel tenantId={tenantId} onError={onError} />
         </FeatureGate>
       )}
     </div>

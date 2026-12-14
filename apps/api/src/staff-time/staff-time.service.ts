@@ -9,8 +9,9 @@ import { StaffMemberEntity } from '../tenancy/entities/staff-member.entity.js';
 import type { TerminalEntity } from '../tenancy/entities/terminal.entity.js';
 import { AuditService } from '../audit/audit.service.js';
 import { isLocalDate, isLocalTime, localDateOf, localToInstant, minutesOf } from '../reservations/zoned-time.js';
-import { AttendanceEntryEntity, LeaveRequestEntity, RosterShiftEntity, type LeaveKind, type LeaveStatus } from './staff-time.entities.js';
+import { AttendanceEntryEntity, LeaveRequestEntity, RosterShiftEntity, StaffMealEntity, StaffPolicyEntity, type LeaveKind, type LeaveStatus } from './staff-time.entities.js';
 import { csvCell } from '../vouchers/voucher-rules.js';
+import { generateShortId } from '../utils/id-generator.util.js';
 
 /** What a till sends when someone clocks in or out. */
 export interface TillAttendance {
@@ -31,6 +32,28 @@ export function plannedMinutes(start: string, end: string, breakMinutes: number)
   let span = minutesOf(end) - minutesOf(start);
   if (span <= 0) span += 24 * 60;
   return Math.max(0, span - breakMinutes);
+}
+
+/**
+ * Overtime from worked minutes per day. In each week (Monday to Sunday)
+ * overtime is the larger of the daily rule (minutes over the daily limit,
+ * added up) and the weekly rule (minutes over the weekly limit), so the
+ * same minutes are never paid twice.
+ */
+export function overtimeMinutes(perDay: Map<string, number>, dailyAfter: number | null, weeklyAfter: number | null): number {
+  if (dailyAfter === null && weeklyAfter === null) return 0;
+  const weeks = new Map<string, { daily: number; total: number }>();
+  for (const [date, minutes] of perDay) {
+    const wd = (new Date(`${date}T00:00:00Z`).getUTCDay() + 6) % 7;
+    const monday = addDays(date, -wd);
+    const w = weeks.get(monday) ?? { daily: 0, total: 0 };
+    w.total += minutes;
+    if (dailyAfter !== null) w.daily += Math.max(0, minutes - dailyAfter);
+    weeks.set(monday, w);
+  }
+  let sum = 0;
+  for (const w of weeks.values()) sum += Math.max(w.daily, weeklyAfter === null ? 0 : Math.max(0, w.total - weeklyAfter));
+  return sum;
 }
 
 /** Attendance (clock in and out, hours worked) and weekly rosters (Phase 4). */
@@ -400,12 +423,15 @@ export class StaffTimeService {
     const shifts = await m.find(RosterShiftEntity, { where: { tenantId: ctx.tenantId, branchId, date: Between(from, to) } });
     const leave = await m.find(LeaveRequestEntity, { where: { tenantId: ctx.tenantId, branchId, status: 'APPROVED', fromDate: LessThanOrEqual(to), toDate: MoreThanOrEqual(from) } });
     const staff = await m.find(StaffMemberEntity, { where: { tenantId: ctx.tenantId } });
-    type Row = { staffMemberId: string; name: string; plannedMinutes: number; workedMinutes: number; shiftsPlanned: number; daysWorked: Set<string>; openEntries: number; leave: Record<LeaveKind, number> };
+    const policy = await this.policy(ctx);
+    const meals = await m.find(StaffMealEntity, { where: { tenantId: ctx.tenantId, branchId, date: Between(from, to) } });
+    const perDay = new Map<string, Map<string, number>>();
+    type Row = { staffMemberId: string; name: string; plannedMinutes: number; workedMinutes: number; shiftsPlanned: number; daysWorked: Set<string>; openEntries: number; leave: Record<LeaveKind, number>; mealsMinor: number };
     const rows = new Map<string, Row>();
     const row = (id: string) => {
       let r = rows.get(id);
       if (!r) {
-        r = { staffMemberId: id, name: staff.find((s) => s.id === id)?.displayName ?? '?', plannedMinutes: 0, workedMinutes: 0, shiftsPlanned: 0, daysWorked: new Set(), openEntries: 0, leave: { ANNUAL: 0, CASUAL: 0, SICK: 0, UNPAID: 0, OTHER: 0 } };
+        r = { staffMemberId: id, name: staff.find((s) => s.id === id)?.displayName ?? '?', plannedMinutes: 0, workedMinutes: 0, shiftsPlanned: 0, daysWorked: new Set(), openEntries: 0, leave: { ANNUAL: 0, CASUAL: 0, SICK: 0, UNPAID: 0, OTHER: 0 }, mealsMinor: 0 };
         rows.set(id, r);
       }
       return r;
@@ -420,9 +446,15 @@ export class StaffTimeService {
       if (e.voided) continue;
       const r = row(e.staffMemberId);
       if (e.minutes === null) r.openEntries += 1;
-      else r.workedMinutes += e.minutes;
+      else {
+        r.workedMinutes += e.minutes;
+        const days = perDay.get(e.staffMemberId) ?? new Map<string, number>();
+        days.set(e.date, (days.get(e.date) ?? 0) + e.minutes);
+        perDay.set(e.staffMemberId, days);
+      }
       r.daysWorked.add(e.date);
     }
+    for (const meal of meals) row(meal.staffMemberId).mealsMinor += meal.valueMinor;
     for (const l of leave) {
       // Only the part of the leave inside the period counts, in proportion.
       const span = (Date.parse(l.toDate) - Date.parse(l.fromDate)) / 86_400_000 + 1;
@@ -433,17 +465,98 @@ export class StaffTimeService {
     }
     const list = [...rows.values()]
       .sort((a, b) => a.name.localeCompare(b.name))
-      .map((r) => ({ staffMemberId: r.staffMemberId, name: r.name, shiftsPlanned: r.shiftsPlanned, plannedMinutes: r.plannedMinutes, workedMinutes: r.workedMinutes, differenceMinutes: r.workedMinutes - r.plannedMinutes, daysWorked: r.daysWorked.size, openEntries: r.openEntries, leave: r.leave }));
-    return { from, to, timeZone: tz, rows: list };
+      .map((r) => {
+        const allowanceMinor = r.daysWorked.size * policy.mealAllowancePerDayMinor;
+        return {
+          staffMemberId: r.staffMemberId,
+          name: r.name,
+          shiftsPlanned: r.shiftsPlanned,
+          plannedMinutes: r.plannedMinutes,
+          workedMinutes: r.workedMinutes,
+          differenceMinutes: r.workedMinutes - r.plannedMinutes,
+          overtimeMinutes: overtimeMinutes(perDay.get(r.staffMemberId) ?? new Map(), policy.dailyOvertimeAfterMinutes, policy.weeklyOvertimeAfterMinutes),
+          daysWorked: r.daysWorked.size,
+          openEntries: r.openEntries,
+          leave: r.leave,
+          mealsMinor: r.mealsMinor,
+          mealAllowanceMinor: allowanceMinor,
+          mealsOverAllowanceMinor: Math.max(0, r.mealsMinor - allowanceMinor),
+        };
+      });
+    return { from, to, timeZone: tz, policy, rows: list };
   }
 
   async payrollCsv(ctx: TenantContext, branchId: string, from: string, to: string): Promise<string> {
     const p = await this.payroll(ctx, branchId, from, to);
     const h = (min: number) => (min / 60).toFixed(2);
-    const head = ['Staff', 'Period from', 'Period to', 'Shifts planned', 'Hours planned', 'Hours clocked', 'Difference (hours)', 'Days worked', 'Shifts not clocked out', 'Annual leave days', 'Casual leave days', 'Sick leave days', 'Unpaid leave days', 'Other leave days'];
-    const lines = p.rows.map((r) => [r.name, p.from, p.to, r.shiftsPlanned, h(r.plannedMinutes), h(r.workedMinutes), h(r.differenceMinutes), r.daysWorked, r.openEntries, r.leave.ANNUAL, r.leave.CASUAL, r.leave.SICK, r.leave.UNPAID, r.leave.OTHER]);
+    const money = (minor: number) => (minor / 100).toFixed(2);
+    const head = ['Staff', 'Period from', 'Period to', 'Shifts planned', 'Hours planned', 'Hours clocked', 'Difference (hours)', 'Overtime (hours)', 'Days worked', 'Shifts not clocked out', 'Annual leave days', 'Casual leave days', 'Sick leave days', 'Unpaid leave days', 'Other leave days', 'Staff meals', 'Meal allowance', 'Meals over allowance'];
+    const lines = p.rows.map((r) => [r.name, p.from, p.to, r.shiftsPlanned, h(r.plannedMinutes), h(r.workedMinutes), h(r.differenceMinutes), h(r.overtimeMinutes), r.daysWorked, r.openEntries, r.leave.ANNUAL, r.leave.CASUAL, r.leave.SICK, r.leave.UNPAID, r.leave.OTHER, money(r.mealsMinor), money(r.mealAllowanceMinor), money(r.mealsOverAllowanceMinor)]);
     // Names and dates are guarded against spreadsheet formulas; the numbers we made are written as they are, so sums work.
     const body = lines.map((l) => l.map((v, i) => (i >= 3 ? String(v) : csvCell(v))).join(','));
     return [head.map(csvCell).join(','), ...body].join('\r\n') + '\r\n';
+  }
+
+  // ---------- overtime and staff meal rules ----------
+
+  async policy(ctx: TenantContext) {
+    const p = await this.dataSource.getRepository(StaffPolicyEntity).findOneBy({ tenantId: ctx.tenantId });
+    return { dailyOvertimeAfterMinutes: p?.dailyOvertimeAfterMinutes ?? null, weeklyOvertimeAfterMinutes: p?.weeklyOvertimeAfterMinutes ?? null, mealAllowancePerDayMinor: p?.mealAllowancePerDayMinor ?? 0 };
+  }
+
+  async setPolicy(ctx: TenantContext, input: { dailyOvertimeAfterMinutes: number | null; weeklyOvertimeAfterMinutes: number | null; mealAllowancePerDayMinor: number }) {
+    if (input.dailyOvertimeAfterMinutes !== null && (input.dailyOvertimeAfterMinutes < 60 || input.dailyOvertimeAfterMinutes > 24 * 60)) throw new BadRequestException('Daily limit: 1 to 24 hours');
+    if (input.weeklyOvertimeAfterMinutes !== null && (input.weeklyOvertimeAfterMinutes < 60 || input.weeklyOvertimeAfterMinutes > 7 * 24 * 60)) throw new BadRequestException('Weekly limit: 1 to 168 hours');
+    const before = await this.policy(ctx);
+    await this.dataSource.transaction(async (m) => {
+      await m.query(
+        `INSERT INTO staff_policy (id, "tenantId", "dailyOvertimeAfterMinutes", "weeklyOvertimeAfterMinutes", "mealAllowancePerDayMinor") VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT ("tenantId") DO UPDATE SET "dailyOvertimeAfterMinutes" = $3, "weeklyOvertimeAfterMinutes" = $4, "mealAllowancePerDayMinor" = $5, "updatedAt" = now()`,
+        [generateShortId(), ctx.tenantId, input.dailyOvertimeAfterMinutes, input.weeklyOvertimeAfterMinutes, input.mealAllowancePerDayMinor],
+      );
+      await this.audit.record(ctx, { action: 'staff.policy', entityType: 'staff_policy', entityId: ctx.tenantId, detail: { before, after: input } }, m);
+    });
+    return this.policy(ctx);
+  }
+
+  // ---------- staff meals ----------
+
+  async meals(ctx: TenantContext, branchId: string, from: string, to: string) {
+    if (!isLocalDate(from) || !isLocalDate(to) || from > to) throw new BadRequestException('from and to as YYYY-MM-DD, from first');
+    const m = this.dataSource.manager;
+    await this.branch(m, ctx, branchId);
+    const rows = await m.find(StaffMealEntity, { where: { tenantId: ctx.tenantId, branchId, date: Between(from, to) }, order: { date: 'DESC', createdAt: 'DESC' } });
+    const reversed = new Set(rows.map((r) => r.reversalOf).filter((x): x is string => !!x));
+    const staff = await m.find(StaffMemberEntity, { where: { tenantId: ctx.tenantId } });
+    const name = new Map(staff.map((s) => [s.id, s.displayName]));
+    return rows.map((r) => ({ id: r.id, staffMemberId: r.staffMemberId, name: name.get(r.staffMemberId) ?? '?', date: r.date, valueMinor: r.valueMinor, note: r.note, reversalOf: r.reversalOf, reversed: reversed.has(r.id) }));
+  }
+
+  async addMeal(ctx: TenantContext, branchId: string, input: { staffMemberId: string; date: string; valueMinor: number; note?: string | null }) {
+    if (!isLocalDate(input.date)) throw new BadRequestException('date as YYYY-MM-DD');
+    if (!Number.isInteger(input.valueMinor) || input.valueMinor <= 0) throw new BadRequestException('Value must be more than 0');
+    return this.dataSource.transaction(async (m) => {
+      const { tz } = await this.branch(m, ctx, branchId);
+      if (input.date > localDateOf(new Date(), tz)) throw new BadRequestException('A staff meal cannot be in the future');
+      const staff = (await this.staffFor(m, ctx.tenantId, branchId)).find((s) => s.id === input.staffMemberId);
+      if (!staff) throw new NotFoundException('Staff member not found at this branch');
+      const row = await m.save(m.create(StaffMealEntity, { tenantId: ctx.tenantId, branchId, staffMemberId: staff.id, date: input.date, valueMinor: input.valueMinor, note: input.note?.trim().slice(0, 200) || null, reversalOf: null, recordedBy: ctx.userId }));
+      await this.audit.record(ctx, { action: 'staff_meal.add', entityType: 'staff_meal', entityId: row.id, detail: { staffMemberId: staff.id, date: input.date, valueMinor: input.valueMinor } }, m);
+      return { id: row.id };
+    });
+  }
+
+  /** Puts a wrong staff meal right with a reversing row; the original stays. */
+  async reverseMeal(ctx: TenantContext, id: string, reasonText?: string) {
+    const reason = this.reason(reasonText);
+    return this.dataSource.transaction(async (m) => {
+      const meal = await m.findOne(StaffMealEntity, { where: { tenantId: ctx.tenantId, id }, lock: { mode: 'pessimistic_write' } });
+      if (!meal || meal.reversalOf) throw new NotFoundException('Staff meal not found');
+      await this.branch(m, ctx, meal.branchId);
+      if (await m.exists(StaffMealEntity, { where: { tenantId: ctx.tenantId, reversalOf: meal.id } })) throw new ConflictException('Already reversed');
+      const row = await m.save(m.create(StaffMealEntity, { tenantId: ctx.tenantId, branchId: meal.branchId, staffMemberId: meal.staffMemberId, date: meal.date, valueMinor: -meal.valueMinor, note: reason, reversalOf: meal.id, recordedBy: ctx.userId }));
+      await this.audit.record(ctx, { action: 'staff_meal.reverse', entityType: 'staff_meal', entityId: meal.id, detail: { reversalId: row.id, reason } }, m);
+      return { id: row.id };
+    });
   }
 }

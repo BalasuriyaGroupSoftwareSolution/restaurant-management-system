@@ -3,7 +3,7 @@ import { Download, Palmtree, Plus } from 'lucide-react';
 import { dfApi } from '../../../API/dineflowApi';
 import { dayKey } from '../BackOffice/reports.types';
 import { downloadCsv } from '../Vouchers/vouchers-api';
-import { Badge, Drawer, EmptyState, Field, FieldRow, Panel, RowMenu, StatCard, StatGrid, Toolbar } from '../UI/ui';
+import { Badge, Drawer, EmptyState, ErrorBanner, Field, FieldRow, Panel, RowMenu, StatCard, StatGrid, Toolbar } from '../UI/ui';
 
 type Kind = 'ANNUAL' | 'CASUAL' | 'SICK' | 'UNPAID' | 'OTHER';
 interface LeaveRequest {
@@ -26,6 +26,10 @@ interface PayrollRow {
   plannedMinutes: number;
   workedMinutes: number;
   differenceMinutes: number;
+  overtimeMinutes: number;
+  mealsMinor: number;
+  mealAllowanceMinor: number;
+  mealsOverAllowanceMinor: number;
   daysWorked: number;
   openEntries: number;
   leave: Record<Kind, number>;
@@ -208,7 +212,7 @@ export function LeavePanel({ tenantId, branchId, onError }: Props) {
 }
 
 /** Hours and leave per person for a pay period, as a table and a CSV for the payroll the restaurant runs. */
-export function PayrollPanel({ tenantId, branchId, onError }: Props) {
+export function PayrollPanel({ tenantId, branchId, onError, money }: Props & { money: (minor: number) => string }) {
   const [from, setFrom] = useState(monthStart());
   const [to, setTo] = useState(dayKey());
   const [rows, setRows] = useState<PayrollRow[] | null>(null);
@@ -229,6 +233,7 @@ export function PayrollPanel({ tenantId, branchId, onError }: Props) {
       <StatGrid>
         <StatCard label="Hours clocked" value={hours(total((r) => r.workedMinutes))} />
         <StatCard label="Hours planned" value={hours(total((r) => r.plannedMinutes))} hint="Published rosters only" />
+        <StatCard label="Overtime" value={hours(total((r) => r.overtimeMinutes))} hint="By your rules on the Rules tab" />
         <StatCard label="Not clocked out" value={String(total((r) => r.openEntries))} hint="Fix these on the Attendance tab first" />
       </StatGrid>
       <Panel
@@ -255,7 +260,9 @@ export function PayrollPanel({ tenantId, branchId, onError }: Props) {
                 <th className="num">Planned</th>
                 <th className="num">Clocked</th>
                 <th className="num">Difference</th>
+                <th className="num">Overtime</th>
                 <th className="num">Days worked</th>
+                <th className="num">Staff meals</th>
                 <th>Leave (days)</th>
               </tr>
             </thead>
@@ -269,7 +276,12 @@ export function PayrollPanel({ tenantId, branchId, onError }: Props) {
                   <td className="num">{hours(r.plannedMinutes)}</td>
                   <td className="num">{hours(r.workedMinutes)}</td>
                   <td className="num">{hours(r.differenceMinutes)}</td>
+                  <td className="num">{r.overtimeMinutes ? hours(r.overtimeMinutes) : '–'}</td>
                   <td className="num">{r.daysWorked}</td>
+                  <td className="num">
+                    {r.mealsMinor ? money(r.mealsMinor) : '–'}
+                    {r.mealsOverAllowanceMinor > 0 && <div><Badge tone="warning">{`${money(r.mealsOverAllowanceMinor)} over allowance`}</Badge></div>}
+                  </td>
                   <td>{leaveText(r.leave)}</td>
                 </tr>
               ))}
@@ -278,5 +290,191 @@ export function PayrollPanel({ tenantId, branchId, onError }: Props) {
         )}
       </Panel>
     </>
+  );
+}
+
+interface StaffMeal {
+  id: string;
+  name: string;
+  date: string;
+  valueMinor: number;
+  note: string | null;
+  reversalOf: string | null;
+  reversed: boolean;
+}
+
+/** Staff meals at menu value. A mistake is put right with a reversing line, never deleted. */
+export function StaffMealsPanel({ tenantId, branchId, onError, money }: Props & { money: (minor: number) => string }) {
+  const staff = useStaff(tenantId, branchId);
+  const [rows, setRows] = useState<StaffMeal[] | null>(null);
+  const [form, setForm] = useState<{ staffMemberId: string; date: string; value: string; note: string } | null>(null);
+  const [problem, setProblem] = useState<string | null>(null);
+  const load = useCallback(() => {
+    dfApi<StaffMeal[]>('get', `/branches/${branchId}/staff-meals?from=${monthStart()}&to=${dayKey()}`, tenantId)
+      .then(setRows)
+      .catch((e: unknown) => onError(errText(e)));
+  }, [tenantId, branchId, onError]);
+  useEffect(load, [load]);
+  const save = async () => {
+    if (!form) return;
+    try {
+      await dfApi('post', `/branches/${branchId}/staff-meals`, tenantId, { staffMemberId: form.staffMemberId, date: form.date, valueMinor: Math.round(Number(form.value) * 100), note: form.note || null });
+      setForm(null);
+      load();
+    } catch (e) {
+      setProblem(errText(e));
+    }
+  };
+  const reverse = async (id: string) => {
+    const reason = window.prompt('Why is this staff meal wrong?');
+    if (!reason) return;
+    try {
+      await dfApi('post', `/staff-meals/${id}/reverse`, tenantId, { reason });
+      load();
+    } catch (e) {
+      onError(errText(e));
+    }
+  };
+  return (
+    <Panel
+      title="Staff meals this month"
+      description="Meals staff take, at menu value. The payroll tab compares them with the daily allowance on the Rules tab."
+      actions={
+        <button type="button" className="btn btn-primary btn-sm" onClick={() => { setProblem(null); setForm({ staffMemberId: '', date: dayKey(), value: '', note: '' }); }}>
+          <Plus size={14} /> Record a meal
+        </button>
+      }
+      flush
+    >
+      {rows && rows.length === 0 ? (
+        <EmptyState icon={Palmtree} title="No staff meals this month" />
+      ) : (
+        <table className="ui-table" data-testid="staff-meals">
+          <thead>
+            <tr>
+              <th>Date</th>
+              <th>Staff</th>
+              <th className="num">Value</th>
+              <th>Note</th>
+              <th />
+            </tr>
+          </thead>
+          <tbody>
+            {rows?.map((m) => (
+              <tr key={m.id}>
+                <td>{m.date}</td>
+                <td>{m.name}</td>
+                <td className="num">{money(m.valueMinor)}</td>
+                <td>
+                  {m.reversalOf && <Badge tone="neutral">Reversal</Badge>} {m.note}
+                  {m.reversed && <Badge tone="neutral">Reversed</Badge>}
+                </td>
+                <td className="num">
+                  {!m.reversalOf && !m.reversed && (
+                    <button type="button" className="btn btn-outline btn-sm" onClick={() => void reverse(m.id)}>
+                      Reverse
+                    </button>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+      <Drawer
+        open={!!form}
+        title="Record a staff meal"
+        onClose={() => setForm(null)}
+        footer={
+          <>
+            <button type="button" className="btn btn-outline" onClick={() => setForm(null)}>
+              Cancel
+            </button>
+            <button type="button" className="btn btn-primary" disabled={!form?.staffMemberId || !(Number(form?.value) > 0)} onClick={() => void save()}>
+              Save
+            </button>
+          </>
+        }
+      >
+        {form && (
+          <>
+            <ErrorBanner error={problem} />
+            <FieldRow>
+              <Field label="Staff">
+                <select aria-label="Staff" value={form.staffMemberId} onChange={(e) => setForm({ ...form, staffMemberId: e.target.value })}>
+                  <option value="">Choose…</option>
+                  {staff.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+              <Field label="Date">
+                <input type="date" aria-label="Date" value={form.date} max={dayKey()} onChange={(e) => setForm({ ...form, date: e.target.value })} />
+              </Field>
+            </FieldRow>
+            <FieldRow>
+              <Field label="Menu value">
+                <input aria-label="Menu value" inputMode="decimal" value={form.value} onChange={(e) => setForm({ ...form, value: e.target.value })} />
+              </Field>
+              <Field label="Note">
+                <input aria-label="Note" maxLength={200} value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} />
+              </Field>
+            </FieldRow>
+          </>
+        )}
+      </Drawer>
+    </Panel>
+  );
+}
+
+interface Policy {
+  dailyOvertimeAfterMinutes: number | null;
+  weeklyOvertimeAfterMinutes: number | null;
+  mealAllowancePerDayMinor: number;
+}
+
+/** The restaurant's own overtime limits and staff meal allowance. */
+export function RulesPanel({ tenantId, onError }: { tenantId: string; onError: (e: string) => void }) {
+  const [form, setForm] = useState<{ daily: string; weekly: string; meal: string } | null>(null);
+  const [saved, setSaved] = useState(false);
+  useEffect(() => {
+    dfApi<Policy>('get', '/staff-policy', tenantId)
+      .then((p) => setForm({ daily: p.dailyOvertimeAfterMinutes === null ? '' : String(p.dailyOvertimeAfterMinutes / 60), weekly: p.weeklyOvertimeAfterMinutes === null ? '' : String(p.weeklyOvertimeAfterMinutes / 60), meal: String(p.mealAllowancePerDayMinor / 100) }))
+      .catch((e: unknown) => onError(errText(e)));
+  }, [tenantId, onError]);
+  const save = async () => {
+    if (!form) return;
+    try {
+      await dfApi('put', '/staff-policy', tenantId, {
+        dailyOvertimeAfterMinutes: form.daily.trim() ? Math.round(Number(form.daily) * 60) : null,
+        weeklyOvertimeAfterMinutes: form.weekly.trim() ? Math.round(Number(form.weekly) * 60) : null,
+        mealAllowancePerDayMinor: Math.round(Number(form.meal || 0) * 100),
+      });
+      setSaved(true);
+    } catch (e) {
+      onError(errText(e));
+    }
+  };
+  if (!form) return null;
+  return (
+    <Panel title="Overtime and meal rules" description="Use the hours in your staff contracts. DineFlow does not assume a legal limit. In each week, overtime is the larger of the daily rule and the weekly rule, so no minute counts twice.">
+      <FieldRow>
+        <Field label="Overtime after (hours a day)" hint="Leave empty for no daily rule">
+          <input aria-label="Daily hours" inputMode="decimal" value={form.daily} onChange={(e) => { setSaved(false); setForm({ ...form, daily: e.target.value }); }} />
+        </Field>
+        <Field label="Overtime after (hours a week)" hint="Monday to Sunday; empty for no weekly rule">
+          <input aria-label="Weekly hours" inputMode="decimal" value={form.weekly} onChange={(e) => { setSaved(false); setForm({ ...form, weekly: e.target.value }); }} />
+        </Field>
+        <Field label="Meal allowance per day worked">
+          <input aria-label="Meal allowance" inputMode="decimal" value={form.meal} onChange={(e) => { setSaved(false); setForm({ ...form, meal: e.target.value }); }} />
+        </Field>
+      </FieldRow>
+      <button type="button" className="btn btn-primary btn-sm" onClick={() => void save()}>
+        Save rules
+      </button>
+      {saved && <span className="muted"> Saved.</span>}
+    </Panel>
   );
 }

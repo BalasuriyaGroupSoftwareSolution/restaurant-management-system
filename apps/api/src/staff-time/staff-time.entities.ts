@@ -135,4 +135,54 @@ export class LeaveRequestEntity extends TenantOwnedEntity {
   decisionNote!: string | null;
 }
 
-export const STAFF_TIME_ENTITIES = [AttendanceEntryEntity, RosterShiftEntity, LeaveRequestEntity];
+/**
+ * The restaurant's own rules for overtime and staff meals. DineFlow does not
+ * assume a legal limit: the owner enters the hours their contracts use.
+ */
+@Entity('staff_policy')
+@Index('UQ_STAFF_POLICY', ['tenantId'], { unique: true })
+export class StaffPolicyEntity extends TenantOwnedEntity {
+  /** Worked minutes in one day after which the rest is overtime; null = no daily rule. */
+  @Column({ type: 'int', nullable: true })
+  dailyOvertimeAfterMinutes!: number | null;
+
+  /** Worked minutes in one week (Monday to Sunday) after which the rest is overtime; null = no weekly rule. */
+  @Column({ type: 'int', nullable: true })
+  weeklyOvertimeAfterMinutes!: number | null;
+
+  /** Staff meal value allowed for each day someone works. */
+  @Column({ type: 'bigint', default: 0, transformer: { to: (v: number) => v, from: (v: string) => Number(v) } })
+  mealAllowancePerDayMinor!: number;
+}
+
+/**
+ * A staff meal, at menu value. Never changed: a mistake gets a reversing
+ * row (negative value, reversalOf set).
+ */
+@Entity('staff_meal')
+@Index('IDX_STAFF_MEAL_DATE', ['tenantId', 'branchId', 'date'])
+@Index('UQ_STAFF_MEAL_REVERSAL', ['tenantId', 'reversalOf'], { unique: true, where: '"reversalOf" IS NOT NULL' })
+export class StaffMealEntity extends TenantOwnedEntity {
+  @Column({ type: 'varchar', length: ID_LENGTH })
+  branchId!: string;
+
+  @Column({ type: 'varchar', length: ID_LENGTH })
+  staffMemberId!: string;
+
+  @Column({ type: 'date' })
+  date!: string;
+
+  @Column({ type: 'bigint', transformer: { to: (v: number) => v, from: (v: string) => Number(v) } })
+  valueMinor!: number;
+
+  @Column({ type: 'varchar', length: 200, nullable: true })
+  note!: string | null;
+
+  @Column({ type: 'varchar', length: ID_LENGTH, nullable: true })
+  reversalOf!: string | null;
+
+  @Column({ type: 'varchar', length: ID_LENGTH })
+  recordedBy!: string;
+}
+
+export const STAFF_TIME_ENTITIES = [AttendanceEntryEntity, RosterShiftEntity, LeaveRequestEntity, StaffPolicyEntity, StaffMealEntity];

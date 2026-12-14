@@ -6,6 +6,7 @@ import { TENANT_ROLES_KEY, type TenantContext } from '../tenancy/context/tenant-
 import { TenantContextGuard } from '../tenancy/context/tenant-context.guard.js';
 import { FeatureGuard, REQUIRED_FEATURES_KEY } from '../entitlements/feature.guard.js';
 import { StaffTimeService } from './staff-time.service.js';
+import { assertTenantWideAccess } from '../tenancy/context/roles.js';
 
 /** Managers (and the accountant for reading), with the given module. */
 const People = (feature: string, ...extra: StaffRole[]) =>
@@ -44,6 +45,17 @@ export class LeaveDto {
   @Matches(DATE) toDate!: string;
   @IsOptional() @IsNumber({ maxDecimalPlaces: 1 }) @Min(0.5) @Max(366) days?: number;
   @IsOptional() @IsString() @MaxLength(300) reason?: string | null;
+}
+export class StaffPolicyDto {
+  @IsOptional() @IsInt() @Min(60) @Max(1440) dailyOvertimeAfterMinutes!: number | null;
+  @IsOptional() @IsInt() @Min(60) @Max(10080) weeklyOvertimeAfterMinutes!: number | null;
+  @IsInt() @Min(0) @Max(100_000_00) mealAllowancePerDayMinor!: number;
+}
+export class StaffMealDto {
+  @Matches(ID) staffMemberId!: string;
+  @Matches(DATE) date!: string;
+  @IsInt() @Min(1) @Max(100_000_00) valueMinor!: number;
+  @IsOptional() @IsString() @MaxLength(200) note?: string | null;
 }
 export class LeaveDecisionDto {
   @IsIn(['APPROVED', 'REJECTED', 'CANCELLED']) status!: 'APPROVED' | 'REJECTED' | 'CANCELLED';
@@ -133,6 +145,37 @@ export class StaffTimeController {
   @People(FeatureKey.HR_BASIC)
   decideLeave(@CurrentTenant() ctx: TenantContext, @Param('id') id: string, @Body() dto: LeaveDecisionDto) {
     return this.time.decideLeave(ctx, id, dto.status, dto.note);
+  }
+
+  @Get('staff-policy')
+  @People(FeatureKey.HR_ATTENDANCE, StaffRole.ACCOUNTANT)
+  policy(@CurrentTenant() ctx: TenantContext) {
+    return this.time.policy(ctx);
+  }
+
+  @Put('staff-policy')
+  @People(FeatureKey.HR_ATTENDANCE)
+  setPolicy(@CurrentTenant() ctx: TenantContext, @Body() dto: StaffPolicyDto) {
+    assertTenantWideAccess(ctx);
+    return this.time.setPolicy(ctx, { dailyOvertimeAfterMinutes: dto.dailyOvertimeAfterMinutes ?? null, weeklyOvertimeAfterMinutes: dto.weeklyOvertimeAfterMinutes ?? null, mealAllowancePerDayMinor: dto.mealAllowancePerDayMinor });
+  }
+
+  @Get('branches/:branchId/staff-meals')
+  @People(FeatureKey.HR_ATTENDANCE, StaffRole.ACCOUNTANT)
+  meals(@CurrentTenant() ctx: TenantContext, @Param('branchId') branchId: string, @Query('from') from: string, @Query('to') to: string) {
+    return this.time.meals(ctx, branchId, from, to);
+  }
+
+  @Post('branches/:branchId/staff-meals')
+  @People(FeatureKey.HR_ATTENDANCE)
+  addMeal(@CurrentTenant() ctx: TenantContext, @Param('branchId') branchId: string, @Body() dto: StaffMealDto) {
+    return this.time.addMeal(ctx, branchId, dto);
+  }
+
+  @Post('staff-meals/:id/reverse')
+  @People(FeatureKey.HR_ATTENDANCE)
+  reverseMeal(@CurrentTenant() ctx: TenantContext, @Param('id') id: string, @Body() dto: ReasonDto) {
+    return this.time.reverseMeal(ctx, id, dto.reason);
   }
 
   @Get('branches/:branchId/payroll')

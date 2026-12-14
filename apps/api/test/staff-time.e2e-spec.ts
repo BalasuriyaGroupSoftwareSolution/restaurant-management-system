@@ -143,7 +143,32 @@ runE2e('Attendance and rosters (e2e)', () => {
     const csv = await api().get(`/branches/${branchId}/payroll.csv?from=2026-12-07&to=2026-12-13`).set(as(accountant, tenantId)).expect(200);
     expect(csv.headers['content-type']).toContain('text/csv');
     expect(csv.text.split('\r\n')[0]).toContain('Hours clocked');
-    expect(csv.text).toContain('Kamal,2026-12-07,2026-12-13,1,8.00,7.50,-0.50,1,0,2,0,0,0,0');
+    expect(csv.text).toContain('Kamal,2026-12-07,2026-12-13,1,8.00,7.50,-0.50,0.00,1,0,2,0,0,0,0,0.00,0.00,0.00');
     await api().get(`/branches/${branchId}/payroll?from=2026-10-01&to=2026-12-31`).set(as(owner, tenantId)).expect(400); // over 62 days
+  });
+
+  it('overtime by the restaurant own rules; staff meals against the allowance, put right by reversal', async () => {
+    expect((await api().get('/staff-policy').set(as(owner, tenantId)).expect(200)).body).toEqual({ dailyOvertimeAfterMinutes: null, weeklyOvertimeAfterMinutes: null, mealAllowancePerDayMinor: 0 });
+    await api().put('/staff-policy').set(as(accountant, tenantId)).send({ dailyOvertimeAfterMinutes: 420, weeklyOvertimeAfterMinutes: null, mealAllowancePerDayMinor: 50000 }).expect(403);
+    await api().put('/staff-policy').set(as(owner, tenantId)).send({ dailyOvertimeAfterMinutes: 30, weeklyOvertimeAfterMinutes: null, mealAllowancePerDayMinor: 0 }).expect(400);
+    await api().put('/staff-policy').set(as(owner, tenantId)).send({ dailyOvertimeAfterMinutes: 420, weeklyOvertimeAfterMinutes: null, mealAllowancePerDayMinor: 50000 }).expect(200);
+
+    const meal = (body: object) => api().post(`/branches/${branchId}/staff-meals`).set(as(owner, tenantId)).send(body);
+    await meal({ staffMemberId: kamal, date: '2026-12-07', valueMinor: 0 }).expect(400);
+    await meal({ staffMemberId: kamal, date: '2999-01-01', valueMinor: 100 }).expect(400);
+    await meal({ staffMemberId: kamal, date: '2026-12-07', valueMinor: 80000, note: 'Lunch' }).expect(201);
+    const wrong = (await meal({ staffMemberId: kamal, date: '2026-12-07', valueMinor: 99900 }).expect(201)).body.id;
+    await api().post(`/staff-meals/${wrong}/reverse`).set(as(owner, tenantId)).send({ reason: 'Typed twice' }).expect(201);
+    await api().post(`/staff-meals/${wrong}/reverse`).set(as(owner, tenantId)).send({ reason: 'Again' }).expect(409);
+    const list = (await api().get(`/branches/${branchId}/staff-meals?from=2026-12-01&to=2026-12-31`).set(as(accountant, tenantId)).expect(200)).body;
+    expect(list).toHaveLength(3);
+    expect(list.find((m: { id: string }) => m.id === wrong)).toMatchObject({ reversed: true });
+
+    // Kamal: 7.5 h on 7 December with a 7 h day = 30 min overtime; meals 800 against a 500 allowance.
+    const pay = (await api().get(`/branches/${branchId}/payroll?from=2026-12-07&to=2026-12-13`).set(as(accountant, tenantId)).expect(200)).body;
+    expect(pay.rows.find((r: { name: string }) => r.name === 'Kamal')).toMatchObject({ overtimeMinutes: 30, mealsMinor: 80000, mealAllowanceMinor: 50000, mealsOverAllowanceMinor: 30000 });
+    expect(pay.rows.find((r: { name: string }) => r.name === 'Nimali')).toMatchObject({ overtimeMinutes: 0, mealsMinor: 0 });
+    const csv = await api().get(`/branches/${branchId}/payroll.csv?from=2026-12-07&to=2026-12-13`).set(as(accountant, tenantId)).expect(200);
+    expect(csv.text).toContain('Kamal,2026-12-07,2026-12-13,1,8.00,7.50,-0.50,0.50,1,0,2,0,0,0,0,800.00,500.00,300.00');
   });
 });
