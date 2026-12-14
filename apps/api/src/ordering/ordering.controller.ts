@@ -55,6 +55,7 @@ export class PlaceDto {
   @IsOptional() @IsString() @MaxLength(4096) captchaToken?: string;
 }
 export class DevicePlaceDto extends PlaceDto {
+  @IsOptional() @Matches(/^[A-Za-z0-9_-]{8,40}$/) clientRef?: string;
   @IsOptional() @Matches(ID) staffId?: string;
   @IsOptional() @IsString() @MaxLength(8) pin?: string;
 }

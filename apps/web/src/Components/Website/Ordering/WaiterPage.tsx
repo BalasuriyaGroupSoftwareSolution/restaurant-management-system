@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { clearFailed, enqueue, failed, flush, isOffline, newClientRef, queued, registerOfflineCache, type Failed } from './offline-outbox';
 import { Basket, MenuPicker } from './menu-basket';
 import { basketTotal, money, orderApi, readDeviceToken, toChoices, type BasketLine, type PublicMenu } from './ordering-api';
 import './Ordering.scss';
@@ -44,6 +45,8 @@ export const WaiterPage = () => {
   const [sent, setSent] = useState<Sent[]>([]);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [waiting, setWaiting] = useState(() => queued('waiter').length);
+  const [refused, setRefused] = useState<Failed[]>(() => failed('waiter'));
 
   const fail = useCallback((e: unknown) => {
     if ((e as { status?: number }).status === 401 && /not connected/.test((e as Error).message)) {
@@ -62,6 +65,25 @@ export const WaiterPage = () => {
       fail(e);
     }
   }, [token, fail]);
+  // Works offline: the page and menu come from this phone's cache; orders wait here and go when the connection is back.
+  useEffect(() => registerOfflineCache('/waiter'), []);
+  useEffect(() => {
+    if (!token || !who) return;
+    const send = () =>
+      void flush('waiter', token, (id) => (id === who.staffId ? who.pin : null)).then((r) => {
+        setWaiting(r.left);
+        setRefused(failed('waiter'));
+        if (r.sent.length) setNotice(`Sent now that the connection is back: ${r.sent.join(', ')}`);
+      });
+    const first = setTimeout(send, 0);
+    const t = setInterval(send, 20_000);
+    window.addEventListener('online', send);
+    return () => {
+      clearTimeout(first);
+      clearInterval(t);
+      window.removeEventListener('online', send);
+    };
+  }, [token, who]);
   const loadSent = useCallback(async () => {
     if (!token) return;
     try {
@@ -152,13 +174,23 @@ export const WaiterPage = () => {
   const send = async () => {
     setBusy(true);
     setError(null);
+    const body = { channel: 'DINE_IN', tableLabel: table, note: note || null, lines: toChoices(lines) };
+    const clientRef = newClientRef();
     try {
-      const r = await orderApi<{ number: string }>('/ordering-device/orders', { method: 'POST', token, body: { staffId: who.staffId, pin: who.pin, channel: 'DINE_IN', tableLabel: table, note: note || null, lines: toChoices(lines) } });
+      const r = await orderApi<{ number: string }>('/ordering-device/orders', { method: 'POST', token, body: { ...body, staffId: who.staffId, pin: who.pin, clientRef } });
       setNotice(`${r.number} for table ${table} sent to the till`);
       setLines([]);
       setNote('');
       void loadSent();
     } catch (e) {
+      if (isOffline(e)) {
+        enqueue('waiter', { clientRef, createdAt: new Date().toISOString(), label: `Table ${table}`, staffId: who.staffId, body });
+        setWaiting(queued('waiter').length);
+        setNotice(`No connection: the order for table ${table} is saved on this phone and goes to the till by itself when the connection is back.`);
+        setLines([]);
+        setNote('');
+        return;
+      }
       fail(e);
       if ((e as { status?: number }).status === 401 || (e as { status?: number }).status === 403) setWho(null);
     } finally {
@@ -178,6 +210,22 @@ export const WaiterPage = () => {
         </button>
       </header>
       {notice && <p className="ord-ok">{notice}</p>}
+      {waiting > 0 && <p className="ord-warn">Offline: {waiting === 1 ? '1 order is' : `${waiting} orders are`} waiting on this phone to go to the till.</p>}
+      {refused.length > 0 && (
+        <p className="ord-warn">
+          The till could not take: {refused.map((f) => `${f.label} (${f.reason})`).join('; ')}. Take these again.{' '}
+          <button
+            type="button"
+            className="ord-btn"
+            onClick={() => {
+              clearFailed('waiter');
+              setRefused([]);
+            }}
+          >
+            OK
+          </button>
+        </p>
+      )}
       <div className="ord-layout">
         <MenuPicker menu={info.menu} currency={cur} lines={lines} onChange={setLines} />
         <aside className="ord-card ord-side">

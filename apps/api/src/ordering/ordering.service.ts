@@ -17,6 +17,7 @@ import { EntitlementsService } from '../entitlements/entitlements.service.js';
 import { AuditService } from '../audit/audit.service.js';
 import { localDateOf } from '../reservations/zoned-time.js';
 import { ModuleRef } from '@nestjs/core';
+import { isUniqueViolation } from '../tenancy/db-errors.js';
 import { VoucherRedemptionService } from '../vouchers/voucher-redemption.service.js';
 import type { CustomerEntity } from '../tenancy/entities/customer.entity.js';
 import { DeliveryJobEntity, DeliveryZoneEntity, IncomingOrderEntity, OrderingDeviceEntity, OrderingSettingsEntity, type IncomingLine, type IncomingSource } from './ordering.entities.js';
@@ -51,6 +52,8 @@ export interface PlaceInput {
   voucherCode?: string | null;
   /** Points a signed-in customer wants to use. */
   usePoints?: number | null;
+  /** A kiosk or waiter phone's own id for the order (sent again after being offline). */
+  clientRef?: string | null;
 }
 /** Shown to the till: an order for later comes in this long before its prep time. */
 export const SCHEDULED_LEAD_MS = 15 * 60_000;
@@ -269,6 +272,7 @@ export class OrderingService {
           source,
           number: Number(row!.n),
           deviceId: extra.deviceId ?? null,
+          clientRef: extra.deviceId ? clean(input.clientRef, 40) : null,
           staffMemberId: extra.staffMemberId ?? null,
           channel: input.channel,
           tableLabel: clean(input.tableLabel, 40),
@@ -493,8 +497,19 @@ export class OrderingService {
     if (input.channel === 'DELIVERY') throw new BadRequestException('Delivery orders come from the online store or the till');
     if (input.scheduledFor) throw new BadRequestException('Orders for later are taken online');
     if (input.usePoints) throw new BadRequestException('Points are used at the counter or online when signed in');
-    const o = await this.place({ tenant, branch }, d.kind, input, { deviceId: d.id, staffMemberId, checkKey: `device:${d.id}` });
-    return { id: o.id, number: `${PREFIX[o.source]}-${o.number}`, totalMinor: o.totalMinor, voucherCode: o.voucherCode };
+    const view = (o: IncomingOrderEntity, repeat = false) => ({ id: o.id, number: `${PREFIX[o.source]}-${o.number}`, totalMinor: o.totalMinor, voucherCode: o.voucherCode, repeat });
+    // Sent again after being offline: the first copy stands.
+    const ref = clean(input.clientRef, 40);
+    const before = async () => (ref ? this.dataSource.getRepository(IncomingOrderEntity).findOneBy({ tenantId: tenant.id, deviceId: d.id, clientRef: ref }) : null);
+    const earlier = await before();
+    if (earlier) return view(earlier, true);
+    try {
+      return view(await this.place({ tenant, branch }, d.kind, input, { deviceId: d.id, staffMemberId, checkKey: `device:${d.id}` }));
+    } catch (e) {
+      const raced = isUniqueViolation(e) ? await before() : null;
+      if (raced) return view(raced, true);
+      throw e;
+    }
   }
 
   /** The device's orders today, newest first, with how far each has got. */

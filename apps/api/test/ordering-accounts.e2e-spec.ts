@@ -172,6 +172,11 @@ runE2e('Online accounts, orders for later, vouchers and points (e2e)', () => {
     expect((await api().post('/ordering-device/voucher-check').set('Authorization', K).send({ code: kv.code, lines: lines() }).expect(200)).body).toMatchObject({ ok: true, applyMinor: 20000 });
     await api().post('/ordering-device/orders').set('Authorization', K).send({ channel: 'TAKEAWAY', lines: lines(), usePoints: 100 }).expect(400);
     const ko = (await api().post('/ordering-device/orders').set('Authorization', K).send({ channel: 'TAKEAWAY', lines: lines(), voucherCode: kv.code }).expect(201)).body;
+    // Sent again after being offline: taken once.
+    const first = (await api().post('/ordering-device/orders').set('Authorization', K).send({ channel: 'TAKEAWAY', lines: lines(), clientRef: 'offline-ref-0001' }).expect(201)).body;
+    const again = (await api().post('/ordering-device/orders').set('Authorization', K).send({ channel: 'TAKEAWAY', lines: lines(), clientRef: 'offline-ref-0001' }).expect(201)).body;
+    expect(again).toMatchObject({ id: first.id, number: first.number, repeat: true });
+    await api().post('/ordering-device/orders').set('Authorization', K).send({ channel: 'TAKEAWAY', lines: lines(), clientRef: 'bad ref' }).expect(400);
     const inbox3 = (await api().get('/terminals/me/incoming-orders').set('Authorization', till).expect(200)).body;
     expect(inbox3.find((x: { number: string }) => x.number === ko.number)).toMatchObject({ voucherCode: kv.code });
   });

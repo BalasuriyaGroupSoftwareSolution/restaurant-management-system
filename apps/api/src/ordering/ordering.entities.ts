@@ -99,6 +99,7 @@ export interface IncomingLine {
 @Index('IDX_INCOMING_CUSTOMER', ['tenantId', 'customerId'])
 @Index('UQ_INCOMING_NUMBER', ['tenantId', 'branchId', 'number'], { unique: true })
 @Index('UQ_INCOMING_TRACKING', ['trackingHash'], { unique: true, where: '"trackingHash" IS NOT NULL' })
+@Index('UQ_INCOMING_DEVICE_CLIENT_REF', ['deviceId', 'clientRef'], { unique: true, where: '"clientRef" IS NOT NULL' })
 @Check('CHK_INCOMING_SOURCE', `"source" IN ('ONLINE', 'KIOSK', 'WAITER')`)
 @Check('CHK_INCOMING_STATUS', `"status" IN ('NEW', 'ACCEPTED', 'REJECTED', 'CANCELLED')`)
 @Check('CHK_INCOMING_CHANNEL', `"channel" IN ('DINE_IN', 'TAKEAWAY', 'DELIVERY')`)
@@ -115,6 +116,10 @@ export class IncomingOrderEntity extends TenantOwnedEntity {
 
   @Column({ type: 'varchar', length: ID_LENGTH, nullable: true })
   deviceId!: string | null;
+
+  /** The kiosk or waiter phone's own id for the order, so one sent again after being offline is not taken twice. */
+  @Column({ type: 'varchar', length: 40, nullable: true })
+  clientRef!: string | null;
 
   @Column({ type: 'varchar', length: ID_LENGTH, nullable: true })
   staffMemberId!: string | null;

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Basket, MenuPicker } from './menu-basket';
 import { basketTotal, money, orderApi, readDeviceToken, toChoices, type BasketLine, type PublicMenu } from './ordering-api';
+import { enqueue, flush, isOffline, newClientRef, queued, registerOfflineCache } from './offline-outbox';
 import './Ordering.scss';
 
 interface DeviceInfo {
@@ -30,7 +31,8 @@ export const KioskPage = () => {
   const [channel, setChannel] = useState<'DINE_IN' | 'TAKEAWAY'>('DINE_IN');
   const [lines, setLines] = useState<BasketLine[]>([]);
   const [name, setName] = useState('');
-  const [placed, setPlaced] = useState<{ number: string; totalMinor: number } | null>(null);
+  const [placed, setPlaced] = useState<{ number: string; totalMinor: number; offline?: boolean } | null>(null);
+  const [waiting, setWaiting] = useState(() => queued('kiosk').length);
   const [busy, setBusy] = useState(false);
   const [voucher, setVoucher] = useState('');
   const [voucherOk, setVoucherOk] = useState<{ ok: true; campaignName: string; applyMinor: number } | { ok: false; message: string } | null>(null);
@@ -45,6 +47,21 @@ export const KioskPage = () => {
     setPlaced(null);
     setError(null);
   }, []);
+
+  // Works offline: the page and menu come from this kiosk's cache, and orders wait here until the connection is back.
+  useEffect(() => registerOfflineCache('/kiosk'), []);
+  useEffect(() => {
+    if (!token) return;
+    const send = () => void flush('kiosk', token).then((r) => setWaiting(r.left));
+    const first = setTimeout(send, 0);
+    const t = setInterval(send, 20_000);
+    window.addEventListener('online', send);
+    return () => {
+      clearTimeout(first);
+      clearInterval(t);
+      window.removeEventListener('online', send);
+    };
+  }, [token]);
 
   const load = useCallback(async () => {
     if (!token) return;
@@ -101,12 +118,19 @@ export const KioskPage = () => {
   const place = async () => {
     setBusy(true);
     setError(null);
+    const body = { channel, lines: toChoices(lines), customerName: name.trim() || null, voucherCode: voucherOk?.ok ? voucher.trim() : null };
+    const clientRef = newClientRef();
     try {
-      const r = await orderApi<{ number: string; totalMinor: number }>('/ordering-device/orders', { method: 'POST', token, body: { channel, lines: toChoices(lines), customerName: name.trim() || null, voucherCode: voucherOk?.ok ? voucher.trim() : null } });
+      const r = await orderApi<{ number: string; totalMinor: number }>('/ordering-device/orders', { method: 'POST', token, body: { ...body, clientRef } });
       setPlaced(r);
       setStep('done');
     } catch (e) {
-      setError((e as Error).message);
+      if (isOffline(e)) {
+        enqueue('kiosk', { clientRef, createdAt: new Date().toISOString(), label: name.trim() || 'Kiosk order', body });
+        setWaiting(queued('kiosk').length);
+        setPlaced({ number: clientRef.slice(0, 4).toUpperCase(), totalMinor: basketTotal(lines), offline: true });
+        setStep('done');
+      } else setError((e as Error).message);
     } finally {
       setBusy(false);
     }
@@ -134,9 +158,13 @@ export const KioskPage = () => {
     return (
       <div className="ord-page ord-kiosk" onPointerDown={reset}>
         <div className="ord-welcome">
-          <p>Your order number</p>
+          <p>{placed.offline ? 'Your order code' : 'Your order number'}</p>
           <h1 className="ord-big-number">{placed.number}</h1>
-          <p>Please pay {money(cur, placed.totalMinor)} at the counter. We will call your number.</p>
+          {placed.offline ? (
+            <p>We are offline for a moment. Your order is saved on this kiosk and goes to the counter as soon as the connection is back. Show this code and pay about {money(cur, placed.totalMinor)} at the counter.</p>
+          ) : (
+            <p>Please pay {money(cur, placed.totalMinor)} at the counter. We will call your number.</p>
+          )}
           <button type="button" className="ord-btn ord-btn-primary" onClick={reset}>
             Done
           </button>
@@ -191,6 +219,7 @@ export const KioskPage = () => {
               {voucherOk && (voucherOk.ok ? <span className="ord-ok">{voucherOk.campaignName}{voucherOk.applyMinor ? `: ${money(cur, voucherOk.applyMinor)} off at the counter` : ': taken off at the counter'}</span> : <span className="ord-warn">{voucherOk.message}</span>)}
             </label>
           )}
+          {waiting > 0 && <p className="ord-warn">Offline: {waiting === 1 ? '1 order is' : `${waiting} orders are`} waiting to go to the counter.</p>}
           {error && <p className="ord-warn">{error}</p>}
           {step === 'menu' ? (
             <button type="button" className="ord-btn ord-btn-primary ord-wide" disabled={!lines.length} onClick={() => setStep('details')}>
