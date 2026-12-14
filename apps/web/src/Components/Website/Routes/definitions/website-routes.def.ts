@@ -6,4 +6,12 @@ export const WEBSITE_ROUTES = {
   BOOK: 'book/:slug/:branch',
   /** A kitchen screen that reads tickets through the cloud (branch hub backup). */
   KITCHEN_SCREEN: 'kitchen-screen',
+  /** A restaurant branch's own online store (pickup and delivery). */
+  ORDER: 'order/:slug/:branch',
+  /** A customer's order progress; the token is in the link's #t=. */
+  ORDER_TRACK: 'order-track',
+  /** A self-service kiosk, connected once with a link from the back office. */
+  KIOSK: 'kiosk',
+  /** A waiter's phone, connected once with a link from the back office. */
+  WAITER: 'waiter',
 } as const;

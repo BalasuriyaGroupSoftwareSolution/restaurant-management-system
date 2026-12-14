@@ -1,0 +1,65 @@
+// Delivery board: four columns of cards, stacked on a narrow screen.
+.delivery-board {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 0.75rem;
+  padding: 0.75rem 0;
+
+  @media (max-width: 1100px) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  @media (max-width: 640px) {
+    grid-template-columns: 1fr;
+  }
+}
+.delivery-col {
+  background: #f7f7f5;
+  border-radius: 0.75rem;
+  padding: 0.6rem;
+  min-height: 8rem;
+
+  h3 {
+    margin: 0.2rem 0.2rem 0.6rem;
+    font-size: 0.9rem;
+  }
+}
+.delivery-card {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  background: #fff;
+  border-radius: 0.6rem;
+  padding: 0.6rem 0.7rem;
+  margin-bottom: 0.5rem;
+  font-size: 0.875rem;
+  box-shadow: 0 1px 3px rgba(17, 24, 39, 0.08);
+
+  select {
+    width: 100%;
+  }
+}
+.delivery-card-head {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+
+  strong {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .muted {
+    margin-left: auto;
+    white-space: nowrap;
+    font-size: 0.75rem;
+  }
+}
+.delivery-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+.delivery-danger {
+  color: #b91c1c;
+}

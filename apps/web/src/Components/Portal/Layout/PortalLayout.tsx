@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
-import { BadgePercent, BarChart3, BookOpen, Boxes, Building2, ChevronDown, Contact, CreditCard, Database, Download, FileText, HeartHandshake, LayoutDashboard, LogOut, Menu as MenuIcon, Monitor, Plus, Receipt, Settings, ShieldCheck, Store, Tags, TicketPercent, Users, UtensilsCrossed, type LucideIcon, UsersRound, Lightbulb, Award, Ticket, Blocks, Inbox, Gift, ShieldAlert, Briefcase, ChefHat, LayoutGrid, CalendarCheck, Truck, Percent, Clock, Wallet } from 'lucide-react';
+import { BadgePercent, BarChart3, BookOpen, Boxes, Building2, ChevronDown, Contact, CreditCard, Database, Download, FileText, HeartHandshake, LayoutDashboard, LogOut, Menu as MenuIcon, Monitor, Plus, Receipt, Settings, ShieldCheck, Store, Tags, TicketPercent, Users, UtensilsCrossed, type LucideIcon, UsersRound, Lightbulb, Award, Ticket, Blocks, Inbox, Gift, ShieldAlert, Briefcase, ChefHat, LayoutGrid, CalendarCheck, Truck, Percent, Clock, Wallet, Globe, Bike } from 'lucide-react';
 import { useAuth } from '../../../Context/useAuth';
 import { Avatar } from '../../Common/Avatar/Avatar';
 import { PORTAL_ROUTES } from '../Routes/definitions/portal-routes.def';
@@ -24,6 +24,8 @@ const NAV: NavGroup[] = [
       { to: PORTAL_ROUTES.TILLS, label: 'Tills', icon: Monitor },
       { to: PORTAL_ROUTES.TABLES, label: 'Tables', icon: LayoutGrid },
       { to: PORTAL_ROUTES.RESERVATIONS, label: 'Reservations', icon: CalendarCheck },
+      { to: PORTAL_ROUTES.ONLINE_ORDERS, label: 'Online orders', icon: Globe },
+      { to: PORTAL_ROUTES.DELIVERY, label: 'Delivery', icon: Bike },
     ],
   },
   {

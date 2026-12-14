@@ -46,6 +46,8 @@ export class PlaceDto {
   @IsOptional() @IsString() @MaxLength(300) note?: string | null;
   /** Hidden field on the store page: a person leaves it empty. */
   @IsOptional() @IsString() @MaxLength(200) website?: string;
+  /** Read by CaptchaGuard; listed so the strict body check lets it through. */
+  @IsOptional() @IsString() @MaxLength(4096) captchaToken?: string;
 }
 export class DevicePlaceDto extends PlaceDto {
   @IsOptional() @Matches(ID) staffId?: string;

@@ -1,0 +1,178 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { Basket, MenuPicker } from './menu-basket';
+import { basketTotal, money, orderApi, readDeviceToken, toChoices, type BasketLine, type PublicMenu } from './ordering-api';
+import './Ordering.scss';
+
+interface DeviceInfo {
+  kind: 'KIOSK' | 'WAITER';
+  name: string;
+  restaurant: string;
+  branch: string;
+  currencyCode: string;
+  menu: PublicMenu;
+}
+
+const KEY = 'df_kiosk_token';
+/** Back to the welcome screen after this long without a touch. */
+const IDLE_MS = 90_000;
+
+/**
+ * The self-service kiosk (Phase 6): customers choose, say eat in or take
+ * away, and pay at the counter with their order number. The order goes to
+ * the branch's tills, which send it to the kitchen.
+ */
+export const KioskPage = () => {
+  const [token, setToken] = useState(() => readDeviceToken(KEY));
+  const [info, setInfo] = useState<DeviceInfo | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [step, setStep] = useState<'welcome' | 'menu' | 'details' | 'done'>('welcome');
+  const [channel, setChannel] = useState<'DINE_IN' | 'TAKEAWAY'>('DINE_IN');
+  const [lines, setLines] = useState<BasketLine[]>([]);
+  const [name, setName] = useState('');
+  const [placed, setPlaced] = useState<{ number: string; totalMinor: number } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const idle = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const reset = useCallback(() => {
+    setStep('welcome');
+    setLines([]);
+    setName('');
+    setPlaced(null);
+    setError(null);
+  }, []);
+
+  const load = useCallback(async () => {
+    if (!token) return;
+    try {
+      const i = await orderApi<DeviceInfo>('/ordering-device', { token });
+      if (i.kind !== 'KIOSK') throw new Error('This link is for a waiter phone, not a kiosk');
+      setInfo(i);
+    } catch (e) {
+      if ((e as { status?: number }).status === 401) {
+        localStorage.removeItem(KEY);
+        setToken(null);
+      }
+      setError((e as Error).message);
+    }
+  }, [token]);
+  useEffect(() => {
+    const first = setTimeout(() => void load(), 0);
+    // The menu changes during the day (sold out, prices): fetch it again every 5 minutes.
+    const t = setInterval(() => void load(), 5 * 60_000);
+    return () => {
+      clearTimeout(first);
+      clearInterval(t);
+    };
+  }, [load]);
+
+  // Any touch keeps the session; going quiet starts again for the next customer.
+  useEffect(() => {
+    const touch = () => {
+      if (idle.current) clearTimeout(idle.current);
+      idle.current = setTimeout(reset, step === 'done' ? 20_000 : IDLE_MS);
+    };
+    touch();
+    window.addEventListener('pointerdown', touch);
+    return () => {
+      window.removeEventListener('pointerdown', touch);
+      if (idle.current) clearTimeout(idle.current);
+    };
+  }, [reset, step]);
+
+  if (!token) {
+    return (
+      <div className="ord-page ord-kiosk">
+        <div className="ord-card ord-narrow">
+          <h1>Kiosk not connected</h1>
+          <p>A manager adds this kiosk in DineFlow Cloud (Online orders, Kiosks and waiter phones) and opens the link once here.</p>
+          {error && <p className="ord-warn">{error}</p>}
+        </div>
+      </div>
+    );
+  }
+  if (!info) return <div className="ord-page ord-kiosk">{error && <p className="ord-warn">{error}</p>}</div>;
+  const cur = info.currencyCode;
+
+  const place = async () => {
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await orderApi<{ number: string; totalMinor: number }>('/ordering-device/orders', { method: 'POST', token, body: { channel, lines: toChoices(lines), customerName: name.trim() || null } });
+      setPlaced(r);
+      setStep('done');
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (step === 'welcome') {
+    return (
+      <div className="ord-page ord-kiosk">
+        <div className="ord-welcome">
+          <h1>{info.restaurant}</h1>
+          <p>Order here and pay at the counter</p>
+          <div className="ord-welcome-choices">
+            <button type="button" onClick={() => (setChannel('DINE_IN'), setStep('menu'))}>
+              Eat here
+            </button>
+            <button type="button" onClick={() => (setChannel('TAKEAWAY'), setStep('menu'))}>
+              Take away
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+  if (step === 'done' && placed) {
+    return (
+      <div className="ord-page ord-kiosk" onPointerDown={reset}>
+        <div className="ord-welcome">
+          <p>Your order number</p>
+          <h1 className="ord-big-number">{placed.number}</h1>
+          <p>Please pay {money(cur, placed.totalMinor)} at the counter. We will call your number.</p>
+          <button type="button" className="ord-btn ord-btn-primary" onClick={reset}>
+            Done
+          </button>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="ord-page ord-kiosk">
+      <div className="ord-layout">
+        <MenuPicker menu={info.menu} currency={cur} lines={lines} onChange={setLines} big />
+        <aside className="ord-card ord-side">
+          <h2>{channel === 'DINE_IN' ? 'Eat here' : 'Take away'}</h2>
+          <Basket currency={cur} lines={lines} onChange={setLines} />
+          {lines.length > 0 && (
+            <p className="ord-total">
+              <span>Total</span>
+              <strong>{money(cur, basketTotal(lines))}</strong>
+            </p>
+          )}
+          {step === 'details' && (
+            <label>
+              Your name, so we can call you (optional)
+              <input maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />
+            </label>
+          )}
+          {error && <p className="ord-warn">{error}</p>}
+          {step === 'menu' ? (
+            <button type="button" className="ord-btn ord-btn-primary ord-wide" disabled={!lines.length} onClick={() => setStep('details')}>
+              Finish
+            </button>
+          ) : (
+            <button type="button" className="ord-btn ord-btn-primary ord-wide" disabled={!lines.length || busy} onClick={() => void place()}>
+              {busy ? 'Sending…' : 'Order and pay at the counter'}
+            </button>
+          )}
+          <button type="button" className="ord-btn ord-btn-light ord-wide" onClick={reset}>
+            Start again
+          </button>
+        </aside>
+      </div>
+    </div>
+  );
+};

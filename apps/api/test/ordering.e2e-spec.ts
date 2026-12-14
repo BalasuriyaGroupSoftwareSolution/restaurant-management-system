@@ -77,7 +77,8 @@ runE2e('Online store, kiosk, waiter and delivery (e2e)', () => {
     const reg = info.menu.products[0].variants.find((v: { name: string }) => v.name === 'Regular').id;
     await api().post(`${store}/orders`).send({ ...base, channel: 'TAKEAWAY', lines: [{ productId: kottu, variantId: reg, quantity: 1 }] }).expect(400);
     await api().post(`${store}/orders`).send({ ...base, channel: 'TAKEAWAY', lines: [{ productId: kottu, quantity: 1 }] }).expect(400); // needs a size
-    const pickup = (await api().post(`${store}/orders`).send({ ...base, channel: 'TAKEAWAY', lines: [{ productId: kottu, variantId: large, modifierIds: [cheese], quantity: 1, note: 'Spicy' }] }).expect(201)).body;
+    // The store page sends the robot-check token and the empty hidden field with every order.
+    const pickup = (await api().post(`${store}/orders`).send({ ...base, website: '', captchaToken: 'e2e-token', channel: 'TAKEAWAY', lines: [{ productId: kottu, variantId: large, modifierIds: [cheese], quantity: 1, note: 'Spicy' }] }).expect(201)).body;
     expect(pickup).toMatchObject({ number: 'O-1', totalMinor: 170000, deliveryFeeMinor: 0 });
     await api().post(`${store}/orders`).send({ ...base, channel: 'DELIVERY', deliveryAddress: '5 Galle Road', lines: [{ productId: kottu, variantId: large, quantity: 1 }] }).expect(400); // no area
     const delivery = (await api().post(`${store}/orders`).send({ ...base, channel: 'DELIVERY', deliveryAddress: '5 Galle Road', deliveryZoneId: zone, lines: [{ productId: kottu, variantId: large, quantity: 2 }] }).expect(201)).body;
