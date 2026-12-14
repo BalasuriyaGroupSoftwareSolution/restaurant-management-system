@@ -284,7 +284,7 @@ export class StockService {
     branchId: string,
     stockItemId: string,
     milli: number,
-    p: { type: StockMovementType; reason: string | null; by: string; unitCostMinor?: number | null; salesOrderId?: string; stockCountId?: string; purchaseOrderId?: string; at?: Date },
+    p: { type: StockMovementType; reason: string | null; by: string; unitCostMinor?: number | null; salesOrderId?: string; stockCountId?: string; purchaseOrderId?: string; stockTransferId?: string; at?: Date },
   ): Promise<void> {
     await m.insert(StockMovementEntity, {
       id: generateShortId(),
@@ -297,6 +297,7 @@ export class StockService {
       salesOrderId: p.salesOrderId ?? null,
       stockCountId: p.stockCountId ?? null,
       purchaseOrderId: p.purchaseOrderId ?? null,
+      stockTransferId: p.stockTransferId ?? null,
       reason: p.reason,
       by: p.by,
       at: p.at ?? new Date(),
@@ -322,6 +323,23 @@ export class StockService {
     const cost = item.unitCostMinor === null || onHand === 0 ? unitCostMinor : Math.round((onHand * item.unitCostMinor + milli * unitCostMinor) / (onHand + milli));
     await m.update(StockItemEntity, { tenantId, id: stockItemId }, { unitCostMinor: cost });
     await this.apply(m, tenantId, branchId, stockItemId, milli, { type: StockMovementType.Receive, reason, by, unitCostMinor, purchaseOrderId });
+  }
+
+  /**
+   * Moves stock from one branch to another inside the caller's transaction
+   * (advanced stock). Refuses when the sending branch does not have it.
+   */
+  async transfer(m: EntityManager, tenantId: string, fromBranchId: string, toBranchId: string, stockItemId: string, milli: number, by: string, stockTransferId: string, reasons: { out: string; in: string }): Promise<number | null> {
+    if (milli <= 0) throw new BadRequestException('Transfer more than 0');
+    const item = await m.findOneBy(StockItemEntity, { tenantId, id: stockItemId });
+    if (!item) throw new NotFoundException('Stock item not found');
+    await this.ensureLevel(m, tenantId, fromBranchId, stockItemId);
+    const [row] = (await m.query(`SELECT "quantityMilli" FROM stock_level WHERE "tenantId" = $1 AND "branchId" = $2 AND "stockItemId" = $3 FOR UPDATE`, [tenantId, fromBranchId, stockItemId])) as { quantityMilli: string }[];
+    if (Number(row!.quantityMilli) < milli) throw new ConflictException(`Not enough ${item.name} to send: ${Number(row!.quantityMilli) / 1000} ${item.unitCode} in stock`);
+    const common = { type: StockMovementType.Transfer, by, unitCostMinor: item.unitCostMinor, stockTransferId };
+    await this.apply(m, tenantId, fromBranchId, stockItemId, -milli, { ...common, reason: reasons.out });
+    await this.apply(m, tenantId, toBranchId, stockItemId, milli, { ...common, reason: reasons.in });
+    return item.unitCostMinor;
   }
 
   private async ensureLevel(m: EntityManager, tenantId: string, branchId: string, stockItemId: string): Promise<void> {

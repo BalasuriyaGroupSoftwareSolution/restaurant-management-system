@@ -26,6 +26,7 @@ import { KITCHEN_ENTITIES } from '../kitchen/kitchen.entities.js';
 import { TABLE_ENTITIES } from '../tables/tables.entities.js';
 import { RESERVATION_ENTITIES } from '../reservations/reservations.entities.js';
 import { PURCHASING_ENTITIES } from '../purchasing/purchasing.entities.js';
+import { StockTransferEntity } from '../stock-insight/stock-transfer.entity.js';
 
 /** Every TypeORM entity. Add new entities here so the app and the migration CLI both see them. */
 export const ENTITIES = [
@@ -55,4 +56,5 @@ export const ENTITIES = [
   ...TABLE_ENTITIES,
   ...RESERVATION_ENTITIES,
   ...PURCHASING_ENTITIES,
+  StockTransferEntity,
 ];

@@ -13,6 +13,8 @@ export const StockMovementType = {
   Adjust: 'ADJUST',
   /** The difference found by a stock count. */
   Count: 'COUNT',
+  /** Moved between two branches: minus at one, plus at the other (advanced stock). */
+  Transfer: 'TRANSFER',
 } as const;
 export type StockMovementType = (typeof StockMovementType)[keyof typeof StockMovementType];
 
@@ -46,6 +48,10 @@ export class StockMovementEntity extends TenantOwnedEntity {
   /** The purchase order a delivery was received against (purchasing module). */
   @Column({ type: 'varchar', length: ID_LENGTH, nullable: true })
   purchaseOrderId!: string | null;
+
+  /** The transfer between branches this movement is half of (advanced stock). */
+  @Column({ type: 'varchar', length: ID_LENGTH, nullable: true })
+  stockTransferId!: string | null;
 
   @Column({ type: 'varchar', length: 300, nullable: true })
   reason!: string | null;
