@@ -6,6 +6,7 @@ import { useTenantBranch } from '../BackOffice/useTenantBranch';
 import { dayKey } from '../BackOffice/reports.types';
 import { Badge, Drawer, EmptyState, ErrorBanner, Field, FieldRow, PageHeader, Panel, RowMenu, StatCard, StatGrid, Tabs, Toolbar } from '../UI/ui';
 import { FeatureGate } from '../Modules/FeatureGate';
+import { AccountingPanel } from './AccountingPanel';
 
 interface Category {
   id: string;
@@ -533,7 +534,7 @@ function PnlPanel({ tenantId, branchId, money, onError }: { tenantId: string; br
   );
 }
 
-type Tab = 'book' | 'cards' | 'daily' | 'pnl';
+type Tab = 'book' | 'cards' | 'daily' | 'pnl' | 'accounting';
 
 /** Phase 5: the cash book, card settlements, daily finance and a simple profit and loss. */
 export const FinancePage = () => {
@@ -553,11 +554,17 @@ export const FinancePage = () => {
           { id: 'cards', label: 'Card settlements' },
           { id: 'daily', label: 'Day by day' },
           { id: 'pnl', label: 'Profit and loss' },
+          { id: 'accounting', label: 'Accounting export' },
         ]}
         value={tab}
         onChange={setTab}
       />
-      {tenantId && (
+      {tenantId && tab === 'accounting' && (
+        <FeatureGate feature="accounting.integration" name="Accounting integration">
+          <AccountingPanel tenantId={tenantId} branchId={branchId ?? ''} money={money} onError={onError} />
+        </FeatureGate>
+      )}
+      {tenantId && tab !== 'accounting' && (
         <FeatureGate feature="finance.advanced" name="Petty cash and profit">
           {needsBranch && !branchId ? (
             <EmptyState icon={Wallet} title="Choose a branch" text="The cash book and card payments belong to a branch: pick one in the top bar." />

@@ -30,6 +30,7 @@ import { ORDERING_ENTITIES } from '../ordering/ordering.entities.js';
 import { INSIGHT_ENTITIES } from '../insight/insight.entities.js';
 import { FEEDBACK_ENTITIES } from '../feedback/feedback.entities.js';
 import { MARKETING_ENTITIES } from '../marketing/marketing.entities.js';
+import { ACCOUNTING_ENTITIES } from '../accounting/accounting.entities.js';
 import { TABLE_ENTITIES } from '../tables/tables.entities.js';
 import { RESERVATION_ENTITIES } from '../reservations/reservations.entities.js';
 import { PURCHASING_ENTITIES } from '../purchasing/purchasing.entities.js';
@@ -67,6 +68,7 @@ export const ENTITIES = [
   ...INSIGHT_ENTITIES,
   ...FEEDBACK_ENTITIES,
   ...MARKETING_ENTITIES,
+  ...ACCOUNTING_ENTITIES,
   ...TABLE_ENTITIES,
   ...RESERVATION_ENTITIES,
   ...PURCHASING_ENTITIES,
