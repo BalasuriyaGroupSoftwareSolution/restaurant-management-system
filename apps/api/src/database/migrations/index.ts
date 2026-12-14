@@ -32,6 +32,7 @@ import { AddPurchasing1797380000000 } from './1797380000000-AddPurchasing.js';
 import { AddStockTransfers1797390000000 } from './1797390000000-AddStockTransfers.js';
 import { AddKitchenRelay1797400000000 } from './1797400000000-AddKitchenRelay.js';
 import { AddStaffTime1797410000000 } from './1797410000000-AddStaffTime.js';
+import { AddFinance1797420000000 } from './1797420000000-AddFinance.js';
 
 /**
  * Every migration, oldest first. When you generate a migration, add it here.
@@ -73,4 +74,5 @@ export const MIGRATIONS = [
   AddStockTransfers1797390000000,
   AddKitchenRelay1797400000000,
   AddStaffTime1797410000000,
+  AddFinance1797420000000,
 ];

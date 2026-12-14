@@ -11,5 +11,6 @@ import { StockInsightController } from './stock-insight.controller.js';
   imports: [TenancyModule, AuditModule, EntitlementsModule, BackOfficeModule],
   controllers: [StockInsightController],
   providers: [StockInsightService],
+  exports: [StockInsightService],
 })
 export class StockInsightModule {}

@@ -38,6 +38,7 @@ import { ReservationsModule } from './reservations/reservations.module.js';
 import { PurchasingModule } from './purchasing/purchasing.module.js';
 import { StockInsightModule } from './stock-insight/stock-insight.module.js';
 import { StaffTimeModule } from './staff-time/staff-time.module.js';
+import { FinanceModule } from './finance/finance.module.js';
 import { PromotionsModule } from './promotions/promotions.module.js';
 import { RequestContextMiddleware } from './common/request-context.middleware.js';
 import { EnrichContextGuard } from './common/enrich-context.guard.js';
@@ -86,6 +87,7 @@ import { HealthModule } from './health/health.module.js';
     PurchasingModule,
     StockInsightModule,
     StaffTimeModule,
+    FinanceModule,
     PromotionsModule,
     SeedModule,
     StorageModule,
