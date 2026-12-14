@@ -38,6 +38,8 @@ export const PORTAL_ROUTES = {
   ANALYTICS: 'analytics',
   FEEDBACK: 'feedback',
   MARKETING: 'marketing',
+  MEAL_PLANS: 'meal-plans',
+  CATERING: 'catering',
   TABLES: 'tables',
   RESERVATIONS: 'reservations',
   TILLS: 'tills',
