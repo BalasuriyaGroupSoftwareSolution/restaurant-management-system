@@ -2,7 +2,7 @@ import { copyFileSync, rmSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { dirname, join } from 'node:path';
 import { POS_MAX_OFFLINE_HOURS } from '@dineflow/shared-types';
-import type { ActionResult, CustomerSummaryResult, HubStatus, OnShiftEntry, PosState, SellBlock } from '../../shared/ipc-contract.js';
+import type { ActionResult, CustomerSummaryResult, HubStatus, IncomingOrder, OnShiftEntry, PosState, SellBlock } from '../../shared/ipc-contract.js';
 import { audit, getMeta, openPosDatabase, setMeta, type PosDatabase } from '../db/database.js';
 import { CloudClient, CloudRequestError, CloudUnreachableError, DeviceRevokedError, type CustomerInput, type DeviceCredentials } from '../cloud/cloud-client.js';
 import { PosUpdater } from '../cloud/pos-updater.js';
@@ -883,6 +883,73 @@ export class PosService {
       if (error instanceof DeviceRevokedError) throw error;
     }
     await this.giftSales.clearAbandoned(creds);
+  }
+
+  // ---------- incoming orders (online store, kiosks, waiter phones) ----------
+
+  private incomingEnabled(): boolean {
+    const features = JSON.parse(getMeta(this.db, 'features') ?? 'null') as string[] | null;
+    return !!features?.some((f) => f === 'online_ordering.basic' || f === 'kiosk.basic' || f === 'waiter.basic');
+  }
+
+  /** Asks the cloud for new orders; empty (and online: false) when it cannot be reached. */
+  async incomingOrders(): Promise<{ enabled: boolean; online: boolean; orders: IncomingOrder[] }> {
+    const creds = this.terminals.credentials();
+    if (!creds || !this.incomingEnabled()) return { enabled: false, online: false, orders: [] };
+    try {
+      return { enabled: true, online: true, orders: await this.cloud.incomingOrders(creds) };
+    } catch {
+      return { enabled: true, online: false, orders: [] };
+    }
+  }
+
+  /**
+   * Takes an incoming order in: makes the till order with its lines, tells
+   * the cloud (which refuses if another till took it first), then sends it
+   * to the kitchen. If anything fails before the kitchen, the till order is
+   * voided, so nothing is cooked twice.
+   */
+  async acceptIncoming(id: string): Promise<{ ok: true; orderId: string; receiptNo: string } | { ok: false; message: string }> {
+    const creds = this.terminals.credentials();
+    if (!creds) return { ok: false, message: 'This till is not paired' };
+    let orderId: string | null = null;
+    try {
+      const incoming = (await this.cloud.incomingOrders(creds)).find((o) => o.id === id);
+      if (!incoming) return { ok: false, message: 'This order was taken by another till or cancelled' };
+      const from = incoming.source === 'ONLINE' ? 'Online' : incoming.source === 'KIOSK' ? 'Kiosk' : 'Waiter';
+      const fee = incoming.deliveryFeeMinor ? `, delivery fee ${(incoming.deliveryFeeMinor / 100).toFixed(2)} paid to the driver` : '';
+      const order = this.orders.create({
+        channel: incoming.channel,
+        tableLabel: incoming.tableLabel,
+        customerName: incoming.customerName,
+        customerPhone: incoming.customerPhone,
+        deliveryAddress: incoming.deliveryAddress,
+        note: `${from} ${incoming.number}${fee}${incoming.note ? `. ${incoming.note}` : ''}`.slice(0, 200),
+      });
+      orderId = order.id;
+      for (const l of incoming.lines) this.orders.addLine(order.id, { productId: l.productId, variantId: l.variantId, modifierIds: l.modifierIds, quantity: l.quantity, note: l.note });
+      await this.cloud.acceptIncoming(creds, id, order.id, order.receiptNo);
+      this.orders.sendToKitchen(order.id);
+      audit(this.db, 'incoming.accepted', this.auth.current()?.staffId ?? null, { incomingId: id, number: incoming.number, orderId: order.id });
+      return { ok: true, orderId: order.id, receiptNo: order.receiptNo };
+    } catch (error) {
+      if (orderId) await this.orders.voidOrder(orderId, 'Online order not taken').catch(() => undefined);
+      return { ok: false, message: describe(error) };
+    }
+  }
+
+  async rejectIncoming(id: string, reason: string): Promise<ActionResult> {
+    const creds = this.terminals.credentials();
+    if (!creds) return { ok: false, message: 'This till is not paired' };
+    if (!this.auth.current()) return { ok: false, message: 'Sign in first' };
+    if (!reason.trim()) return { ok: false, message: 'Say why, so the customer knows' };
+    try {
+      await this.cloud.rejectIncoming(creds, id, reason.trim());
+      audit(this.db, 'incoming.rejected', this.auth.current()?.staffId ?? null, { incomingId: id, reason });
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, message: describe(error) };
+    }
   }
 
   // ---------- attendance ----------

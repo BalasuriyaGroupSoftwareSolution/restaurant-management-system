@@ -1,4 +1,5 @@
 import type { PromotionFeed } from '@dineflow/promotion-core';
+import type { IncomingOrder } from '../../shared/ipc-contract.js';
 import { DEVICE_AUTH_SCHEME, type PosUpdateManifest, type SyncPullResponse, type SyncPushEvent, type SyncPushResponse, type CustomerRecord, type CustomerSummary, type TerminalPairingResult, type TaxDocumentView, type TerminalStaffSnapshot, type TillVoucherAnswer, type TillVoucherFeed, type TillVoucherSale, type TillFloorPlan, type TillReservation, type KitchenTicketStatus } from '@dineflow/shared-types';
 
 /** The cloud said this till's credentials are no longer valid (disabled, lost or unpaired). */
@@ -159,6 +160,19 @@ export class CloudClient {
   /** Open kitchen tickets for kitchen screens that read through the cloud; returns bumps made there. */
   kitchenTickets(creds: DeviceCredentials, tickets: unknown[]): Promise<{ enabled: boolean; statuses: { ticketId: string; status: KitchenTicketStatus }[] }> {
     return this.request(`${creds.apiUrl}/terminals/me/kitchen-tickets`, { method: 'PUT', headers: { ...this.auth(creds), 'Content-Type': 'application/json' }, body: JSON.stringify({ tickets }) }, true);
+  }
+
+  /** Orders placed online, on kiosks and by waiters, waiting for a till (Phase 6). */
+  incomingOrders(creds: DeviceCredentials): Promise<IncomingOrder[]> {
+    return this.request(`${creds.apiUrl}/terminals/me/incoming-orders`, { headers: this.auth(creds) }, true);
+  }
+
+  acceptIncoming(creds: DeviceCredentials, id: string, posOrderId: string, receiptNo: string): Promise<{ ok: true }> {
+    return this.post(creds, `/terminals/me/incoming-orders/${encodeURIComponent(id)}/accept`, { posOrderId, receiptNo });
+  }
+
+  rejectIncoming(creds: DeviceCredentials, id: string, reason: string): Promise<null> {
+    return this.post(creds, `/terminals/me/incoming-orders/${encodeURIComponent(id)}/reject`, { reason });
   }
 
   private post<T>(creds: DeviceCredentials, path: string, body: unknown): Promise<T> {

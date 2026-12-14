@@ -373,6 +373,9 @@ export function registerIpc(ipcMain: IpcMain, pos: () => PosService, appUrl: () 
     return pos().setKitchenCloud(enabled);
   });
   handle(IpcChannel.ATTENDANCE_STATUS, () => pos().attendanceStatus());
+  handle(IpcChannel.INCOMING_LIST, () => pos().incomingOrders());
+  handle(IpcChannel.INCOMING_ACCEPT, (id) => pos().acceptIncoming(text(id, 40)));
+  handle(IpcChannel.INCOMING_REJECT, (id, reason) => pos().rejectIncoming(text(id, 40), text(reason, 200)));
   handle(IpcChannel.ATTENDANCE_CLOCK, (staffId, pin) => pos().attendance.clock(text(staffId, 40), text(pin, 8)));
   handle(IpcChannel.TABLES_PLANS, () => pos().floorPlans());
   handle(IpcChannel.TABLES_BOOKINGS, () => pos().reservations());

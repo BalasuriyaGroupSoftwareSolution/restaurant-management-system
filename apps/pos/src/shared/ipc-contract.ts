@@ -96,6 +96,9 @@ export const IpcChannel = {
   HUB_DISCONNECT: 'pos:hub-disconnect',
   HUB_CLOUD: 'pos:hub-cloud',
   ATTENDANCE_STATUS: 'pos:attendance-status',
+  INCOMING_LIST: 'pos:incoming-list',
+  INCOMING_ACCEPT: 'pos:incoming-accept',
+  INCOMING_REJECT: 'pos:incoming-reject',
   ATTENDANCE_CLOCK: 'pos:attendance-clock',
 } as const;
 export type IpcChannel = (typeof IpcChannel)[keyof typeof IpcChannel];
@@ -216,6 +219,24 @@ export type CustomerSaveResult = { ok: true; customer: CustomerRecord; synced: b
 
 export type ActionResult = { ok: true } | { ok: false; message: string };
 
+/** An order placed online, on a kiosk or by a waiter, waiting for a till to take it (Phase 6). */
+export interface IncomingOrder {
+  id: string;
+  number: string;
+  source: 'ONLINE' | 'KIOSK' | 'WAITER';
+  channel: 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY';
+  tableLabel: string | null;
+  customerName: string | null;
+  customerPhone: string | null;
+  deliveryAddress: string | null;
+  deliveryFeeMinor: number;
+  note: string | null;
+  lines: { productId: string; variantId: string | null; modifierIds: string[]; quantity: number; note: string | null; name: string; variantName: string | null; modifiers: string[]; totalMinor: number }[];
+  totalMinor: number;
+  placedAt: string;
+  missed: boolean;
+}
+
 /** Someone clocked in on this till. */
 export interface OnShiftEntry {
   staffId: string;
@@ -264,6 +285,13 @@ export interface DineflowBridge {
     disconnect(): Promise<ActionResult>;
     /** Also send kitchen tickets through DineFlow Cloud, for screens paired in the portal. */
     setCloud(enabled: boolean): Promise<ActionResult>;
+  };
+  incoming: {
+    /** New orders from the online store, kiosks and waiter phones (asks the cloud each time). */
+    list(): Promise<{ enabled: boolean; online: boolean; orders: IncomingOrder[] }>;
+    /** Makes the till order, sends it to the kitchen, and tells the cloud. Needs a signed-in person who may take orders. */
+    accept(id: string): Promise<{ ok: true; orderId: string; receiptNo: string } | { ok: false; message: string }>;
+    reject(id: string, reason: string): Promise<ActionResult>;
   };
   attendance: {
     /** Whether the plan has attendance, and who is clocked in on this till. */

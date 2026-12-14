@@ -107,6 +107,8 @@ export class FakeCloud {
   mode: 'ok' | 'offline' | 'revoked' | 'loseAnswer' = 'ok';
   /** Kitchen tickets the till last relayed, and bumps cloud screens made for it to take on. */
   kitchenRelay: { tickets: unknown[]; bumps: { ticketId: string; status: string }[] } = { tickets: [], bumps: [] };
+  /** Orders from the online store, kiosks and waiters waiting for a till; accepted/rejected record what the till said. */
+  incoming: { orders: unknown[]; accepted: { id: string; posOrderId: string; receiptNo: string }[]; rejected: { id: string; reason: string }[]; takenElsewhere: Set<string> } = { orders: [], accepted: [], rejected: [], takenElsewhere: new Set() };
   /** Every pushed event the cloud kept, by idempotency key, and how many times each was applied. */
   received = new Map<string, SyncPushEvent>();
   applied = new Map<string, number>();
@@ -182,6 +184,17 @@ export class FakeCloud {
         return json(401, { message: 'Invalid device credentials' });
       }
       if (u.endsWith('/terminals/me/staff')) return json(200, this.snapshot);
+      if (u.endsWith('/terminals/me/incoming-orders')) return json(200, this.incoming.orders);
+      const inc = /\/terminals\/me\/incoming-orders\/([^/]+)\/(accept|reject)$/.exec(u);
+      if (inc) {
+        const id = decodeURIComponent(inc[1]!);
+        if (this.incoming.takenElsewhere.has(id)) return json(409, { message: 'Another till took this order' });
+        const body = JSON.parse(String(init?.body)) as { posOrderId: string; receiptNo: string; reason: string };
+        this.incoming.orders = this.incoming.orders.filter((o) => (o as { id: string }).id !== id);
+        if (inc[2] === 'accept') this.incoming.accepted.push({ id, posOrderId: body.posOrderId, receiptNo: body.receiptNo });
+        else this.incoming.rejected.push({ id, reason: body.reason });
+        return inc[2] === 'accept' ? json(200, { ok: true }) : new Response(null, { status: 204 });
+      }
       if (u.endsWith('/terminals/me/kitchen-tickets')) {
         this.kitchenRelay.tickets = (JSON.parse(String(init?.body)) as { tickets: unknown[] }).tickets;
         const statuses = this.kitchenRelay.bumps;

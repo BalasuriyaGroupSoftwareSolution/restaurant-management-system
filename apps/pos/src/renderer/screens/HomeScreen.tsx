@@ -10,6 +10,7 @@ import { ShiftPanel } from './ShiftPanel';
 import { KitchenScreen } from './KitchenScreen';
 import { PrinterSettings } from './PrinterSettings';
 import { HubSettings } from './HubSettings';
+import { IncomingOrders } from './IncomingOrders';
 
 const BLOCK_TEXT: Record<SellBlock, string> = {
   NOT_PAIRED: 'This till is not paired.',
@@ -120,6 +121,7 @@ export function HomeScreen({ state }: { state: PosState }) {
               ))}
             </div>
           )}
+          {state.canSell && <IncomingOrders canTake={session.permissions.includes('order.take')} onTaken={(receiptNo) => setMessage(`Order ${receiptNo} made and sent to the kitchen. Find it under open orders.`)} />}
           {message && <Notice tone="blue">{message}</Notice>}
           {state.update.status === 'READY' && state.update.availableVersion && (
             <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-blue-50 p-4 text-blue-950">
