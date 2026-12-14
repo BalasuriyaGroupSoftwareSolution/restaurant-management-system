@@ -7,9 +7,10 @@ import { dayKey } from '../BackOffice/reports.types';
 import { Badge, Bars, EmptyState, ErrorBanner, PageHeader, Panel, RowMenu, ShareBar, StatCard, StatGrid, Tabs, Toolbar } from '../UI/ui';
 import { FeatureGate } from '../Modules/FeatureGate';
 import { changePercent, GROUP_TEXT, pct, shortDate, WEEKDAYS, type Compare, type Forecast, type Hours, type ItemForecast, type MenuEngineering, type MenuGroup, type Products, type Regions, type StaffRow } from './insight-api';
+import { LapsedPanel, PromotionsPanel, StockRunOutPanel, TablesPanel } from './OperationsPanels';
 import './Insight.scss';
 
-type Tab = 'compare' | 'products' | 'staff' | 'hours' | 'menu' | 'forecast' | 'regions';
+type Tab = 'compare' | 'products' | 'staff' | 'hours' | 'menu' | 'forecast' | 'regions' | 'promotions' | 'tables' | 'stock' | 'lapsed';
 type Days = '7' | '28' | '90';
 type Money = (minor: number) => string;
 type PanelProps = { tenantId: string; branchId: string; money: Money; onError: (e: string) => void };
@@ -526,6 +527,10 @@ const FEATURE: Record<Tab, { key: string; name: string }> = {
   menu: { key: 'menu_engineering.basic', name: 'Menu engineering' },
   forecast: { key: 'analytics.forecasting', name: 'Forecasting' },
   regions: { key: 'multi_branch.regions', name: 'Regions' },
+  promotions: { key: 'analytics.advanced', name: 'Advanced analytics' },
+  tables: { key: 'analytics.advanced', name: 'Advanced analytics' },
+  stock: { key: 'analytics.forecasting', name: 'Forecasting' },
+  lapsed: { key: 'crm.advanced', name: 'Advanced CRM' },
 };
 
 /** Phase 6: compare, product mix, staff, busy hours, menu engineering, forecasts and regions. */
@@ -548,6 +553,10 @@ export const AnalyticsPage = () => {
           { id: 'hours', label: 'Busy hours' },
           { id: 'menu', label: 'Menu engineering' },
           { id: 'forecast', label: 'Forecast' },
+          { id: 'promotions', label: 'Promotions' },
+          { id: 'tables', label: 'Tables' },
+          { id: 'stock', label: 'Stock run-out' },
+          { id: 'lapsed', label: 'Lapsed customers' },
           { id: 'regions', label: 'Regions' },
         ]}
         value={tab}
@@ -562,6 +571,10 @@ export const AnalyticsPage = () => {
           {tab === 'menu' && <MenuPanel {...props} />}
           {tab === 'forecast' && <ForecastPanel {...props} />}
           {tab === 'regions' && <RegionsPanel tenantId={props.tenantId} onError={onError} />}
+          {tab === 'promotions' && <PromotionsPanel {...props} />}
+          {tab === 'tables' && <TablesPanel {...props} />}
+          {tab === 'stock' && <StockRunOutPanel {...props} />}
+          {tab === 'lapsed' && <LapsedPanel {...props} />}
         </FeatureGate>
       ) : (
         <EmptyState icon={LineChart} title="Choose a restaurant" />

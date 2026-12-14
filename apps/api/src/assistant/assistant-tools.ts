@@ -79,6 +79,34 @@ export class AssistantTools {
         tool: { name: 'sales_forecast', description: 'Estimated sales for the coming days with a likely range. Always an estimate.', input_schema: { type: 'object', properties: { branchId: BRANCH, days: { type: 'integer', minimum: 1, maximum: 28 } }, additionalProperties: false } },
         run: (ctx, i) => this.insight.forecast(ctx, str(i.branchId), typeof i.days === 'number' ? i.days : 14),
       },
+      {
+        feature: A,
+        label: 'ACTUAL',
+        tool: { name: 'promotion_performance', description: 'Each automatic promotion: orders, discount given, average bill with it against bills with no promotion, change from the period before, and promotions that stopped being used.', input_schema: { type: 'object', properties: RANGE, additionalProperties: false } },
+        run: (ctx, i) => this.insight.promotions(ctx, str(i.from), str(i.to), str(i.branchId)),
+      },
+      {
+        feature: A,
+        label: 'ACTUAL',
+        tool: { name: 'table_turnover', description: 'Dine-in bills, guests, median minutes seated and turns a day for each table.', input_schema: { type: 'object', properties: RANGE, additionalProperties: false } },
+        run: (ctx, i) => this.insight.tableTurnover(ctx, str(i.from), str(i.to), str(i.branchId)),
+      },
+      {
+        feature: FeatureKey.ANALYTICS_FORECASTING,
+        label: 'ESTIMATE',
+        tool: {
+          name: 'stock_run_out',
+          description: 'For one branch: stock items likely to run out, days left at the recent pace and a suggested order. Always an estimate.',
+          input_schema: { type: 'object', properties: { branchId: { type: 'string', description: 'A branch id from list_branches.' } }, required: ['branchId'], additionalProperties: false },
+        },
+        run: (ctx, i) => this.insight.stockRunOut(ctx, str(i.branchId) ?? ''),
+      },
+      {
+        feature: FeatureKey.CRM_ADVANCED,
+        label: 'ACTUAL',
+        tool: { name: 'lapsed_customers', description: 'Regular customers who have not been back for a while, biggest spenders first, and whether they agreed to marketing.', input_schema: { type: 'object', properties: { days: { type: 'integer', minimum: 14, maximum: 365, description: 'No purchase for at least this many days. Default 45.' } }, additionalProperties: false } },
+        run: (ctx, i) => this.insight.lapsedCustomers(ctx, typeof i.days === 'number' ? i.days : 45),
+      },
     ];
   }
 

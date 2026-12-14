@@ -1,4 +1,4 @@
-import { applyDecorators, Body, Controller, Delete, Get, HttpCode, Param, Post, Put, Query, SetMetadata, UseGuards } from '@nestjs/common';
+import { BadRequestException, applyDecorators, Body, Controller, Delete, Get, HttpCode, Param, Post, Put, Query, SetMetadata, UseGuards } from '@nestjs/common';
 import { IsOptional, IsString, Matches, MaxLength } from 'class-validator';
 import { FeatureKey, Permission, SETUP_ROLES } from '@dineflow/shared-types';
 import { CurrentTenant } from '../tenancy/context/current-tenant.decorator.js';
@@ -64,6 +64,31 @@ export class InsightController {
   @TenantFeature([FeatureKey.ANALYTICS_FORECASTING], Permission.REPORTS_VIEW)
   itemForecast(@CurrentTenant() ctx: TenantContext, @Query('branchId') branchId?: string, @Query('days') days?: string) {
     return this.insight.itemForecast(ctx, branchId || undefined, days ? Number(days) || 7 : 7);
+  }
+
+  @Get('promotions')
+  @TenantFeature([FeatureKey.ANALYTICS_ADVANCED], Permission.REPORTS_VIEW)
+  promotions(@CurrentTenant() ctx: TenantContext, @Query('from') from?: string, @Query('to') to?: string, @Query('branchId') branchId?: string) {
+    return this.insight.promotions(ctx, from, to, branchId || undefined);
+  }
+
+  @Get('tables')
+  @TenantFeature([FeatureKey.ANALYTICS_ADVANCED], Permission.REPORTS_VIEW)
+  tables(@CurrentTenant() ctx: TenantContext, @Query('from') from?: string, @Query('to') to?: string, @Query('branchId') branchId?: string) {
+    return this.insight.tableTurnover(ctx, from, to, branchId || undefined);
+  }
+
+  @Get('lapsed-customers')
+  @TenantFeature([FeatureKey.CRM_ADVANCED], Permission.REPORTS_VIEW)
+  lapsed(@CurrentTenant() ctx: TenantContext, @Query('days') days?: string) {
+    return this.insight.lapsedCustomers(ctx, Number(days) || 45);
+  }
+
+  @Get('forecast/stock')
+  @TenantFeature([FeatureKey.ANALYTICS_FORECASTING], Permission.REPORTS_VIEW)
+  stockRunOut(@CurrentTenant() ctx: TenantContext, @Query('branchId') branchId?: string) {
+    if (!branchId) throw new BadRequestException('Choose a branch');
+    return this.insight.stockRunOut(ctx, branchId);
   }
 
   @Get('regions')

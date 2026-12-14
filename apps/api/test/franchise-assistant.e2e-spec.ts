@@ -219,7 +219,7 @@ runE2e('Franchise and AI assistant (e2e)', () => {
       { name: 'delete_everything', label: null, ok: false },
     ]);
     // Only read tools for modules this restaurant has; menu engineering is not one of them.
-    expect(fake.seen[0]!.tools).toEqual(['list_branches', 'sales_summary', 'item_sales', 'busy_hours', 'sales_forecast']);
+    expect(fake.seen[0]!.tools).toEqual(['list_branches', 'sales_summary', 'item_sales', 'busy_hours', 'sales_forecast', 'promotion_performance', 'table_turnover', 'stock_run_out', 'lapsed_customers']);
     const results = fake.seen[1]!.lastUser as { tool_use_id: string; content: string; is_error?: boolean }[];
     expect(results.map((x) => x.tool_use_id)).toEqual(['t1', 't2', 't3']);
     const summary = JSON.parse(results[0]!.content);

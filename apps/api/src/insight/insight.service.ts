@@ -12,6 +12,7 @@ import { AuditService } from '../audit/audit.service.js';
 import { StockInsightService } from '../stock-insight/stock-insight.service.js';
 import { localDateOf } from '../reservations/zoned-time.js';
 import { BranchRegionEntity, RegionEntity } from './insight.entities.js';
+import { DiningTableEntity } from '../tables/tables.entities.js';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_DAYS = 92;
@@ -417,6 +418,223 @@ export class InsightService {
       .sort((a, b) => b.quantity - a.quantity)
       .slice(0, 40);
     return { label: 'ESTIMATE', from: today, to: addDays(today, ahead - 1), method: 'Average of the same weekdays over the last 4 weeks.', items };
+  }
+
+  // ---------- promotions ----------
+
+  /**
+   * How each automatic promotion did: how often it was used, what it gave
+   * away, and the average bill with it against bills without any promotion.
+   * Compared with the period just before.
+   */
+  async promotions(ctx: TenantContext, from?: string, to?: string, branchId?: string) {
+    const p = this.period(from, to);
+    const { branches } = await this.scope(ctx, branchId);
+    const ids = branches.map((b) => b.id);
+    const [now, before] = await Promise.all([this.orders(ctx.tenantId, ids, p.from, p.to), this.orders(ctx.tenantId, ids, p.prevFrom, p.prevTo)]);
+    const tally = (rows: Order[]) => {
+      const by = new Map<string, { name: string; type: string; orders: number; times: number; freeUnits: number; discountMinor: number; salesMinor: number }>();
+      let plainOrders = 0;
+      let plainSales = 0;
+      for (const o of rows) {
+        if (o.status !== 'PAID') continue;
+        const applied = (o.snapshot.promotions?.applied ?? []).filter((a) => a.times > 0 || a.discountMinor > 0 || a.freeUnits > 0);
+        if (!applied.length) {
+          plainOrders += 1;
+          plainSales += o.totalMinor;
+          continue;
+        }
+        for (const a of applied) {
+          const r = by.get(a.promotionId) ?? { name: a.name, type: a.type, orders: 0, times: 0, freeUnits: 0, discountMinor: 0, salesMinor: 0 };
+          r.orders += 1;
+          r.times += a.times;
+          r.freeUnits += a.freeUnits;
+          r.discountMinor += a.discountMinor;
+          r.salesMinor += o.totalMinor;
+          by.set(a.promotionId, r);
+        }
+      }
+      return { by, plainAverage: plainOrders ? Math.round(plainSales / plainOrders) : 0 };
+    };
+    const a = tally(now);
+    const b = tally(before);
+    const promotions = [...a.by.entries()]
+      .map(([promotionId, r]) => {
+        const prev = b.by.get(promotionId);
+        const averageOrderMinor = Math.round(r.salesMinor / r.orders);
+        return {
+          promotionId,
+          name: r.name,
+          type: r.type,
+          orders: r.orders,
+          times: r.times,
+          freeUnits: r.freeUnits,
+          discountMinor: r.discountMinor,
+          salesMinor: r.salesMinor,
+          averageOrderMinor,
+          /** Discount as a share of the sales it came with. */
+          costBp: shareBp(r.discountMinor, r.salesMinor + r.discountMinor),
+          liftBp: changeBp(averageOrderMinor, a.plainAverage),
+          previousOrders: prev?.orders ?? 0,
+          ordersChangeBp: changeBp(r.orders, prev?.orders ?? 0),
+        };
+      })
+      .sort((x, y) => y.orders - x.orders);
+    // Promotions with no uses this period that were used before.
+    const stopped = [...b.by.entries()].filter(([id]) => !a.by.has(id)).map(([promotionId, r]) => ({ promotionId, name: r.name, previousOrders: r.orders }));
+    return { label: 'ACTUAL', from: p.from, to: p.to, averageOrderWithoutPromotionMinor: a.plainAverage, promotions, stopped };
+  }
+
+  // ---------- table turnover ----------
+
+  /**
+   * Dine-in use of each table: how many bills, guests, minutes from opening
+   * the bill to paying it, and turns a day. Read from the orders.
+   */
+  async tableTurnover(ctx: TenantContext, from?: string, to?: string, branchId?: string) {
+    const p = this.period(from, to);
+    const { branches } = await this.scope(ctx, branchId);
+    const ids = branches.map((b) => b.id);
+    const rows = (await this.orders(ctx.tenantId, ids, p.from, p.to)).filter((o) => o.status === 'PAID' && o.snapshot.tableLabel);
+    const tables = await this.dataSource.getRepository(DiningTableEntity).find({ where: { tenantId: ctx.tenantId, branchId: In(ids) } });
+    const seats = new Map(tables.filter((t) => !t.archivedAt).map((t) => [`${t.branchId}|${t.label}`, t.seats]));
+    const by = new Map<string, { branchId: string; label: string; orders: number; guests: number; minutes: number[]; salesMinor: number }>();
+    for (const o of rows) {
+      const key = `${o.branchId}|${o.snapshot.tableLabel}`;
+      const r = by.get(key) ?? { branchId: o.branchId, label: o.snapshot.tableLabel!, orders: 0, guests: 0, minutes: [], salesMinor: 0 };
+      r.orders += 1;
+      r.guests += o.snapshot.guests ?? 0;
+      r.salesMinor += o.totalMinor;
+      if (o.snapshot.paidAt && o.snapshot.openedAt) {
+        const m = Math.round((Date.parse(o.snapshot.paidAt) - Date.parse(o.snapshot.openedAt)) / 60_000);
+        if (m >= 0 && m < 24 * 60) r.minutes.push(m);
+      }
+      by.set(key, r);
+    }
+    // Tables on the floor plan that had no bills still count.
+    for (const t of tables) {
+      if (t.archivedAt) continue;
+      const key = `${t.branchId}|${t.label}`;
+      if (!by.has(key)) by.set(key, { branchId: t.branchId, label: t.label, orders: 0, guests: 0, minutes: [], salesMinor: 0 });
+    }
+    const median = (list: number[]) => {
+      if (!list.length) return null;
+      const s = [...list].sort((x, y) => x - y);
+      const mid = Math.floor(s.length / 2);
+      return s.length % 2 ? s[mid]! : Math.round((s[mid - 1]! + s[mid]!) / 2);
+    };
+    const name = new Map(branches.map((b) => [b.id, b.name]));
+    const list = [...by.entries()]
+      .map(([key, r]) => {
+        const seatCount = seats.get(key) ?? null;
+        return {
+          branchId: r.branchId,
+          branch: name.get(r.branchId) ?? '',
+          label: r.label,
+          seats: seatCount,
+          orders: r.orders,
+          guests: r.guests,
+          salesMinor: r.salesMinor,
+          turnsPerDay: Math.round((r.orders / p.days) * 100) / 100,
+          medianMinutes: median(r.minutes),
+          salesPerSeatMinor: seatCount ? Math.round(r.salesMinor / seatCount) : null,
+        };
+      })
+      .sort((x, y) => x.branch.localeCompare(y.branch) || y.turnsPerDay - x.turnsPerDay || x.label.localeCompare(y.label));
+    const allMinutes = [...by.values()].flatMap((r) => r.minutes);
+    const tableCount = list.length;
+    return {
+      label: 'ACTUAL',
+      from: p.from,
+      to: p.to,
+      days: p.days,
+      orders: rows.length,
+      guests: rows.reduce((s, o) => s + (o.snapshot.guests ?? 0), 0),
+      turnsPerTablePerDay: tableCount ? Math.round((rows.length / tableCount / p.days) * 100) / 100 : 0,
+      medianMinutes: median(allMinutes),
+      tables: list,
+    };
+  }
+
+  // ---------- stock run-out ----------
+
+  /**
+   * When each stock item is likely to run out at a branch, from the average
+   * daily use (sales and waste) over the last 28 days. An estimate.
+   */
+  async stockRunOut(ctx: TenantContext, branchId: string) {
+    const { branches, tzOf } = await this.scope(ctx, branchId);
+    const b = branches[0]!;
+    const today = localDateOf(new Date(), tzOf.get(b.id)!);
+    const since = new Date(Date.now() - 28 * DAY_MS);
+    const rows = (await this.dataSource.query(
+      `SELECT i.id, i.name, i."unitCode", i."unitCostMinor", i."reorderLevelMilli",
+              coalesce(l."quantityMilli", 0) AS "quantityMilli",
+              coalesce((SELECT -sum(m."quantityMilli") FROM stock_movement m
+                         WHERE m."tenantId" = i."tenantId" AND m."branchId" = $2 AND m."stockItemId" = i.id
+                           AND m.type IN ('SALE', 'WASTE') AND m.at >= $3), 0) AS "usedMilli"
+         FROM stock_item i
+         LEFT JOIN stock_level l ON l."tenantId" = i."tenantId" AND l."branchId" = $2 AND l."stockItemId" = i.id
+        WHERE i."tenantId" = $1 AND i."archivedAt" IS NULL`,
+      [ctx.tenantId, b.id, since],
+    )) as { id: string; name: string; unitCode: string; reorderLevelMilli: string; quantityMilli: string; usedMilli: string }[];
+    const items = rows
+      .map((r) => {
+        const onHand = Math.max(0, Number(r.quantityMilli));
+        const perDay = Number(r.usedMilli) / 28;
+        const daysLeft = perDay > 0 ? Math.floor(onHand / perDay) : null;
+        const reorder = Number(r.reorderLevelMilli);
+        return {
+          stockItemId: r.id,
+          name: r.name,
+          unitCode: r.unitCode,
+          onHand: onHand / 1000,
+          usePerDay: Math.round(perDay) / 1000,
+          daysLeft,
+          runsOutOn: daysLeft === null ? null : addDays(today, daysLeft),
+          belowReorder: onHand < reorder,
+          /** Enough for two weeks at the same pace, less what is on hand. */
+          suggestedOrder: perDay > 0 ? Math.max(0, Math.ceil(perDay * 14 - onHand)) / 1000 : 0,
+        };
+      })
+      .filter((i) => i.daysLeft !== null || i.belowReorder)
+      .sort((x, y) => (x.daysLeft ?? 9999) - (y.daysLeft ?? 9999) || x.name.localeCompare(y.name));
+    return { label: 'ESTIMATE', branchId: b.id, today, method: 'Stock on hand divided by the average daily use (sales and waste) over the last 28 days.', items };
+  }
+
+  // ---------- customers who stopped coming ----------
+
+  /**
+   * Regular customers (2+ orders) whose last purchase was more than
+   * `days` ago but within the last year, biggest spenders first. Phone
+   * numbers are shortened to the last three digits.
+   */
+  async lapsedCustomers(ctx: TenantContext, days = 45) {
+    const quiet = Math.min(365, Math.max(14, Math.trunc(days)));
+    const rows = (await this.dataSource.query(
+      `SELECT c.id, c.name, c.phone, c."marketingConsent", s.orders, s."totalSpendMinor", s."averageOrderMinor", s."lastPurchaseAt", s."averageDaysBetweenVisits"
+         FROM customer_stats s JOIN customer c ON c.id = s."customerId" AND c."tenantId" = s."tenantId"
+        WHERE s."tenantId" = $1 AND c."erasedAt" IS NULL AND s.orders >= 2
+          AND s."lastPurchaseAt" < now() - make_interval(days => $2) AND s."lastPurchaseAt" >= now() - interval '365 days'
+        ORDER BY s."totalSpendMinor" DESC LIMIT 50`,
+      [ctx.tenantId, quiet],
+    )) as { id: string; name: string; phone: string; marketingConsent: boolean; orders: number; totalSpendMinor: string; averageOrderMinor: string; lastPurchaseAt: Date; averageDaysBetweenVisits: string | null }[];
+    return {
+      label: 'ACTUAL',
+      noVisitForDays: quiet,
+      customers: rows.map((r) => ({
+        customerId: r.id,
+        name: r.name,
+        phoneEnd: r.phone ? `…${r.phone.replace(/\D/g, '').slice(-3)}` : null,
+        canMarket: r.marketingConsent,
+        orders: Number(r.orders),
+        totalSpendMinor: Number(r.totalSpendMinor),
+        averageOrderMinor: Number(r.averageOrderMinor),
+        lastPurchaseAt: new Date(r.lastPurchaseAt).toISOString(),
+        daysSince: Math.floor((Date.now() - new Date(r.lastPurchaseAt).getTime()) / DAY_MS),
+        usualGapDays: r.averageDaysBetweenVisits === null ? null : Math.round(Number(r.averageDaysBetweenVisits)),
+      })),
+    };
   }
 
   // ---------- regions ----------
