@@ -34,6 +34,7 @@ import { ACCOUNTING_ENTITIES } from '../accounting/accounting.entities.js';
 import { MEAL_PLAN_ENTITIES } from '../meal-plans/meal-plans.entities.js';
 import { CATERING_ENTITIES } from '../catering/catering.entities.js';
 import { FRANCHISE_ENTITIES } from '../franchise/franchise.entities.js';
+import { MARKET_INSIGHT_ENTITIES } from '../market-insight/market-insight.entities.js';
 import { STOCK_ADVANCED_ENTITIES } from '../stock-advanced/stock-advanced.entities.js';
 import { TABLE_ENTITIES } from '../tables/tables.entities.js';
 import { RESERVATION_ENTITIES } from '../reservations/reservations.entities.js';
@@ -76,6 +77,7 @@ export const ENTITIES = [
   ...MEAL_PLAN_ENTITIES,
   ...CATERING_ENTITIES,
   ...FRANCHISE_ENTITIES,
+  ...MARKET_INSIGHT_ENTITIES,
   ...STOCK_ADVANCED_ENTITIES,
   ...TABLE_ENTITIES,
   ...RESERVATION_ENTITIES,

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
-import { BadgePercent, BarChart3, BookOpen, Boxes, Building2, ChevronDown, Contact, CreditCard, Database, Download, FileText, HeartHandshake, LayoutDashboard, LogOut, Menu as MenuIcon, Monitor, Plus, Receipt, Settings, ShieldCheck, Store, Tags, TicketPercent, Users, UtensilsCrossed, type LucideIcon, UsersRound, Lightbulb, Award, Ticket, Blocks, Inbox, Gift, ShieldAlert, Briefcase, ChefHat, LayoutGrid, CalendarCheck, Truck, Percent, Clock, Wallet, Globe, Bike, LineChart, MessageSquareHeart, Megaphone, Soup, Sparkles, Network } from 'lucide-react';
+import { BadgePercent, BarChart3, BookOpen, Boxes, Building2, ChevronDown, Contact, CreditCard, Database, Download, FileText, HeartHandshake, LayoutDashboard, LogOut, Menu as MenuIcon, Monitor, Plus, Receipt, Settings, ShieldCheck, Store, Tags, TicketPercent, Users, UtensilsCrossed, type LucideIcon, UsersRound, Lightbulb, Award, Ticket, Blocks, Inbox, Gift, ShieldAlert, Briefcase, ChefHat, LayoutGrid, CalendarCheck, Truck, Percent, Clock, Wallet, Globe, Bike, LineChart, MessageSquareHeart, Megaphone, Soup, Sparkles, Network, Telescope } from 'lucide-react';
 import { useAuth } from '../../../Context/useAuth';
 import { Avatar } from '../../Common/Avatar/Avatar';
 import { PORTAL_ROUTES } from '../Routes/definitions/portal-routes.def';
@@ -76,6 +76,7 @@ const NAV: NavGroup[] = [
       { to: PORTAL_ROUTES.REPORTS, label: 'Sales reports', icon: BarChart3 },
       { to: PORTAL_ROUTES.ANALYTICS, label: 'Analytics', icon: LineChart },
       { to: PORTAL_ROUTES.FEEDBACK, label: 'Guest feedback', icon: MessageSquareHeart },
+      { to: PORTAL_ROUTES.MARKET, label: 'Market insights', icon: Telescope },
       { to: PORTAL_ROUTES.ASSISTANT, label: 'Ask DineFlow', icon: Sparkles },
       { to: PORTAL_ROUTES.TAX_DOCUMENTS, label: 'Tax invoices', icon: FileText },
     ],

@@ -47,6 +47,7 @@ import { AccountingModule } from './accounting/accounting.module.js';
 import { MealPlansModule } from './meal-plans/meal-plans.module.js';
 import { CateringModule } from './catering/catering.module.js';
 import { FranchiseModule } from './franchise/franchise.module.js';
+import { MarketInsightModule } from './market-insight/market-insight.module.js';
 import { AssistantModule } from './assistant/assistant.module.js';
 import { StockAdvancedModule } from './stock-advanced/stock-advanced.module.js';
 import { PromotionsModule } from './promotions/promotions.module.js';
@@ -106,6 +107,7 @@ import { HealthModule } from './health/health.module.js';
     MealPlansModule,
     CateringModule,
     FranchiseModule,
+    MarketInsightModule,
     AssistantModule,
     StockAdvancedModule,
     PromotionsModule,

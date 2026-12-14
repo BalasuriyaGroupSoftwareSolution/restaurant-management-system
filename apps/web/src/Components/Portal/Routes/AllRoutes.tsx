@@ -18,6 +18,7 @@ import { MarketingPage } from '../Marketing/MarketingPage';
 import { MealPlansPage } from '../MealPlans/MealPlansPage';
 import { CateringPage } from '../Catering/CateringPage';
 import { FranchisePage } from '../Franchise/FranchisePage';
+import { MarketPage } from '../Market/MarketPage';
 import { AssistantPage } from '../Assistant/AssistantPage';
 import { FoodCostPage } from '../Purchasing/FoodCostPage';
 import { TablesPage } from '../Tables/TablesPage';
@@ -118,6 +119,7 @@ export function AllRoutes() {
         <Route path={PORTAL_ROUTES.MEAL_PLANS} element={<MealPlansPage />} />
         <Route path={PORTAL_ROUTES.CATERING} element={<CateringPage />} />
         <Route path={PORTAL_ROUTES.FRANCHISE} element={<FranchisePage />} />
+        <Route path={PORTAL_ROUTES.MARKET} element={<MarketPage />} />
         <Route path={PORTAL_ROUTES.ASSISTANT} element={<AssistantPage />} />
         <Route path={PORTAL_ROUTES.BILLING} element={<BillingPage />} />
         <Route path={PORTAL_ROUTES.MODULES} element={<ModulesPage />} />
