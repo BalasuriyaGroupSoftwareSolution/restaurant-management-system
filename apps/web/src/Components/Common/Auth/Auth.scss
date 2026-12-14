@@ -48,3 +48,29 @@
   }
 }
 
+@media (max-width: 480px) {
+  .oauth-buttons-group {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .btn-oauth {
+    gap: 4px;
+    min-width: 0;
+    padding: 8px 4px;
+    font-size: 12px;
+  }
+}
+
+@media (max-width: 360px) {
+  .oauth-buttons-group {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .btn-oauth:last-child {
+    grid-column: 1 / -1;
+    justify-self: center;
+    width: calc(50% - 3px);
+  }
+}
+

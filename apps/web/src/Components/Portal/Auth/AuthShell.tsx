@@ -28,13 +28,19 @@ export function AuthShell({ title, subtitle, children }: { title: string; subtit
             ))}
           </ul>
         </div>
-        <div className="auth-brand-foot">Balasuriya Group Software Solutions</div>
+        <div className="auth-brand-foot">
+          <img src="/balasuriya-group-logo.png" alt="Balasuriya Group Software & Solutions" />
+        </div>
       </aside>
       <main className="auth-main">
         <div className="auth-panel">
           <h1 className="auth-title">{title}</h1>
           {subtitle && <p className="auth-subtitle">{subtitle}</p>}
           {children}
+          <div className="auth-powered-by">
+            <img src="/balasuriya-group-logo.png" alt="Balasuriya Group Software & Solutions" />
+            <span>Powered by Balasuriya Group Software &amp; Solutions</span>
+          </div>
         </div>
       </main>
     </div>

@@ -176,6 +176,11 @@ function Frame() {
             </div>
           )}
         </nav>
+        <div className="portal-brand-credit">
+          <span>Powered by</span>
+          <strong>Balasuriya Group</strong>
+          <small>Software &amp; Solutions</small>
+        </div>
       </aside>
       <button type="button" className="portal-scrim" aria-label="Close menu" onClick={() => setMobileOpen(false)} />
       <div className="portal-main">
