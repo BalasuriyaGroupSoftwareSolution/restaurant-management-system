@@ -320,6 +320,29 @@ runE2e('Stage 13: platform admin and subscriptions (e2e)', () => {
     expect(fleet.body.latestVersion).toBe('0.2.0');
     expect(fleet.body.tills).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'T1', appVersion: '0.1.0' })]));
 
+    // Staged rollout: v0.3.0 at 0% is offered to no till; at 100% to every till. SUPPORT may not change it.
+    const staged = await request(server())
+      .post('/platform/pos-releases')
+      .set(as(boss))
+      .send({
+        version: '0.3.0',
+        fileName: 'DineFlow-POS-Setup-0.3.0.exe',
+        downloadUrl: 'https://github.com/balasuriyagroup/dineflow/releases/download/pos-v0.3.0/DineFlow-POS-Setup-0.3.0.exe',
+        sha512: 'BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB==',
+        rolloutPercent: 0,
+      })
+      .expect(201);
+    expect(staged.body.rolloutPercent).toBe(0);
+    const tillId = fleet.body.tills.find((t: { code: string }) => t.code === 'T1').id as string;
+    expect((await request(server()).get(`/pos-updates/latest?terminal=${tillId}`).expect(200)).body.version).toBe('0.2.0');
+    await request(server()).patch(`/platform/pos-releases/${staged.body.id}`).set(as(support)).send({ rolloutPercent: 100 }).expect(403);
+    await request(server()).patch(`/platform/pos-releases/${staged.body.id}`).set(as(boss)).send({ rolloutPercent: 101 }).expect(400);
+    await request(server()).patch(`/platform/pos-releases/${staged.body.id}`).set(as(boss)).send({ rolloutPercent: 100 }).expect(200);
+    expect((await request(server()).get(`/pos-updates/latest?terminal=${tillId}`).expect(200)).body.version).toBe('0.3.0');
+    const fleet2 = await request(server()).get('/platform/pos-releases').set(as(support)).expect(200);
+    expect(fleet2.body).toMatchObject({ latestVersion: '0.3.0', latestRolloutPercent: 100 });
+    expect(fleet2.body.tills).toEqual(expect.arrayContaining([expect.objectContaining({ code: 'T1', offeredLatest: true })]));
+
     // 3) Backups settings & history endpoint (SUPPORT reads, SUPER runs)
     const backups = await request(server()).get('/platform/backups').set(as(support)).expect(200);
     expect(backups.body.settings).toMatchObject({ retentionDays: 30, schedule: '0 1 * * *', timeZone: 'Asia/Colombo' });

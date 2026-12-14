@@ -5,7 +5,8 @@ import { POS_MAX_OFFLINE_HOURS } from '@dineflow/shared-types';
 import type { ActionResult, CustomerSummaryResult, HubStatus, IncomingOrder, OnShiftEntry, PosState, SellBlock } from '../../shared/ipc-contract.js';
 import { audit, getMeta, openPosDatabase, setMeta, type PosDatabase } from '../db/database.js';
 import { CloudClient, CloudRequestError, CloudUnreachableError, DeviceRevokedError, type CustomerInput, type DeviceCredentials } from '../cloud/cloud-client.js';
-import { PosUpdater } from '../cloud/pos-updater.js';
+import { isNewerVersion, PosUpdater } from '../cloud/pos-updater.js';
+import { decideAutoInstall, hourIn, nextPostponeUntil, type InstallAttempt } from '../cloud/update-policy.js';
 import type { KeyStore } from '../secrets.js';
 import { TerminalStore } from './terminal-store.js';
 import { PinAuth } from './pin-auth.js';
@@ -50,6 +51,12 @@ export interface PosServiceOptions {
   /** Test/Electron hooks for launching the verified installer and quitting the app. */
   launchInstaller?: (installerPath: string) => void;
   quitApp?: () => void;
+  /** Publisher check for a downloaded installer (null = OK). Set by the Electron main process. */
+  verifyInstaller?: (installerPath: string) => Promise<string | null>;
+  /** Seconds since anyone used this PC's keyboard, mouse or touch screen (Electron powerMonitor). Default: 0 (in use). */
+  idleSeconds?: () => number;
+  /** fetch used to download installers (tests). Default: global fetch. */
+  updateFetch?: typeof fetch;
   /** A card provider connected to DineFlow. Default: none. */
   cards?: CardProvider;
   /** Prints an HTML page on a Windows printer (set by the Electron main process). */
@@ -108,6 +115,8 @@ export class PosService {
       now: this.now,
       launchInstaller: options.launchInstaller,
       quitApp: options.quitApp,
+      verifyInstaller: options.verifyInstaller,
+      fetchImpl: options.updateFetch,
     });
     this.db = openPosDatabase(options.dbFile, options.keys.databaseKey());
     this.terminals = new TerminalStore(this.db, options.keys);
@@ -154,6 +163,7 @@ export class PosService {
       (ticketId, status) => void this.orders.setTicketStatus(ticketId, status),
       this.now,
     );
+    this.noteStartAfterUpdate();
   }
 
   private cloudKitchenSender(): TicketSend | null {
@@ -730,7 +740,7 @@ export class PosService {
       cardProvider: this.options.cards?.configured() ?? false,
       currencyCode: settings?.currencyCode ?? null,
       appVersion: this.options.appVersion ?? '0.0.0',
-      update: this.updater.state(),
+      update: this.updateState(),
     };
   }
 
@@ -797,7 +807,7 @@ export class PosService {
       if (this.outbox.counts().pending === 0) setMeta(this.db, 'needs_resync', null);
       this.online = true;
       // Check for a newer POS installer in the background without ever blocking check-in.
-      void this.updater.checkAndDownload(creds.apiUrl);
+      void this.updater.checkAndDownload(creds.apiUrl, creds.terminalId);
       return { ok: true };
     } catch (error) {
       if (error instanceof DeviceRevokedError) {
@@ -813,9 +823,10 @@ export class PosService {
   async checkForUpdate(): Promise<ActionResult> {
     const terminal = this.terminals.get();
     if (!terminal) return { ok: false, message: 'This till is not paired' };
-    return this.updater.checkAndDownload(terminal.apiUrl);
+    return this.updater.checkAndDownload(terminal.apiUrl, terminal.terminalId);
   }
 
+  /** A manager pressed "Install now". Still refused while an order is open. */
   async installUpdate(): Promise<ActionResult> {
     if (this.orderService.listOpen().length > 0) {
       return {
@@ -823,15 +834,149 @@ export class PosService {
         message: 'Close or pay open orders before installing the update',
       };
     }
+    return this.runInstall('manual');
+  }
+
+  /**
+   * Runs every minute (main process). Installs a downloaded update by itself
+   * when update-policy says the till is free; otherwise does nothing.
+   */
+  async autoUpdateTick(): Promise<ActionResult | null> {
+    this.refreshUpdateSchedule();
+    const decision = decideAutoInstall(this.policyInput());
+    if (!decision.install) return null;
+    return this.runInstall('auto');
+  }
+
+  /** A manager pressed "Postpone": the automatic install waits another day (3 days at most; never for a required update). */
+  postponeUpdate(): ActionResult {
+    const update = this.updater.state();
+    if (update.status !== 'READY' || !update.availableVersion) return { ok: false, message: 'No downloaded update is waiting' };
+    const ready = this.readyInfo(update.availableVersion);
+    const until = nextPostponeUntil({
+      mandatory: update.mandatory,
+      now: this.now(),
+      readySince: Date.parse(ready.since),
+      postponedUntil: this.postponedUntil(update.availableVersion),
+    });
+    if (until === null) {
+      return {
+        ok: false,
+        message: update.mandatory ? 'This update is required and cannot be postponed' : 'This update has already been postponed for the longest allowed (3 days)',
+      };
+    }
+    setMeta(this.db, 'update_postponed', JSON.stringify({ version: update.availableVersion, until: new Date(until).toISOString() }));
+    audit(this.db, 'pos.update_postponed', this.auth.current()?.staffId ?? null, {
+      version: update.availableVersion,
+      until: new Date(until).toISOString(),
+    });
+    this.refreshUpdateSchedule();
+    return { ok: true };
+  }
+
+  private async runInstall(trigger: 'auto' | 'manual'): Promise<ActionResult> {
+    const version = this.updater.state().availableVersion;
+    if (!version) return { ok: false, message: 'No downloaded update is ready to install' };
+    // Count the attempt before quitting: if the till starts again on the old version, the install failed.
+    const previous = this.installAttempt();
+    const attempt: InstallAttempt = {
+      version,
+      count: previous && previous.version === version ? previous.count + 1 : 1,
+      lastAt: new Date(this.now()).toISOString(),
+    };
+    setMeta(this.db, 'update_attempt', JSON.stringify(attempt));
+    audit(this.db, trigger === 'auto' ? 'pos.update_auto_install' : 'pos.update_install', this.auth.current()?.staffId ?? null, {
+      version,
+      from: this.options.appVersion ?? '0.0.0',
+      attempt: attempt.count,
+    });
     const result = await this.updater.installReady(() => {
       this.backups.backup(this.db);
     });
-    if (result.ok) {
-      audit(this.db, 'pos.update_install', this.auth.current()?.staffId ?? null, {
-        version: this.updater.state().availableVersion,
-      });
+    if (!result.ok) {
+      audit(this.db, 'pos.update_failed', null, { version, message: result.message });
     }
     return result;
+  }
+
+  /** On start-up: if an install was started, record whether it worked. */
+  private noteStartAfterUpdate(): void {
+    const attempt = this.installAttempt();
+    if (!attempt) return;
+    const current = this.options.appVersion ?? '0.0.0';
+    if (!isNewerVersion(attempt.version, current)) {
+      audit(this.db, 'pos.updated', null, { version: current, attempts: attempt.count });
+      setMeta(this.db, 'update_attempt', null);
+      setMeta(this.db, 'update_postponed', null);
+      setMeta(this.db, 'update_ready', null);
+    } else {
+      audit(this.db, 'pos.update_failed', null, { version: attempt.version, stillOn: current, attempts: attempt.count });
+    }
+  }
+
+  private installAttempt(): InstallAttempt | null {
+    return parseJson<InstallAttempt>(getMeta(this.db, 'update_attempt'));
+  }
+
+  /** When this version was first downloaded and verified (the 3-day postpone limit counts from here). */
+  private readyInfo(version: string): { version: string; since: string } {
+    const saved = parseJson<{ version: string; since: string }>(getMeta(this.db, 'update_ready'));
+    if (saved && saved.version === version) return saved;
+    const fresh = { version, since: new Date(this.now()).toISOString() };
+    setMeta(this.db, 'update_ready', JSON.stringify(fresh));
+    return fresh;
+  }
+
+  private postponedUntil(version: string): number | null {
+    const saved = parseJson<{ version: string; until: string }>(getMeta(this.db, 'update_postponed'));
+    return saved && saved.version === version ? Date.parse(saved.until) : null;
+  }
+
+  private policyInput() {
+    const update = this.updater.state();
+    const version = update.status === 'READY' ? update.availableVersion : null;
+    return {
+      ready: update.status === 'READY',
+      version,
+      mandatory: update.mandatory,
+      now: this.now(),
+      openOrders: this.orderService.listOpen().length,
+      shiftOpen: this.shiftService.current() !== null,
+      idleSeconds: this.options.idleSeconds?.() ?? 0,
+      localHour: hourIn(this.menus.settings()?.timeZone ?? 'UTC', this.now()),
+      postponedUntil: version ? this.postponedUntil(version) : null,
+      attempt: this.installAttempt(),
+    };
+  }
+
+  /** Works out what a downloaded update is waiting for, for the screen and the tick. */
+  private refreshUpdateSchedule(): void {
+    const update = this.updater.state();
+    if (update.status !== 'READY' || !update.availableVersion) {
+      this.updater.setSchedule({ waitingFor: null, postponedUntil: null, canPostponeUntil: null, failedAttempts: 0 });
+      return;
+    }
+    const version = update.availableVersion;
+    const ready = this.readyInfo(version);
+    const input = this.policyInput();
+    const decision = decideAutoInstall(input);
+    const until = nextPostponeUntil({
+      mandatory: update.mandatory,
+      now: input.now,
+      readySince: Date.parse(ready.since),
+      postponedUntil: input.postponedUntil,
+    });
+    this.updater.setSchedule({
+      waitingFor: decision.install ? null : decision.waitingFor,
+      postponedUntil: input.postponedUntil && input.postponedUntil > input.now ? new Date(input.postponedUntil).toISOString() : null,
+      canPostponeUntil: until === null ? null : new Date(until).toISOString(),
+      failedAttempts: input.attempt && input.attempt.version === version ? input.attempt.count : 0,
+    });
+  }
+
+  private updateState() {
+    this.refreshUpdateSchedule();
+    return this.updater.state();
   }
 
   /** Pulls menu changes only. Runs every 30 seconds while online, so a price change reaches the till within a minute. */
@@ -1314,4 +1459,13 @@ function describe(error: unknown): string {
   if (error instanceof CloudUnreachableError) return 'Cannot reach DineFlow Cloud. Check the internet connection.';
   if (error instanceof CloudRequestError) return error.message;
   return error instanceof Error ? error.message : String(error);
+}
+
+function parseJson<T>(text: string | null): T | null {
+  if (!text) return null;
+  try {
+    return JSON.parse(text) as T;
+  } catch {
+    return null;
+  }
 }

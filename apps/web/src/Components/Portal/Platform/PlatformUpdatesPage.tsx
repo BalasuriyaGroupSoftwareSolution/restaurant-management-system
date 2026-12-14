@@ -16,13 +16,19 @@ interface FleetTill {
   status: string;
   appVersion: string | null;
   lastSeenAt: string | null;
+  /** Whether this till is in the newest release's rollout share. */
+  offeredLatest: boolean;
 }
 
 interface ReleasesResponse {
   releases: PosReleaseSummary[];
   latestVersion: string | null;
+  latestRolloutPercent: number | null;
   tills: FleetTill[];
 }
+
+/** Staged rollout steps offered on the page (0% pauses a release). */
+const ROLLOUT_STEPS = [0, 10, 25, 50, 100];
 
 /**
  * Platform > POS updates: publish new Windows POS installer releases for
@@ -44,6 +50,7 @@ export const PlatformUpdatesPage = () => {
     sizeBytes: '',
     releaseNotes: '',
     mandatory: false,
+    rolloutPercent: '10',
   });
 
   useEffect(() => {
@@ -69,9 +76,24 @@ export const PlatformUpdatesPage = () => {
         sizeBytes: form.sizeBytes.trim() ? Number(form.sizeBytes) : undefined,
         releaseNotes: form.releaseNotes.trim() || undefined,
         mandatory: form.mandatory,
+        rolloutPercent: Number(form.rolloutPercent),
       });
-      setForm({ version: '', fileName: '', downloadUrl: '', sha512: '', sha256: '', sizeBytes: '', releaseNotes: '', mandatory: false });
-      setNotice('POS release published. Tills will download and verify it automatically on their next check-in.');
+      setForm({ version: '', fileName: '', downloadUrl: '', sha512: '', sha256: '', sizeBytes: '', releaseNotes: '', mandatory: false, rolloutPercent: '10' });
+      setNotice(
+        `POS release published to ${form.rolloutPercent}% of tills. They download it on their next check-in and install it by themselves when the till is free.`,
+      );
+      setTick((t) => t + 1);
+    } catch (e) {
+      setError(errorText(e));
+    }
+  };
+
+  const setRollout = async (r: PosReleaseSummary, rolloutPercent: number) => {
+    setError(null);
+    setNotice(null);
+    try {
+      await dfApi('patch', `/platform/pos-releases/${r.id}`, null, { rolloutPercent });
+      setNotice(`v${r.version} now goes to ${rolloutPercent}% of tills.`);
       setTick((t) => t + 1);
     } catch (e) {
       setError(errorText(e));
@@ -104,10 +126,19 @@ export const PlatformUpdatesPage = () => {
       <div className="card">
         <h3>POS auto-update feed</h3>
         <p>
-          Tills automatically check <code>{API_URL}/pos-updates/latest</code> on every check-in, download the Windows installer in the
-          background, verify its SHA-512 checksum, and let managers click <strong>Install & restart</strong> between orders.
+          Tills check <code>{API_URL}/pos-updates/latest</code> on every check-in, download the Windows installer in the background and
+          verify its SHA-512 checksum. Then each till installs it by itself and restarts when it is free: no open orders, nobody has touched
+          it for 15 minutes, and its shift is closed (or it is between 2 and 5 am). A manager can install at once, or postpone a normal
+          update for up to 3 days.
         </p>
-        <p className="muted">Latest active release: {data?.latestVersion ? `v${data.latestVersion}` : 'None published yet'}</p>
+        <p>
+          <strong>Roll out in steps.</strong> Publish to 10% of tills, watch the table below for a day, then raise it to 50% and 100%. If
+          something is wrong, set it to 0% or deactivate it: tills that have not installed it yet stay on the previous version.
+        </p>
+        <p className="muted">
+          Newest active release:{' '}
+          {data?.latestVersion ? `v${data.latestVersion} (${data.latestRolloutPercent ?? 100}% of tills)` : 'None published yet'}
+        </p>
       </div>
 
       {isSuper && (
@@ -157,6 +188,16 @@ export const PlatformUpdatesPage = () => {
               Release notes
               <input value={form.releaseNotes} maxLength={2000} placeholder="Bug fixes and speed improvements" onChange={(e) => setForm({ ...form, releaseNotes: e.target.value })} />
             </label>
+            <label>
+              Send to
+              <select value={form.rolloutPercent} onChange={(e) => setForm({ ...form, rolloutPercent: e.target.value })}>
+                {ROLLOUT_STEPS.map((p) => (
+                  <option key={p} value={String(p)}>
+                    {p}% of tills
+                  </option>
+                ))}
+              </select>
+            </label>
             <label style={{ flexDirection: 'row', alignItems: 'center', gap: '0.4rem' }}>
               <input type="checkbox" checked={form.mandatory} onChange={(e) => setForm({ ...form, mandatory: e.target.checked })} />
               Mandatory
@@ -182,6 +223,7 @@ export const PlatformUpdatesPage = () => {
               <th>File</th>
               <th>Published</th>
               <th>Mandatory</th>
+              <th>Rollout</th>
               <th>Active</th>
               <th>Notes</th>
               <th />
@@ -200,6 +242,25 @@ export const PlatformUpdatesPage = () => {
                 </td>
                 <td>{dayTime(r.publishedAt)}</td>
                 <td>{r.mandatory ? 'Yes' : 'No'}</td>
+                <td>
+                  {isSuper ? (
+                    <select
+                      aria-label={`Rollout for v${r.version}`}
+                      value={String(r.rolloutPercent)}
+                      onChange={(e) => void setRollout(r, Number(e.target.value))}
+                    >
+                      {[...new Set([...ROLLOUT_STEPS, r.rolloutPercent])]
+                        .sort((a, b) => a - b)
+                        .map((p) => (
+                          <option key={p} value={String(p)}>
+                            {p}%
+                          </option>
+                        ))}
+                    </select>
+                  ) : (
+                    `${r.rolloutPercent}%`
+                  )}
+                </td>
                 <td>{r.active ? 'Active' : 'Inactive'}</td>
                 <td>{r.releaseNotes ?? ''}</td>
                 <td>
@@ -213,7 +274,7 @@ export const PlatformUpdatesPage = () => {
             ))}
             {data && data.releases.length === 0 && (
               <tr>
-                <td colSpan={7}>No POS releases published yet.</td>
+                <td colSpan={8}>No POS releases published yet.</td>
               </tr>
             )}
           </tbody>
@@ -235,6 +296,11 @@ export const PlatformUpdatesPage = () => {
           <tbody>
             {(data?.tills ?? []).map((t) => {
               const outdated = data?.latestVersion && t.appVersion && t.appVersion !== data.latestVersion;
+              const note = !outdated
+                ? null
+                : t.offeredLatest
+                  ? ` (installing v${data?.latestVersion} when the till is free)`
+                  : ` (not in the v${data?.latestVersion} rollout yet)`;
               return (
                 <tr key={t.id}>
                   <td>{t.tenantName}</td>
@@ -244,7 +310,7 @@ export const PlatformUpdatesPage = () => {
                   <td>{t.status}</td>
                   <td>
                     {t.appVersion ? `v${t.appVersion}` : 'Not reported yet'}
-                    {outdated ? <span className="muted"> (update to v{data?.latestVersion} available)</span> : null}
+                    {note ? <span className="muted">{note}</span> : null}
                   </td>
                   <td>{dayTime(t.lastSeenAt)}</td>
                 </tr>

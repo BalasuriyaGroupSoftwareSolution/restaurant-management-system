@@ -104,9 +104,11 @@ export class CloudClient {
     return this.request<TerminalMe>(`${creds.apiUrl}/terminals/me`, { headers }, true);
   }
 
-  async latestUpdate(apiUrl: string): Promise<PosUpdateManifest | null> {
+  /** The newest POS release offered to this till (the till id decides staged rollouts). */
+  async latestUpdate(apiUrl: string, terminalId?: string | null): Promise<PosUpdateManifest | null> {
+    const query = terminalId ? `?terminal=${encodeURIComponent(terminalId)}` : '';
     try {
-      return await this.request<PosUpdateManifest | null>(`${apiUrl}/pos-updates/latest`, {});
+      return await this.request<PosUpdateManifest | null>(`${apiUrl}/pos-updates/latest${query}`, {});
     } catch (error) {
       if (error instanceof CloudRequestError && error.status === 404) return null;
       throw error;

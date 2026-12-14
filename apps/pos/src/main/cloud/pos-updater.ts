@@ -52,12 +52,21 @@ export interface PosUpdaterOptions {
   now?: () => number;
   launchInstaller?: (installerPath: string) => void;
   quitApp?: () => void;
+  /** Extra check before an installer may run (the Windows publisher check). Returns null if OK, else the reason. */
+  verifyInstaller?: (installerPath: string) => Promise<string | null>;
 }
 
 /**
- * Checks DineFlow Cloud for a newer POS Windows installer, downloads and
- * verifies its SHA-512 / SHA-256 checksum in the background, and only launches
- * the silent NSIS upgrade when the operator confirms (never mid-order).
+ * NSIS switches for a silent upgrade: /S = no windows, --updated = this is an
+ * update (skip the uninstall pages, keep data), --force-run = start DineFlow POS
+ * again when the install is done.
+ */
+export const SILENT_UPDATE_ARGS = ['/S', '--updated', '--force-run'] as const;
+
+/**
+ * Checks DineFlow Cloud for a newer POS Windows installer, downloads it in the
+ * background and verifies its SHA-512 / SHA-256 checksum and publisher. Running
+ * it is decided elsewhere (PosService + update-policy: never mid-order).
  */
 export class PosUpdater {
   private current: PosUpdateState = {
@@ -68,6 +77,10 @@ export class PosUpdater {
     downloadedFile: null,
     checkedAt: null,
     error: null,
+    waitingFor: null,
+    postponedUntil: null,
+    canPostponeUntil: null,
+    failedAttempts: 0,
   };
   private latestManifest: PosUpdateManifest | null = null;
   private inflight: Promise<ActionResult> | null = null;
@@ -83,22 +96,24 @@ export class PosUpdater {
     return { ...this.current };
   }
 
-  async checkAndDownload(apiUrl: string): Promise<ActionResult> {
+  async checkAndDownload(apiUrl: string, terminalId?: string | null): Promise<ActionResult> {
     if (this.inflight) return this.inflight;
-    this.inflight = this.doCheckAndDownload(apiUrl).finally(() => {
+    this.inflight = this.doCheckAndDownload(apiUrl, terminalId ?? null).finally(() => {
       this.inflight = null;
     });
     return this.inflight;
   }
 
-  private async doCheckAndDownload(apiUrl: string): Promise<ActionResult> {
-    this.current = { ...this.current, status: 'CHECKING', error: null };
+  private async doCheckAndDownload(apiUrl: string, terminalId: string | null): Promise<ActionResult> {
+    // Keep a downloaded update showing as READY while checking again.
+    if (this.current.status !== 'READY') this.current = { ...this.current, status: 'CHECKING', error: null };
     try {
-      const manifest = await this.options.cloud.latestUpdate(apiUrl);
+      const manifest = await this.options.cloud.latestUpdate(apiUrl, terminalId);
       const checkedAt = new Date(this.now()).toISOString();
       if (!manifest || !isNewerVersion(manifest.version, this.options.currentVersion)) {
         this.latestManifest = null;
         this.current = {
+          ...this.current,
           status: 'UP_TO_DATE',
           availableVersion: null,
           releaseNotes: null,
@@ -119,7 +134,9 @@ export class PosUpdater {
       const targetPath = join(this.options.updateDir, safeName);
 
       if (await verifyInstallerChecksums(targetPath, manifest.sha512, manifest.sha256)) {
+        await this.checkPublisher(targetPath);
         this.current = {
+          ...this.current,
           status: 'READY',
           availableVersion: manifest.version,
           releaseNotes: manifest.releaseNotes,
@@ -132,6 +149,7 @@ export class PosUpdater {
       }
 
       this.current = {
+        ...this.current,
         status: 'DOWNLOADING',
         availableVersion: manifest.version,
         releaseNotes: manifest.releaseNotes,
@@ -156,10 +174,17 @@ export class PosUpdater {
         rmSync(partPath, { force: true });
         throw new Error('Downloaded update failed checksum verification');
       }
+      try {
+        await this.checkPublisher(partPath);
+      } catch (error) {
+        rmSync(partPath, { force: true });
+        throw error;
+      }
       rmSync(targetPath, { force: true });
       renameSync(partPath, targetPath);
 
       this.current = {
+        ...this.current,
         status: 'READY',
         availableVersion: manifest.version,
         releaseNotes: manifest.releaseNotes,
@@ -181,6 +206,19 @@ export class PosUpdater {
     }
   }
 
+  private async checkPublisher(filePath: string): Promise<void> {
+    const problem = this.options.verifyInstaller ? await this.options.verifyInstaller(filePath) : null;
+    if (problem) {
+      rmSync(filePath, { force: true });
+      throw new Error(problem);
+    }
+  }
+
+  /** Lets PosService add the auto-install details (waiting for, postponed until) to the state. */
+  setSchedule(schedule: Pick<PosUpdateState, 'waitingFor' | 'postponedUntil' | 'canPostponeUntil' | 'failedAttempts'>): void {
+    this.current = { ...this.current, ...schedule };
+  }
+
   async installReady(beforeQuitBackup: () => void): Promise<ActionResult> {
     if (this.current.status !== 'READY' || !this.current.downloadedFile || !this.latestManifest) {
       return { ok: false, message: 'No downloaded update is ready to install' };
@@ -194,11 +232,18 @@ export class PosUpdater {
       this.current = { ...this.current, status: 'ERROR', error: 'Update file failed checksum verification' };
       return { ok: false, message: 'Update file failed checksum verification' };
     }
+    try {
+      await this.checkPublisher(this.current.downloadedFile);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      this.current = { ...this.current, status: 'ERROR', downloadedFile: null, error: message };
+      return { ok: false, message };
+    }
     beforeQuitBackup();
     const launch =
       this.options.launchInstaller ??
       ((exePath: string) => {
-        const child = spawn(exePath, ['/S'], { detached: true, stdio: 'ignore' });
+        const child = spawn(exePath, [...SILENT_UPDATE_ARGS], { detached: true, stdio: 'ignore', windowsHide: true });
         child.unref();
       });
     launch(this.current.downloadedFile);

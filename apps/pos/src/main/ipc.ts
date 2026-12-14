@@ -401,4 +401,10 @@ export function registerIpc(ipcMain: IpcMain, pos: () => PosService, appUrl: () 
     }
     return pos().installUpdate();
   });
+  handle(IpcChannel.UPDATE_POSTPONE, () => {
+    if (!pos().pin.can('settings.manage')) {
+      return { ok: false, message: 'Only a manager with settings permission can postpone an update' };
+    }
+    return pos().postponeUpdate();
+  });
 }

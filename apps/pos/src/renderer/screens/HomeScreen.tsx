@@ -24,6 +24,21 @@ const BLOCK_TEXT: Record<SellBlock, string> = {
 
 type Page = 'orders' | 'kitchen' | 'settings';
 
+/** What a downloaded update is waiting for, in words for the manager. */
+const UPDATE_WAIT_TEXT: Record<NonNullable<PosState['update']['waitingFor']>, string> = {
+  NOT_READY: 'It is still being checked.',
+  FAILED_TOO_OFTEN: 'It failed to install 3 times, so the till stopped trying. Ask DineFlow support, or press Install now to try again.',
+  RETRY_LATER: 'The last install did not finish. The till will try again in a little while.',
+  POSTPONED: 'A manager postponed it.',
+  OPEN_ORDERS: 'It installs by itself once every open order on this till is paid or closed.',
+  IN_USE: 'It installs by itself after nobody has used this till for 15 minutes.',
+  SHIFT_OPEN: 'It installs by itself after the shift is closed (or between 2 and 5 am).',
+};
+
+function shortTime(iso: string): string {
+  return new Date(iso).toLocaleString(undefined, { weekday: 'short', hour: '2-digit', minute: '2-digit' });
+}
+
 /**
  * The till's home: sidebar on the left, status header on top, and the chosen
  * page (orders, kitchen or till settings) in the middle.
@@ -127,23 +142,41 @@ export function HomeScreen({ state }: { state: PosState }) {
             <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-blue-50 p-4 text-blue-950">
               <div className="min-w-0 flex-1">
                 <p className="font-bold">
-                  DineFlow POS v{state.update.availableVersion} is downloaded and ready to install
-                  {state.update.mandatory ? ' (required)' : ''}.
+                  DineFlow POS v{state.update.availableVersion} is downloaded{state.update.mandatory ? ' (required update)' : ''}.
+                </p>
+                <p className="text-sm text-blue-800">
+                  {state.update.waitingFor === 'POSTPONED' && state.update.postponedUntil
+                    ? `Postponed until ${shortTime(state.update.postponedUntil)}. Then it installs by itself when the till is free.`
+                    : state.update.waitingFor
+                      ? UPDATE_WAIT_TEXT[state.update.waitingFor]
+                      : 'Installing now. The till restarts in about a minute.'}{' '}
+                  Nothing is lost: a backup is taken first.
                 </p>
                 {state.update.releaseNotes && <p className="text-sm text-blue-800">{state.update.releaseNotes}</p>}
               </div>
               {session.permissions.includes('settings.manage') && (
-                <button
-                  type="button"
-                  className="df-btn df-btn-primary h-10"
-                  onClick={() => {
-                    if (window.confirm(`Install DineFlow POS v${state.update.availableVersion} and restart this till? A backup is taken first.`)) {
-                      void act(() => window.dineflow.updates.install(), 'Starting update...');
-                    }
-                  }}
-                >
-                  Install & restart
-                </button>
+                <div className="flex gap-2">
+                  {state.update.canPostponeUntil && (
+                    <button
+                      type="button"
+                      className="df-btn df-btn-outline h-10"
+                      onClick={() => void act(() => window.dineflow.updates.postpone(), `Update postponed until ${shortTime(state.update.canPostponeUntil!)}`)}
+                    >
+                      Postpone
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="df-btn df-btn-primary h-10"
+                    onClick={() => {
+                      if (window.confirm(`Install DineFlow POS v${state.update.availableVersion} now and restart this till? A backup is taken first.`)) {
+                        void act(() => window.dineflow.updates.install(), 'Starting update...');
+                      }
+                    }}
+                  >
+                    Install now
+                  </button>
+                </div>
               )}
             </div>
           )}
