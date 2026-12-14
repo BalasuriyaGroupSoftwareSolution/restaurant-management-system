@@ -42,6 +42,7 @@ import { FinanceModule } from './finance/finance.module.js';
 import { OrderingModule } from './ordering/ordering.module.js';
 import { InsightModule } from './insight/insight.module.js';
 import { FeedbackModule } from './feedback/feedback.module.js';
+import { MarketingModule } from './marketing/marketing.module.js';
 import { PromotionsModule } from './promotions/promotions.module.js';
 import { RequestContextMiddleware } from './common/request-context.middleware.js';
 import { EnrichContextGuard } from './common/enrich-context.guard.js';
@@ -94,6 +95,7 @@ import { HealthModule } from './health/health.module.js';
     OrderingModule,
     InsightModule,
     FeedbackModule,
+    MarketingModule,
     PromotionsModule,
     SeedModule,
     StorageModule,

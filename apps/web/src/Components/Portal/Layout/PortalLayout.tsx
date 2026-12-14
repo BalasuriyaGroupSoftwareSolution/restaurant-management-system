@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link, NavLink, Outlet, useLocation } from 'react-router-dom';
-import { BadgePercent, BarChart3, BookOpen, Boxes, Building2, ChevronDown, Contact, CreditCard, Database, Download, FileText, HeartHandshake, LayoutDashboard, LogOut, Menu as MenuIcon, Monitor, Plus, Receipt, Settings, ShieldCheck, Store, Tags, TicketPercent, Users, UtensilsCrossed, type LucideIcon, UsersRound, Lightbulb, Award, Ticket, Blocks, Inbox, Gift, ShieldAlert, Briefcase, ChefHat, LayoutGrid, CalendarCheck, Truck, Percent, Clock, Wallet, Globe, Bike, LineChart, MessageSquareHeart } from 'lucide-react';
+import { BadgePercent, BarChart3, BookOpen, Boxes, Building2, ChevronDown, Contact, CreditCard, Database, Download, FileText, HeartHandshake, LayoutDashboard, LogOut, Menu as MenuIcon, Monitor, Plus, Receipt, Settings, ShieldCheck, Store, Tags, TicketPercent, Users, UtensilsCrossed, type LucideIcon, UsersRound, Lightbulb, Award, Ticket, Blocks, Inbox, Gift, ShieldAlert, Briefcase, ChefHat, LayoutGrid, CalendarCheck, Truck, Percent, Clock, Wallet, Globe, Bike, LineChart, MessageSquareHeart, Megaphone } from 'lucide-react';
 import { useAuth } from '../../../Context/useAuth';
 import { Avatar } from '../../Common/Avatar/Avatar';
 import { PORTAL_ROUTES } from '../Routes/definitions/portal-routes.def';
@@ -45,6 +45,7 @@ const NAV: NavGroup[] = [
       { to: PORTAL_ROUTES.PROMOTION_NEW, label: 'Create promotion', icon: Plus },
       { to: PORTAL_ROUTES.PROMOTION_SUGGESTIONS, label: 'Offer suggestions', icon: Lightbulb },
       { to: PORTAL_ROUTES.PROMOTION_COUPONS, label: 'Coupons', icon: Ticket },
+      { to: PORTAL_ROUTES.MARKETING, label: 'Marketing', icon: Megaphone },
     ],
   },
   {

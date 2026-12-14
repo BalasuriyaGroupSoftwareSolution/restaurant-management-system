@@ -36,6 +36,7 @@ import { AddFinance1797420000000 } from './1797420000000-AddFinance.js';
 import { AddOrdering1797430000000 } from './1797430000000-AddOrdering.js';
 import { LeaveRequests1797440000000 } from './1797440000000-LeaveRequests.js';
 import { RegionsAndFeedback1797450000000 } from './1797450000000-RegionsAndFeedback.js';
+import { MarketingCampaigns1797460000000 } from './1797460000000-MarketingCampaigns.js';
 
 /**
  * Every migration, oldest first. When you generate a migration, add it here.
@@ -81,4 +82,5 @@ export const MIGRATIONS = [
   AddOrdering1797430000000,
   LeaveRequests1797440000000,
   RegionsAndFeedback1797450000000,
+  MarketingCampaigns1797460000000,
 ];

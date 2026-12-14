@@ -16,4 +16,6 @@ export const WEBSITE_ROUTES = {
   WAITER: 'waiter',
   /** A guest's feedback form for a branch; ?r= carries the receipt number from the QR code. */
   FEEDBACK: 'feedback/:slug/:branch',
+  /** Stop marketing emails; the token is in the link's #t=. */
+  UNSUBSCRIBE: 'unsubscribe',
 } as const;

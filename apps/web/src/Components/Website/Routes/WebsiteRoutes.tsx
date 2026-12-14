@@ -8,6 +8,7 @@ import { TrackPage } from '../Ordering/TrackPage';
 import { KioskPage } from '../Ordering/KioskPage';
 import { WaiterPage } from '../Ordering/WaiterPage';
 import { FeedbackFormPage } from '../Feedback/FeedbackFormPage';
+import { UnsubscribePage } from '../Unsubscribe/UnsubscribePage';
 import { portalHref } from '../portal-link';
 import { WEBSITE_ROUTES } from './definitions/website-routes.def';
 
@@ -47,6 +48,7 @@ export function WebsiteRoutes() {
       <Route path={WEBSITE_ROUTES.KIOSK} element={<KioskPage />} />
       <Route path={WEBSITE_ROUTES.WAITER} element={<WaiterPage />} />
       <Route path={WEBSITE_ROUTES.FEEDBACK} element={<FeedbackFormPage />} />
+      <Route path={WEBSITE_ROUTES.UNSUBSCRIBE} element={<UnsubscribePage />} />
       {TO_PORTAL.map((p) => (
         <Route key={p} path={p} element={<ToPortal path={p} />} />
       ))}
