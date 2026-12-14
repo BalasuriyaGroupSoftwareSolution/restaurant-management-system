@@ -28,6 +28,7 @@ import { AddVoucherToPoints1797340000000 } from './1797340000000-AddVoucherToPoi
 import { AddKitchenStations1797350000000 } from './1797350000000-AddKitchenStations.js';
 import { AddFloorPlansAndTables1797360000000 } from './1797360000000-AddFloorPlansAndTables.js';
 import { AddReservations1797370000000 } from './1797370000000-AddReservations.js';
+import { AddPurchasing1797380000000 } from './1797380000000-AddPurchasing.js';
 
 /**
  * Every migration, oldest first. When you generate a migration, add it here.
@@ -65,4 +66,5 @@ export const MIGRATIONS = [
   AddKitchenStations1797350000000,
   AddFloorPlansAndTables1797360000000,
   AddReservations1797370000000,
+  AddPurchasing1797380000000,
 ];

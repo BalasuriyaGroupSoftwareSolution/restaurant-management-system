@@ -43,6 +43,10 @@ export class StockMovementEntity extends TenantOwnedEntity {
   @Column({ type: 'varchar', length: ID_LENGTH, nullable: true })
   stockCountId!: string | null;
 
+  /** The purchase order a delivery was received against (purchasing module). */
+  @Column({ type: 'varchar', length: ID_LENGTH, nullable: true })
+  purchaseOrderId!: string | null;
+
   @Column({ type: 'varchar', length: 300, nullable: true })
   reason!: string | null;
 

@@ -284,7 +284,7 @@ export class StockService {
     branchId: string,
     stockItemId: string,
     milli: number,
-    p: { type: StockMovementType; reason: string | null; by: string; unitCostMinor?: number | null; salesOrderId?: string; stockCountId?: string; at?: Date },
+    p: { type: StockMovementType; reason: string | null; by: string; unitCostMinor?: number | null; salesOrderId?: string; stockCountId?: string; purchaseOrderId?: string; at?: Date },
   ): Promise<void> {
     await m.insert(StockMovementEntity, {
       id: generateShortId(),
@@ -296,6 +296,7 @@ export class StockService {
       unitCostMinor: p.unitCostMinor ?? null,
       salesOrderId: p.salesOrderId ?? null,
       stockCountId: p.stockCountId ?? null,
+      purchaseOrderId: p.purchaseOrderId ?? null,
       reason: p.reason,
       by: p.by,
       at: p.at ?? new Date(),
@@ -305,6 +306,22 @@ export class StockService {
       `UPDATE stock_level SET "quantityMilli" = "quantityMilli" + $4, "updatedAt" = now() WHERE "tenantId" = $1 AND "branchId" = $2 AND "stockItemId" = $3`,
       [tenantId, branchId, stockItemId, milli],
     );
+  }
+
+  /**
+   * Goods received against a purchase order (purchasing module), inside the
+   * caller's transaction: a RECEIVE movement, and the item's cost becomes the
+   * weighted average of the stock already in all branches and the delivery.
+   */
+  async receivePurchase(m: EntityManager, tenantId: string, branchId: string, stockItemId: string, milli: number, unitCostMinor: number, by: string, purchaseOrderId: string, reason: string): Promise<void> {
+    if (milli <= 0) throw new BadRequestException('A delivery must be more than 0');
+    const item = await m.findOne(StockItemEntity, { where: { tenantId, id: stockItemId }, lock: { mode: 'pessimistic_write' } });
+    if (!item) throw new NotFoundException('Stock item not found');
+    const [row] = (await m.query(`SELECT coalesce(sum(greatest("quantityMilli", 0)), 0) AS q FROM stock_level WHERE "tenantId" = $1 AND "stockItemId" = $2`, [tenantId, stockItemId])) as { q: string }[];
+    const onHand = Number(row?.q ?? 0);
+    const cost = item.unitCostMinor === null || onHand === 0 ? unitCostMinor : Math.round((onHand * item.unitCostMinor + milli * unitCostMinor) / (onHand + milli));
+    await m.update(StockItemEntity, { tenantId, id: stockItemId }, { unitCostMinor: cost });
+    await this.apply(m, tenantId, branchId, stockItemId, milli, { type: StockMovementType.Receive, reason, by, unitCostMinor, purchaseOrderId });
   }
 
   private async ensureLevel(m: EntityManager, tenantId: string, branchId: string, stockItemId: string): Promise<void> {
