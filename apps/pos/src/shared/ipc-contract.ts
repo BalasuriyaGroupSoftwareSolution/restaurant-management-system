@@ -95,6 +95,8 @@ export const IpcChannel = {
   HUB_CONNECT: 'pos:hub-connect',
   HUB_DISCONNECT: 'pos:hub-disconnect',
   HUB_CLOUD: 'pos:hub-cloud',
+  ATTENDANCE_STATUS: 'pos:attendance-status',
+  ATTENDANCE_CLOCK: 'pos:attendance-clock',
 } as const;
 export type IpcChannel = (typeof IpcChannel)[keyof typeof IpcChannel];
 
@@ -214,6 +216,17 @@ export type CustomerSaveResult = { ok: true; customer: CustomerRecord; synced: b
 
 export type ActionResult = { ok: true } | { ok: false; message: string };
 
+/** Someone clocked in on this till. */
+export interface OnShiftEntry {
+  staffId: string;
+  displayName: string;
+  clockInAt: string;
+}
+
+export type ClockResult =
+  | { ok: true; action: 'IN' | 'OUT'; displayName: string; at: string; minutes?: number; note?: string }
+  | { ok: false; message: string };
+
 /** The API exposed on window.dineflow by the preload script. */
 export interface DineflowBridge {
   getState(): Promise<PosState>;
@@ -251,6 +264,12 @@ export interface DineflowBridge {
     disconnect(): Promise<ActionResult>;
     /** Also send kitchen tickets through DineFlow Cloud, for screens paired in the portal. */
     setCloud(enabled: boolean): Promise<ActionResult>;
+  };
+  attendance: {
+    /** Whether the plan has attendance, and who is clocked in on this till. */
+    status(): Promise<{ enabled: boolean; onShift: OnShiftEntry[] }>;
+    /** Clocks the person in, or out if they are in. Needs their PIN; does not sign them in. */
+    clock(staffId: string, pin: string): Promise<ClockResult>;
   };
   orders: {
     listOpen(): Promise<OrderSummary[]>;

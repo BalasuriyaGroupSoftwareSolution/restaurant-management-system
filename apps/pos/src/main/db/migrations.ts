@@ -377,4 +377,21 @@ export const POS_MIGRATIONS: readonly PosMigration[] = [
       CREATE INDEX idx_voucher_sales_shift ON voucher_sales(shift_id, status);
     `,
   },
+  {
+    id: 13,
+    name: 'attendance',
+    sql: `
+      -- Clock in and out on this till (works offline). Each change goes to
+      -- the outbox as attendance.updated with a rising version; a manager's
+      -- correction in the dashboard wins over the till.
+      CREATE TABLE attendance (
+        id            TEXT PRIMARY KEY,
+        staff_id      TEXT NOT NULL,
+        clock_in_at   TEXT NOT NULL,
+        clock_out_at  TEXT,
+        version       INTEGER NOT NULL DEFAULT 1
+      );
+      CREATE INDEX idx_attendance_open ON attendance(staff_id, clock_out_at);
+    `,
+  },
 ];

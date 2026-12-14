@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { PosState, StaffTile } from '../../shared/ipc-contract';
+import type { OnShiftEntry, PosState, StaffTile } from '../../shared/ipc-contract';
 import { usePos } from '../store';
 import { StatusBar } from './StatusBar';
 import { Notice, cn, initials } from '../ui';
@@ -13,11 +13,18 @@ export function SignInScreen({ state }: { state: PosState }) {
   const [chosen, setChosen] = useState<StaffTile | null>(null);
   const [pin, setPin] = useState('');
   const [message, setMessage] = useState<string | null>(null);
+  // Clock in and out (attendance): the same name and PIN, without signing in.
+  const [clockMode, setClockMode] = useState(false);
+  const [attendance, setAttendance] = useState<{ enabled: boolean; onShift: OnShiftEntry[] }>({ enabled: false, onShift: [] });
+  const [clocked, setClocked] = useState<string | null>(null);
 
   useEffect(() => {
     let live = true;
     void window.dineflow.listStaff().then((rows) => {
       if (live) setStaff(rows);
+    });
+    void window.dineflow.attendance.status().then((a) => {
+      if (live) setAttendance(a);
     });
     return () => {
       live = false;
@@ -31,6 +38,19 @@ export function SignInScreen({ state }: { state: PosState }) {
     const next = pin + key;
     setPin(next);
     if (next.length < 4) return;
+    if ((next.length === 4 || next.length === 8) && clockMode) {
+      setPin('');
+      const r = await window.dineflow.attendance.clock(chosen.id, next);
+      if (!r.ok) return setMessage(r.message);
+      const time = new Date(r.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      const hours = r.minutes !== undefined ? ` (${Math.floor(r.minutes / 60)}h ${r.minutes % 60}m)` : '';
+      setClocked(`${r.displayName} clocked ${r.action === 'IN' ? 'in' : 'out'} at ${time}${hours}.${r.note ? ` ${r.note}` : ''}`);
+      setMessage(null);
+      setChosen(null);
+      setClockMode(false);
+      setAttendance(await window.dineflow.attendance.status());
+      return;
+    }
     if (next.length === 4 || next.length === 8) {
       const result = await window.dineflow.signIn(chosen.id, next);
       if (result.ok) {
@@ -50,7 +70,12 @@ export function SignInScreen({ state }: { state: PosState }) {
       <StatusBar state={state} />
       <main className="flex min-h-0 flex-1 gap-8 p-8">
         <section className="flex-1 overflow-y-auto">
-          <h1 className="mb-4 text-2xl font-bold">Who is signing in?</h1>
+          <h1 className="mb-4 text-2xl font-bold">{clockMode ? 'Who is clocking in or out?' : 'Who is signing in?'}</h1>
+          {clocked && (
+            <div className="mb-4">
+              <Notice tone="green">{clocked}</Notice>
+            </div>
+          )}
           {staff.length === 0 && <p className="text-gray-500">No staff yet. Connect to the internet so the till can download them.</p>}
           <div className="grid grid-cols-3 gap-3">
             {staff.map((s) => (
@@ -73,12 +98,33 @@ export function SignInScreen({ state }: { state: PosState }) {
                   <span className="block truncate text-lg font-bold">{s.displayName}</span>
                   <span className="block text-sm opacity-70">{s.role}</span>
                   {s.lockedUntil && <span className="block text-sm text-red-500">Locked</span>}
+                  {attendance.onShift.some((o) => o.staffId === s.id) && <span className="block text-sm text-green-600">On shift</span>}
                 </span>
               </button>
             ))}
           </div>
         </section>
         <section className="df-card h-fit w-96 p-6">
+          {attendance.enabled && (
+            <div className="mb-4 grid grid-cols-2 gap-2" role="group" aria-label="What to do">
+              {[false, true].map((clock) => (
+                <button
+                  key={String(clock)}
+                  type="button"
+                  aria-pressed={clockMode === clock}
+                  onClick={() => {
+                    setClockMode(clock);
+                    setPin('');
+                    setMessage(null);
+                    setClocked(null);
+                  }}
+                  className={cn('h-12 rounded-xl border font-semibold', clockMode === clock ? 'border-ink bg-ink text-white' : 'border-gray-200 bg-white')}
+                >
+                  {clock ? 'Clock in or out' : 'Sign in'}
+                </button>
+              ))}
+            </div>
+          )}
           <p className="mb-3 text-center text-sm font-semibold text-gray-500">{chosen ? `PIN for ${chosen.displayName}` : 'Tap your name first'}</p>
           <div className="mb-4 h-14 rounded-xl bg-canvas text-center text-4xl leading-[3.5rem] tracking-[0.5em]">
             {'•'.repeat(pin.length)}

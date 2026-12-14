@@ -2,7 +2,7 @@ import { copyFileSync, rmSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { dirname, join } from 'node:path';
 import { POS_MAX_OFFLINE_HOURS } from '@dineflow/shared-types';
-import type { ActionResult, CustomerSummaryResult, HubStatus, PosState, SellBlock } from '../../shared/ipc-contract.js';
+import type { ActionResult, CustomerSummaryResult, HubStatus, OnShiftEntry, PosState, SellBlock } from '../../shared/ipc-contract.js';
 import { audit, getMeta, openPosDatabase, setMeta, type PosDatabase } from '../db/database.js';
 import { CloudClient, CloudRequestError, CloudUnreachableError, DeviceRevokedError, type CustomerInput, type DeviceCredentials } from '../cloud/cloud-client.js';
 import { PosUpdater } from '../cloud/pos-updater.js';
@@ -24,6 +24,7 @@ import { OutboxPusher } from '../cloud/outbox-push.js';
 import { POS_TAX_PACKS } from './tax-packs.js';
 import { OrderError, OrderService, type OrderContext } from './order-service.js';
 import { ShiftService } from './shift-service.js';
+import { AttendanceService } from './attendance.js';
 import { NoCardProvider, type CardProvider } from './card-provider.js';
 import { NetworkPrinter, NoPrinter, validPrinterConfig, type Printer, type PrinterConfig } from '../printing/printers.js';
 import { kitchenDoc, receiptDoc, shiftDoc, taxDocumentDoc, type PrintDoc } from '../printing/receipt.js';
@@ -882,6 +883,19 @@ export class PosService {
       if (error instanceof DeviceRevokedError) throw error;
     }
     await this.giftSales.clearAbandoned(creds);
+  }
+
+  // ---------- attendance ----------
+
+  get attendance(): AttendanceService {
+    return new AttendanceService(this.db, this.auth, this.now);
+  }
+
+  /** Clock in and out shows when the plan has attendance (or anyone is still clocked in). */
+  attendanceStatus(): { enabled: boolean; onShift: OnShiftEntry[] } {
+    const features = JSON.parse(getMeta(this.db, 'features') ?? 'null') as string[] | null;
+    const onShift = this.attendance.onShift();
+    return { enabled: !!features?.includes('hr.attendance') || onShift.length > 0, onShift };
   }
 
   // ---------- vouchers ----------

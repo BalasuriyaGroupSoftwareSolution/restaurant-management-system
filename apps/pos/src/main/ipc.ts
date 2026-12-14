@@ -372,6 +372,8 @@ export function registerIpc(ipcMain: IpcMain, pos: () => PosService, appUrl: () 
     if (typeof enabled !== 'boolean') throw new Error('Invalid input');
     return pos().setKitchenCloud(enabled);
   });
+  handle(IpcChannel.ATTENDANCE_STATUS, () => pos().attendanceStatus());
+  handle(IpcChannel.ATTENDANCE_CLOCK, (staffId, pin) => pos().attendance.clock(text(staffId, 40), text(pin, 8)));
   handle(IpcChannel.TABLES_PLANS, () => pos().floorPlans());
   handle(IpcChannel.TABLES_BOOKINGS, () => pos().reservations());
   handle(IpcChannel.KITCHEN_PRINTER_SET, (station, config) => pos().setKitchenPrinter(text(station, 40), obj(config)));

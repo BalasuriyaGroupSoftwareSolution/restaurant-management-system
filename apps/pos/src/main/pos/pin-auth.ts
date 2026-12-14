@@ -86,6 +86,16 @@ export class PinAuth {
     return { ok: true };
   }
 
+  /** Checks a PIN without signing in (clock in and out). Wrong PINs count towards the lock. */
+  async verifyPin(staffId: string, pin: string): Promise<{ ok: true; displayName: string } | { ok: false; message: string }> {
+    const checked = await this.checkPin(staffId, pin);
+    if (checked.ok) return { ok: true, displayName: checked.who.displayName };
+    const r = checked.result;
+    if (r.ok === false && r.reason === 'WRONG_PIN') return { ok: false, message: `Wrong PIN. ${r.attemptsLeft} tries left.` };
+    if (r.ok === false && r.reason === 'LOCKED') return { ok: false, message: 'That PIN is locked for now. Ask a manager.' };
+    return { ok: false, message: 'This person has no PIN yet. A manager sets it in the dashboard.' };
+  }
+
   private async checkPin(
     staffId: string,
     pin: string,

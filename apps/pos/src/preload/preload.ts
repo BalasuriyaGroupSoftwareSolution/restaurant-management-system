@@ -33,6 +33,10 @@ const bridge: DineflowBridge = {
     disconnect: () => ipcRenderer.invoke(IpcChannel.HUB_DISCONNECT),
     setCloud: (enabled) => ipcRenderer.invoke(IpcChannel.HUB_CLOUD, enabled),
   }),
+  attendance: Object.freeze({
+    status: () => ipcRenderer.invoke(IpcChannel.ATTENDANCE_STATUS),
+    clock: (staffId, pin) => ipcRenderer.invoke(IpcChannel.ATTENDANCE_CLOCK, staffId, pin),
+  }),
   orders: Object.freeze({
     listOpen: () => ipcRenderer.invoke(IpcChannel.ORDER_LIST_OPEN),
     floorPlans: () => ipcRenderer.invoke(IpcChannel.TABLES_PLANS),
