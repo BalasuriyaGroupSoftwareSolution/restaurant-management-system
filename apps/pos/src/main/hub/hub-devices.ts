@@ -4,7 +4,8 @@ import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto
 export interface HubDevice {
   id: string;
   name: string;
-  kind: 'KDS';
+  /** KDS = a kitchen screen; TILL = another till sending its tickets here. */
+  kind: 'KDS' | 'TILL';
   tokenHash: string;
   createdAt: string;
   lastSeenAt: string | null;
@@ -53,7 +54,7 @@ export class HubDevices {
   }
 
   /** Swaps a valid pairing code for a device token (shown once). */
-  pair(code: string, name: string): { token: string; device: HubDeviceView } {
+  pair(code: string, name: string, kind: HubDevice['kind'] = 'KDS'): { token: string; device: HubDeviceView } {
     const p = this.pairing;
     if (!p || p.expiresAt <= this.now() || p.triesLeft <= 0) {
       this.pairing = null;
@@ -66,9 +67,9 @@ export class HubDevices {
       throw new HubError(403, 'That code is not right');
     }
     this.pairing = null;
-    const cleanName = name.trim().slice(0, 40) || 'Kitchen screen';
+    const cleanName = name.trim().slice(0, 40) || (kind === 'TILL' ? 'Till' : 'Kitchen screen');
     const token = randomBytes(32).toString('base64url');
-    const device: HubDevice = { id: randomBytes(6).toString('hex'), name: cleanName, kind: 'KDS', tokenHash: hash(token), createdAt: new Date(this.now()).toISOString(), lastSeenAt: null };
+    const device: HubDevice = { id: randomBytes(6).toString('hex'), name: cleanName, kind, tokenHash: hash(token), createdAt: new Date(this.now()).toISOString(), lastSeenAt: null };
     this.store.save([...this.store.load(), device]);
     return { token, device: view(device) };
   }

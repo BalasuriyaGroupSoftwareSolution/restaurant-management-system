@@ -92,6 +92,8 @@ export const IpcChannel = {
   HUB_SET: 'pos:hub-set',
   HUB_PAIR: 'pos:hub-pair',
   HUB_REMOVE: 'pos:hub-remove',
+  HUB_CONNECT: 'pos:hub-connect',
+  HUB_DISCONNECT: 'pos:hub-disconnect',
 } as const;
 export type IpcChannel = (typeof IpcChannel)[keyof typeof IpcChannel];
 
@@ -243,6 +245,9 @@ export interface DineflowBridge {
     /** A six-digit code a screen types in within ten minutes. */
     pairingCode(): Promise<{ ok: true; code: string; expiresAt: string } | { ok: false; message: string }>;
     remove(deviceId: string): Promise<ActionResult>;
+    /** Send this till's kitchen tickets to another till that is the hub. */
+    connect(address: string, code: string): Promise<ActionResult>;
+    disconnect(): Promise<ActionResult>;
   };
   orders: {
     listOpen(): Promise<OrderSummary[]>;
@@ -338,5 +343,9 @@ export interface HubStatus {
   addresses: string[];
   error: string | null;
   pairingOpen: boolean;
-  devices: { id: string; name: string; kind: 'KDS'; createdAt: string; lastSeenAt: string | null }[];
+  devices: { id: string; name: string; kind: 'KDS' | 'TILL'; createdAt: string; lastSeenAt: string | null }[];
+  /** Ids of connected tills that sent tickets in the last two minutes. */
+  sending: string[];
+  /** Set when this till sends its tickets to another till's hub. */
+  forward: { url: string; lastOkAt: string | null; error: string | null } | null;
 }

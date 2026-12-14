@@ -11,11 +11,17 @@ export function HubSettings() {
   const [status, setStatus] = useState<HubStatus | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [code, setCode] = useState<{ code: string; expiresAt: string } | null>(null);
+  const [connect, setConnect] = useState({ address: '', code: '' });
 
   const load = useCallback(() => {
     void window.dineflow.hub.status().then(setStatus);
   }, []);
   useEffect(load, [load]);
+  // Keep "last sent" and the tills sending here fresh while the screen is open.
+  useEffect(() => {
+    const timer = setInterval(load, 5000);
+    return () => clearInterval(timer);
+  }, [load]);
 
   if (!status) return null;
   const address = (ip: string) => `http://${ip}:${status.port}/kds`;
@@ -75,7 +81,8 @@ export function HubSettings() {
               </span>
             )}
           </div>
-          <h4 className="font-bold">Connected screens</h4>
+          <p className="text-sm text-gray-600">Other tills in this branch can send their kitchen tickets here too: on the other till, under Send tickets to another till, type this till&apos;s address and a code.</p>
+          <h4 className="font-bold">Connected screens and tills</h4>
           {status.devices.length === 0 ? (
             <p className="text-gray-500">None yet.</p>
           ) : (
@@ -83,6 +90,7 @@ export function HubSettings() {
               {status.devices.map((d) => (
                 <li key={d.id} className="flex items-center gap-4 py-2">
                   <span className="font-semibold">{d.name}</span>
+                  <span className="text-sm">{d.kind === 'TILL' ? (status.sending.includes(d.id) ? 'Till, sending tickets' : 'Till, not sending now') : 'Kitchen screen'}</span>
                   <span className="text-sm text-gray-500">{d.lastSeenAt ? `Last seen ${new Date(d.lastSeenAt).toLocaleString()}` : 'Not seen yet'}</span>
                   <button type="button" className="df-btn df-btn-danger ml-auto h-9" onClick={() => window.confirm(`Disconnect ${d.name}?`) && void run(() => window.dineflow.hub.remove(d.id))}>
                     Disconnect
@@ -93,6 +101,46 @@ export function HubSettings() {
           )}
         </div>
       )}
+      <div className="mt-6 border-t pt-4" data-testid="hub-forward">
+        <h4 className="font-bold">Send tickets to another till</h4>
+        {status.forward ? (
+          <div className="mt-2 flex flex-wrap items-center gap-3">
+            <span>
+              Sending this till&apos;s kitchen tickets to <strong className="font-mono">{status.forward.url}</strong>.{' '}
+              {status.forward.error ? (
+                <span className="text-red-700">Not reaching it: {status.forward.error}. Kitchen printers on this till still work.</span>
+              ) : status.forward.lastOkAt ? (
+                <span className="text-gray-600">Last sent {new Date(status.forward.lastOkAt).toLocaleTimeString('en-GB')}</span>
+              ) : null}
+            </span>
+            <button type="button" className="df-btn df-btn-danger ml-auto h-9" onClick={() => window.confirm('Stop sending tickets to the hub till?') && void run(() => window.dineflow.hub.disconnect())}>
+              Stop sending
+            </button>
+          </div>
+        ) : (
+          <>
+            <p className="text-sm text-gray-600">If kitchen screens are connected to another till, send this till&apos;s tickets there. On that till, show a code; type its address and the code here.</p>
+            <div className="mt-2 flex flex-wrap items-end gap-3">
+              <label className="flex flex-col text-sm font-semibold">
+                Hub till address
+                <input className="df-input h-10" aria-label="Hub till address" placeholder="192.168.1.20:7420" value={connect.address} onChange={(e) => setConnect({ ...connect, address: e.target.value })} />
+              </label>
+              <label className="flex flex-col text-sm font-semibold">
+                Code
+                <input className="df-input h-10 w-28 font-mono" aria-label="Hub code" inputMode="numeric" maxLength={6} value={connect.code} onChange={(e) => setConnect({ ...connect, code: e.target.value.replace(/\D/g, '') })} />
+              </label>
+              <button
+                type="button"
+                className="df-btn df-btn-primary h-10"
+                disabled={!connect.address.trim() || connect.code.length !== 6}
+                onClick={() => void run(() => window.dineflow.hub.connect(connect.address, connect.code)).then(() => setConnect({ address: '', code: '' }))}
+              >
+                Connect
+              </button>
+            </div>
+          </>
+        )}
+      </div>
     </section>
   );
 }

@@ -85,4 +85,55 @@ describe('Branch hub screens', () => {
     expect((await status()).running).toBe(false);
     pos.close();
   });
+
+  it('another till sends its tickets to the hub till; screen bumps go back to it', async () => {
+    const hubTill = await setUpSellingTill();
+    const other = await setUpSellingTill();
+    await hubTill.pos.pin.signIn('staff0000002', '1357');
+    await other.pos.pin.signIn('staff0000002', '1357');
+    const port = 20000 + Math.floor(Math.random() * 20000);
+    expect(await hubTill.pos.setHub(true, port)).toEqual({ ok: true });
+    const base = `http://127.0.0.1:${port}`;
+
+    // A kitchen screen on the hub till.
+    const screenCode = hubTill.pos.hubPairingCode();
+    if (!screenCode.ok) throw new Error(screenCode.message);
+    const { token } = (await (await fetch(`${base}/hub/pair`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: screenCode.code, name: 'Pass' }) })).json()) as { token: string };
+    const auth = { authorization: `Bearer ${token}`, 'content-type': 'application/json' };
+    // A screen cannot pretend to be a till.
+    expect((await fetch(`${base}/hub/remote/tickets`, { method: 'PUT', headers: auth, body: JSON.stringify({ tickets: [] }) })).status).toBe(403);
+
+    // The other till connects with a code and its ticket shows on the screen.
+    expect((await other.pos.hubConnect(`127.0.0.1:${port}`, '000000')).ok).toBe(false);
+    const tillCode = hubTill.pos.hubPairingCode();
+    if (!tillCode.ok) throw new Error(tillCode.message);
+    let order = other.pos.orders.create({ channel: 'DINE_IN', tableLabel: '12' });
+    order = other.pos.orders.addLine(order.id, { productId: 'p-fried-rice', quantity: 2, modifierIds: [] });
+    order = other.pos.orders.sendToKitchen(order.id);
+    const ticketId = order.kitchenTickets[0]!.id;
+    expect(await other.pos.hubConnect(`127.0.0.1:${port}`, tillCode.code)).toEqual({ ok: true });
+    expect(other.pos.hubStatus().forward).toMatchObject({ url: base, error: null });
+    expect(hubTill.pos.hubStatus().devices.map((d) => d.kind).sort()).toEqual(['KDS', 'TILL']);
+
+    const seen = (await (await fetch(`${base}/hub/kitchen/tickets`, { headers: auth })).json()) as { id: string; tableLabel: string; status: string }[];
+    expect(seen.map((x) => [x.id, x.tableLabel, x.status])).toEqual([[ticketId, '12', 'NEW']]);
+
+    // Bumped on the screen: the hub shows it at once, the other till takes it on its next round trip.
+    expect((await fetch(`${base}/hub/kitchen/tickets/${ticketId}/status`, { method: 'POST', headers: auth, body: JSON.stringify({ status: 'PREPARING' }) })).status).toBe(200);
+    expect((await fetch(`${base}/hub/kitchen/tickets/${ticketId}/status`, { method: 'POST', headers: auth, body: JSON.stringify({ status: 'DONE' }) })).status).toBe(409);
+    expect(other.pos.orders.ticket(ticketId).status).toBe('NEW');
+    expect(await other.pos.hubForwardOnce()).toBe(true);
+    expect(other.pos.orders.ticket(ticketId).status).toBe('PREPARING');
+    const after = (await (await fetch(`${base}/hub/kitchen/tickets`, { headers: auth })).json()) as { status: string }[];
+    expect(after.map((x) => x.status)).toEqual(['PREPARING']);
+
+    // Disconnecting the till on the hub removes its tickets from the screens.
+    const tillDevice = hubTill.pos.hubStatus().devices.find((d) => d.kind === 'TILL')!;
+    expect(hubTill.pos.hubRemoveDevice(tillDevice.id).ok).toBe(true);
+    expect(await (await fetch(`${base}/hub/kitchen/tickets`, { headers: auth })).json()).toEqual([]);
+    expect(await other.pos.hubForwardOnce()).toBe(false);
+    expect(other.pos.hubStatus().forward?.error).toMatch(/not connected/);
+    hubTill.pos.close();
+    other.pos.close();
+  });
 });

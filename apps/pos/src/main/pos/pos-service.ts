@@ -2,7 +2,7 @@ import { copyFileSync, rmSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { dirname, join } from 'node:path';
 import { POS_MAX_OFFLINE_HOURS } from '@dineflow/shared-types';
-import type { ActionResult, CustomerSummaryResult, PosState, SellBlock } from '../../shared/ipc-contract.js';
+import type { ActionResult, CustomerSummaryResult, HubStatus, PosState, SellBlock } from '../../shared/ipc-contract.js';
 import { audit, getMeta, openPosDatabase, setMeta, type PosDatabase } from '../db/database.js';
 import { CloudClient, CloudRequestError, CloudUnreachableError, DeviceRevokedError, type CustomerInput, type DeviceCredentials } from '../cloud/cloud-client.js';
 import { PosUpdater } from '../cloud/pos-updater.js';
@@ -30,8 +30,9 @@ import { kitchenDoc, receiptDoc, shiftDoc, taxDocumentDoc, type PrintDoc } from 
 import { toHtml } from '../printing/receipt-html.js';
 import type { Approval, InvoiceRequestInput, PayInput, PosOrder, TaxDocumentView, VoucherPayInput } from '../../shared/orders.js';
 import type { InvoiceOutcome } from '../../shared/ipc-contract.js';
-import { HubDevices, type HubDevice, type HubDeviceView } from '../hub/hub-devices.js';
+import { HubDevices, type HubDevice } from '../hub/hub-devices.js';
 import { HubServer, lanAddresses } from '../hub/hub-server.js';
+import { HubForwarder, type ForwardTarget } from '../hub/hub-relay.js';
 import { DEFAULT_KITCHEN_STATION, type BranchMenu, type CustomerRecord, type TillFloorPlan, type TillReservation } from '@dineflow/shared-types';
 
 const HOUR_MS = 3_600_000;
@@ -92,6 +93,7 @@ export class PosService {
   private online = false;
   private readonly hubDevices: HubDevices;
   private readonly hub: HubServer;
+  private readonly forwarder: HubForwarder;
 
   constructor(private readonly options: PosServiceOptions) {
     this.now = options.now ?? Date.now;
@@ -131,6 +133,14 @@ export class PosService {
         setStatus: (ticketId, status) => this.orders.setTicketStatus(ticketId, status),
         stations: () => this.kitchenStations(),
       },
+      this.now,
+    );
+    // Another till can be the hub: this one then sends its kitchen tickets there.
+    this.forwarder = new HubForwarder(
+      () => this.forwardTarget(),
+      () => this.orders.kitchenTickets(),
+      (ticketId, status) => void this.orders.setTicketStatus(ticketId, status),
+      fetch,
       this.now,
     );
   }
@@ -535,6 +545,7 @@ export class PosService {
 
   close(): void {
     void this.hub.stop();
+    this.forwarder.stop();
     this.db.close();
   }
 
@@ -542,6 +553,7 @@ export class PosService {
 
   /** Starts the hub if a manager turned it on. A port already in use is reported in hubStatus, not thrown. */
   async startHub(): Promise<void> {
+    if (this.forwardTarget()) this.forwarder.start();
     if (getMeta(this.db, 'hub_enabled') !== '1') return;
     try {
       await this.hub.start(Number(getMeta(this.db, 'hub_port') ?? HUB_PORT));
@@ -551,7 +563,7 @@ export class PosService {
     }
   }
 
-  hubStatus(): { enabled: boolean; running: boolean; port: number; addresses: string[]; error: string | null; pairingOpen: boolean; devices: HubDeviceView[] } {
+  hubStatus(): HubStatus {
     return {
       enabled: getMeta(this.db, 'hub_enabled') === '1',
       running: this.hub.running,
@@ -560,7 +572,57 @@ export class PosService {
       error: getMeta(this.db, 'hub_error'),
       pairingOpen: this.hubDevices.pairingOpen(),
       devices: this.hubDevices.list(),
+      sending: this.hub.remote.liveSenders(),
+      forward: (() => {
+        const t = this.forwardTarget();
+        return t ? { url: t.url, lastOkAt: this.forwarder.lastOkAt, error: this.forwarder.lastError } : null;
+      })(),
     };
+  }
+
+  private forwardTarget(): ForwardTarget | null {
+    const raw = getMeta(this.db, 'hub_forward');
+    return raw ? (JSON.parse(raw) as ForwardTarget) : null;
+  }
+
+  /**
+   * Sends this till's kitchen tickets to the hub till at this address, using
+   * a code shown on that till. Kitchen screens there then show and bump them.
+   */
+  async hubConnect(address: string, code: string): Promise<ActionResult> {
+    if (!this.auth.can('settings.manage')) return { ok: false, message: 'Only a manager with settings permission can change this' };
+    const m = /^(?:https?:\/\/)?([A-Za-z0-9.-]{1,253})(?::(\d{2,5}))?\/?$/.exec(address.trim());
+    if (!m) return { ok: false, message: 'Type the hub till address, for example 192.168.1.20:7420' };
+    if (!/^\d{6}$/.test(code)) return { ok: false, message: 'The code is six digits' };
+    const url = `http://${m[1]}:${m[2] ?? HUB_PORT}`;
+    try {
+      const res = await fetch(`${url}/hub/pair`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ code, name: this.terminals.get()?.terminalCode ?? 'Till', kind: 'TILL' }),
+        signal: AbortSignal.timeout(5000),
+      });
+      const body = (await res.json().catch(() => ({}))) as { token?: string; message?: string };
+      if (!res.ok || !body.token) return { ok: false, message: body.message ?? `The hub till answered ${res.status}` };
+      setMeta(this.db, 'hub_forward', JSON.stringify({ url, token: body.token } satisfies ForwardTarget));
+    } catch (error) {
+      return { ok: false, message: `Could not reach ${url}: ${error instanceof Error ? error.message : String(error)}` };
+    }
+    this.forwarder.start();
+    return (await this.forwarder.tick()) || !this.forwarder.lastError ? { ok: true } : { ok: false, message: this.forwarder.lastError };
+  }
+
+  /** Sends this till's tickets to the hub till now (also runs every few seconds). */
+  hubForwardOnce(): Promise<boolean> {
+    return this.forwarder.tick();
+  }
+
+  /** Stops sending tickets to the hub till. */
+  hubDisconnect(): ActionResult {
+    if (!this.auth.can('settings.manage')) return { ok: false, message: 'Only a manager with settings permission can change this' };
+    this.forwarder.stop();
+    setMeta(this.db, 'hub_forward', null);
+    return { ok: true };
   }
 
   /** Turns the hub on or off (managers with settings rights). */
@@ -586,7 +648,9 @@ export class PosService {
 
   hubRemoveDevice(deviceId: string): ActionResult {
     if (!this.auth.can('settings.manage')) return { ok: false, message: 'Only a manager with settings permission can remove screens' };
-    return this.hubDevices.revoke(deviceId) ? { ok: true } : { ok: false, message: 'That screen is not connected' };
+    if (!this.hubDevices.revoke(deviceId)) return { ok: false, message: 'That screen is not connected' };
+    this.hub.remote.drop(deviceId);
+    return { ok: true };
   }
 
   state(): PosState {
