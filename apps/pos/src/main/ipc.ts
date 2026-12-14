@@ -368,6 +368,10 @@ export function registerIpc(ipcMain: IpcMain, pos: () => PosService, appUrl: () 
   handle(IpcChannel.HUB_REMOVE, (deviceId) => pos().hubRemoveDevice(text(deviceId, 40)));
   handle(IpcChannel.HUB_CONNECT, (address, code) => pos().hubConnect(text(address, 300), text(code, 6)));
   handle(IpcChannel.HUB_DISCONNECT, () => pos().hubDisconnect());
+  handle(IpcChannel.HUB_CLOUD, (enabled) => {
+    if (typeof enabled !== 'boolean') throw new Error('Invalid input');
+    return pos().setKitchenCloud(enabled);
+  });
   handle(IpcChannel.TABLES_PLANS, () => pos().floorPlans());
   handle(IpcChannel.TABLES_BOOKINGS, () => pos().reservations());
   handle(IpcChannel.KITCHEN_PRINTER_SET, (station, config) => pos().setKitchenPrinter(text(station, 40), obj(config)));

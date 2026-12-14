@@ -94,6 +94,7 @@ export const IpcChannel = {
   HUB_REMOVE: 'pos:hub-remove',
   HUB_CONNECT: 'pos:hub-connect',
   HUB_DISCONNECT: 'pos:hub-disconnect',
+  HUB_CLOUD: 'pos:hub-cloud',
 } as const;
 export type IpcChannel = (typeof IpcChannel)[keyof typeof IpcChannel];
 
@@ -248,6 +249,8 @@ export interface DineflowBridge {
     /** Send this till's kitchen tickets to another till that is the hub. */
     connect(address: string, code: string): Promise<ActionResult>;
     disconnect(): Promise<ActionResult>;
+    /** Also send kitchen tickets through DineFlow Cloud, for screens paired in the portal. */
+    setCloud(enabled: boolean): Promise<ActionResult>;
   };
   orders: {
     listOpen(): Promise<OrderSummary[]>;
@@ -348,4 +351,6 @@ export interface HubStatus {
   sending: string[];
   /** Set when this till sends its tickets to another till's hub. */
   forward: { url: string; lastOkAt: string | null; error: string | null } | null;
+  /** Sending kitchen tickets through DineFlow Cloud (fallback when the shop network is down). */
+  cloud: { enabled: boolean; lastOkAt: string | null; error: string | null };
 }

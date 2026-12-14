@@ -101,6 +101,24 @@ export function HubSettings() {
           )}
         </div>
       )}
+      <div className="mt-6 border-t pt-4" data-testid="hub-cloud">
+        <label className="flex items-center gap-3 font-bold">
+          <input type="checkbox" aria-label="Kitchen screens through DineFlow Cloud" checked={status.cloud.enabled} onChange={(e) => void run(() => window.dineflow.hub.setCloud(e.target.checked))} />
+          Also send tickets through DineFlow Cloud
+        </label>
+        <p className="text-sm text-gray-600">
+          A backup for when the shop Wi-Fi or the hub till is down but the internet works: kitchen screens added in the DineFlow website (Kitchen, Screens) show this till&apos;s tickets.
+        </p>
+        {status.cloud.enabled && (
+          <p className="text-sm">
+            {status.cloud.error ? (
+              <span className="text-red-700">Not reaching DineFlow Cloud: {status.cloud.error}</span>
+            ) : status.cloud.lastOkAt ? (
+              <span className="text-gray-600">Last sent {new Date(status.cloud.lastOkAt).toLocaleTimeString('en-GB')}</span>
+            ) : null}
+          </p>
+        )}
+      </div>
       <div className="mt-6 border-t pt-4" data-testid="hub-forward">
         <h4 className="font-bold">Send tickets to another till</h4>
         {status.forward ? (

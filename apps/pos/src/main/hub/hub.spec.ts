@@ -136,4 +136,31 @@ describe('Branch hub screens', () => {
     hubTill.pos.close();
     other.pos.close();
   });
+
+  it('sends kitchen tickets through the cloud for screens paired in the portal, and takes their bumps on', async () => {
+    const t = await setUpSellingTill();
+    const { pos, cloud } = t;
+    await pos.pin.signIn('staff0000001', '2580'); // cashier
+    expect((await pos.setKitchenCloud(true)).ok).toBe(false);
+    await pos.pin.signIn('staff0000002', '1357'); // manager
+    let order = pos.orders.create({ channel: 'TAKEAWAY' });
+    order = pos.orders.addLine(order.id, { productId: 'p-fried-rice', quantity: 1, modifierIds: [] });
+    order = pos.orders.sendToKitchen(order.id);
+    const ticketId = order.kitchenTickets[0]!.id;
+    expect(await pos.setKitchenCloud(true)).toEqual({ ok: true });
+    expect((cloud.kitchenRelay.tickets as { id: string }[]).map((x) => x.id)).toEqual([ticketId]);
+    expect(pos.hubStatus().cloud).toMatchObject({ enabled: true, error: null });
+
+    cloud.kitchenRelay.bumps = [{ ticketId, status: 'PREPARING' }];
+    expect(await pos.hubCloudOnce()).toBe(true);
+    expect(pos.orders.ticket(ticketId).status).toBe('PREPARING');
+
+    cloud.mode = 'offline';
+    expect(await pos.hubCloudOnce()).toBe(false);
+    expect(pos.hubStatus().cloud.error).toBeTruthy();
+    cloud.mode = 'ok';
+    expect(await pos.setKitchenCloud(false)).toEqual({ ok: true });
+    expect(await pos.hubCloudOnce()).toBe(false); // off: nothing sent
+    pos.close();
+  });
 });

@@ -1,5 +1,5 @@
 import type { PromotionFeed } from '@dineflow/promotion-core';
-import { DEVICE_AUTH_SCHEME, type PosUpdateManifest, type SyncPullResponse, type SyncPushEvent, type SyncPushResponse, type CustomerRecord, type CustomerSummary, type TerminalPairingResult, type TaxDocumentView, type TerminalStaffSnapshot, type TillVoucherAnswer, type TillVoucherFeed, type TillVoucherSale, type TillFloorPlan, type TillReservation } from '@dineflow/shared-types';
+import { DEVICE_AUTH_SCHEME, type PosUpdateManifest, type SyncPullResponse, type SyncPushEvent, type SyncPushResponse, type CustomerRecord, type CustomerSummary, type TerminalPairingResult, type TaxDocumentView, type TerminalStaffSnapshot, type TillVoucherAnswer, type TillVoucherFeed, type TillVoucherSale, type TillFloorPlan, type TillReservation, type KitchenTicketStatus } from '@dineflow/shared-types';
 
 /** The cloud said this till's credentials are no longer valid (disabled, lost or unpaired). */
 export class DeviceRevokedError extends Error {}
@@ -154,6 +154,11 @@ export class CloudClient {
   /** Takes back a sale while its voucher is untouched. A sale the Cloud never got answers notFound. */
   voucherSaleVoid(creds: DeviceCredentials, saleId: string, reason: string, staffMemberId: string | null): Promise<{ ok: boolean; voided: boolean; notFound?: boolean }> {
     return this.post(creds, `/sync/vouchers/sales/${encodeURIComponent(saleId)}/void`, { reason, staffMemberId });
+  }
+
+  /** Open kitchen tickets for kitchen screens that read through the cloud; returns bumps made there. */
+  kitchenTickets(creds: DeviceCredentials, tickets: unknown[]): Promise<{ enabled: boolean; statuses: { ticketId: string; status: KitchenTicketStatus }[] }> {
+    return this.request(`${creds.apiUrl}/terminals/me/kitchen-tickets`, { method: 'PUT', headers: { ...this.auth(creds), 'Content-Type': 'application/json' }, body: JSON.stringify({ tickets }) }, true);
   }
 
   private post<T>(creds: DeviceCredentials, path: string, body: unknown): Promise<T> {

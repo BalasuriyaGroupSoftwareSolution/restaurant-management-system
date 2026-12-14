@@ -32,7 +32,7 @@ import type { Approval, InvoiceRequestInput, PayInput, PosOrder, TaxDocumentView
 import type { InvoiceOutcome } from '../../shared/ipc-contract.js';
 import { HubDevices, type HubDevice } from '../hub/hub-devices.js';
 import { HubServer, lanAddresses } from '../hub/hub-server.js';
-import { HubForwarder, type ForwardTarget } from '../hub/hub-relay.js';
+import { HubForwarder, lanSender, type ForwardTarget, type TicketSend } from '../hub/hub-relay.js';
 import { DEFAULT_KITCHEN_STATION, type BranchMenu, type CustomerRecord, type TillFloorPlan, type TillReservation } from '@dineflow/shared-types';
 
 const HOUR_MS = 3_600_000;
@@ -94,6 +94,7 @@ export class PosService {
   private readonly hubDevices: HubDevices;
   private readonly hub: HubServer;
   private readonly forwarder: HubForwarder;
+  private readonly cloudKitchen: HubForwarder;
 
   constructor(private readonly options: PosServiceOptions) {
     this.now = options.now ?? Date.now;
@@ -137,12 +138,31 @@ export class PosService {
     );
     // Another till can be the hub: this one then sends its kitchen tickets there.
     this.forwarder = new HubForwarder(
-      () => this.forwardTarget(),
+      () => {
+        const target = this.forwardTarget();
+        return target ? lanSender(target) : null;
+      },
       () => this.orders.kitchenTickets(),
       (ticketId, status) => void this.orders.setTicketStatus(ticketId, status),
-      fetch,
       this.now,
     );
+    // Fallback: kitchen screens that read through DineFlow Cloud when the shop network is down.
+    this.cloudKitchen = new HubForwarder(
+      () => this.cloudKitchenSender(),
+      () => this.orders.kitchenTickets(),
+      (ticketId, status) => void this.orders.setTicketStatus(ticketId, status),
+      this.now,
+    );
+  }
+
+  private cloudKitchenSender(): TicketSend | null {
+    const creds = this.terminals.credentials();
+    if (!creds || getMeta(this.db, 'kds_cloud') !== '1') return null;
+    return async (tickets) => {
+      const r = await this.cloud.kitchenTickets(creds, tickets);
+      if (!r.enabled) throw new Error('Kitchen display is not part of this restaurant’s plan');
+      return r.statuses;
+    };
   }
 
   get database(): PosDatabase {
@@ -546,6 +566,7 @@ export class PosService {
   close(): void {
     void this.hub.stop();
     this.forwarder.stop();
+    this.cloudKitchen.stop();
     this.db.close();
   }
 
@@ -554,6 +575,7 @@ export class PosService {
   /** Starts the hub if a manager turned it on. A port already in use is reported in hubStatus, not thrown. */
   async startHub(): Promise<void> {
     if (this.forwardTarget()) this.forwarder.start();
+    if (getMeta(this.db, 'kds_cloud') === '1') this.cloudKitchen.start(5000);
     if (getMeta(this.db, 'hub_enabled') !== '1') return;
     try {
       await this.hub.start(Number(getMeta(this.db, 'hub_port') ?? HUB_PORT));
@@ -577,6 +599,7 @@ export class PosService {
         const t = this.forwardTarget();
         return t ? { url: t.url, lastOkAt: this.forwarder.lastOkAt, error: this.forwarder.lastError } : null;
       })(),
+      cloud: { enabled: getMeta(this.db, 'kds_cloud') === '1', lastOkAt: this.cloudKitchen.lastOkAt, error: this.cloudKitchen.lastError },
     };
   }
 
@@ -610,6 +633,23 @@ export class PosService {
     }
     this.forwarder.start();
     return (await this.forwarder.tick()) || !this.forwarder.lastError ? { ok: true } : { ok: false, message: this.forwarder.lastError };
+  }
+
+  /** Also sends this till's kitchen tickets through DineFlow Cloud, for kitchen screens paired in the portal. */
+  async setKitchenCloud(enabled: boolean): Promise<ActionResult> {
+    if (!this.auth.can('settings.manage')) return { ok: false, message: 'Only a manager with settings permission can change this' };
+    setMeta(this.db, 'kds_cloud', enabled ? '1' : '0');
+    if (!enabled) {
+      this.cloudKitchen.stop();
+      return { ok: true };
+    }
+    this.cloudKitchen.start(5000);
+    return (await this.cloudKitchen.tick()) ? { ok: true } : { ok: false, message: `Turned on, but not reaching DineFlow Cloud yet: ${this.cloudKitchen.lastError ?? 'this till is not paired'}` };
+  }
+
+  /** Sends this till's tickets through the cloud now (also runs every few seconds). */
+  hubCloudOnce(): Promise<boolean> {
+    return this.cloudKitchen.tick();
   }
 
   /** Sends this till's tickets to the hub till now (also runs every few seconds). */

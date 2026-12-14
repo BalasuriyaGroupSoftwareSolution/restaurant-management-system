@@ -139,9 +139,28 @@ export interface ForwardTarget {
   token: string;
 }
 
+export type TicketBump = { ticketId: string; status: KitchenTicketStatus };
+/** Sends a till's open tickets somewhere and returns the bumps made there. */
+export type TicketSend = (tickets: KitchenTicketView[]) => Promise<TicketBump[]>;
+
+/** Sends tickets to a hub till on the shop network. */
+export function lanSender(target: ForwardTarget, fetcher: typeof fetch = fetch): TicketSend {
+  return async (tickets) => {
+    const res = await fetcher(`${target.url}/hub/remote/tickets`, {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', authorization: `Bearer ${target.token}` },
+      body: JSON.stringify({ tickets }),
+      signal: AbortSignal.timeout(5000),
+    });
+    const body = (await res.json().catch(() => ({}))) as { statuses?: TicketBump[]; message?: string };
+    if (!res.ok) throw new Error(body.message ?? `The hub till answered ${res.status}`);
+    return body.statuses ?? [];
+  };
+}
+
 /**
- * On any other till: sends this till's open kitchen tickets to the hub till
- * every few seconds, and applies the bumps kitchen screens made there.
+ * Sends this till's open kitchen tickets every few seconds (to the hub till,
+ * or through the cloud) and applies the bumps kitchen screens made there.
  */
 export class HubForwarder {
   private timer: ReturnType<typeof setInterval> | null = null;
@@ -150,10 +169,9 @@ export class HubForwarder {
   lastError: string | null = null;
 
   constructor(
-    private readonly target: () => ForwardTarget | null,
+    private readonly sender: () => TicketSend | null,
     private readonly tickets: () => KitchenTicketView[],
     private readonly apply: (ticketId: string, status: KitchenTicketStatus) => void,
-    private readonly fetcher: typeof fetch = fetch,
     private readonly now: () => number = Date.now,
   ) {}
 
@@ -179,18 +197,10 @@ export class HubForwarder {
   }
 
   private async roundTrip(): Promise<boolean> {
-    const target = this.target();
-    if (!target) return false;
+    const send = this.sender();
+    if (!send) return false;
     try {
-      const res = await this.fetcher(`${target.url}/hub/remote/tickets`, {
-        method: 'PUT',
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${target.token}` },
-        body: JSON.stringify({ tickets: this.tickets() }),
-        signal: AbortSignal.timeout(5000),
-      });
-      const body = (await res.json().catch(() => ({}))) as { statuses?: { ticketId: string; status: KitchenTicketStatus }[]; message?: string };
-      if (!res.ok) throw new Error(body.message ?? `The hub till answered ${res.status}`);
-      for (const s of body.statuses ?? []) {
+      for (const s of await send(this.tickets())) {
         try {
           this.apply(s.ticketId, s.status);
         } catch {

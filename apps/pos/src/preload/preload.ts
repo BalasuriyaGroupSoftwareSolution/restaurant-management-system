@@ -31,6 +31,7 @@ const bridge: DineflowBridge = {
     remove: (deviceId) => ipcRenderer.invoke(IpcChannel.HUB_REMOVE, deviceId),
     connect: (address, code) => ipcRenderer.invoke(IpcChannel.HUB_CONNECT, address, code),
     disconnect: () => ipcRenderer.invoke(IpcChannel.HUB_DISCONNECT),
+    setCloud: (enabled) => ipcRenderer.invoke(IpcChannel.HUB_CLOUD, enabled),
   }),
   orders: Object.freeze({
     listOpen: () => ipcRenderer.invoke(IpcChannel.ORDER_LIST_OPEN),

@@ -105,6 +105,8 @@ type Handler = (url: string, init?: RequestInit) => Response | Promise<Response>
 export class FakeCloud {
   /** loseAnswer: the cloud saves a push but the till never hears back (e.g. Wi-Fi drops mid-request). */
   mode: 'ok' | 'offline' | 'revoked' | 'loseAnswer' = 'ok';
+  /** Kitchen tickets the till last relayed, and bumps cloud screens made for it to take on. */
+  kitchenRelay: { tickets: unknown[]; bumps: { ticketId: string; status: string }[] } = { tickets: [], bumps: [] };
   /** Every pushed event the cloud kept, by idempotency key, and how many times each was applied. */
   received = new Map<string, SyncPushEvent>();
   applied = new Map<string, number>();
@@ -180,6 +182,12 @@ export class FakeCloud {
         return json(401, { message: 'Invalid device credentials' });
       }
       if (u.endsWith('/terminals/me/staff')) return json(200, this.snapshot);
+      if (u.endsWith('/terminals/me/kitchen-tickets')) {
+        this.kitchenRelay.tickets = (JSON.parse(String(init?.body)) as { tickets: unknown[] }).tickets;
+        const statuses = this.kitchenRelay.bumps;
+        this.kitchenRelay.bumps = [];
+        return json(200, { enabled: true, statuses });
+      }
       if (u.endsWith('/sync/vouchers')) return json(200, this.voucherFeed);
       if (u.endsWith('/sync/vouchers/sell')) {
         const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
