@@ -32,6 +32,10 @@ export const ENV_KEYS = {
   AUTH_COOKIE_PREFIXES: 'AUTH_COOKIE_PREFIXES',
   DEV_ENTRY_PATHS: 'DEV_ENTRY_PATHS',
 
+  // AI assistant (Claude). Without a key the assistant reports that it is not connected.
+  ANTHROPIC_API_KEY: 'ANTHROPIC_API_KEY',
+  ASSISTANT_MODEL_ID: 'ASSISTANT_MODEL_ID',
+
   // Email Configuration
   EMAIL_HOST: 'EMAIL_HOST',
   EMAIL_PORT: 'EMAIL_PORT',

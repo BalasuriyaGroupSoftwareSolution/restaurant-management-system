@@ -1,7 +1,7 @@
 import { BadRequestException, Inject, Injectable, Optional, ServiceUnavailableException } from '@nestjs/common';
 import type { TenantContext } from '../tenancy/context/tenant-context.js';
 import { AuditService } from '../audit/audit.service.js';
-import { ASSISTANT_MODEL, type AssistantBlock, type AssistantMessage, type AssistantModel } from './assistant-model.js';
+import { ASSISTANT_MODEL, CLAUDE_ASSISTANT_MODEL, type AssistantBlock, type AssistantMessage, type AssistantModel } from './assistant-model.js';
 import { AssistantTools } from './assistant-tools.js';
 
 /** Model turns per question; each report call takes one. */
@@ -20,11 +20,16 @@ Keep answers short: a sentence or two, then the figures that matter.`;
  */
 @Injectable()
 export class AssistantService {
+  private readonly model?: AssistantModel;
+
   constructor(
     private readonly tools: AssistantTools,
     private readonly audit: AuditService,
-    @Optional() @Inject(ASSISTANT_MODEL) private readonly model?: AssistantModel,
-  ) {}
+    @Optional() @Inject(ASSISTANT_MODEL) model?: AssistantModel | null,
+    @Optional() @Inject(CLAUDE_ASSISTANT_MODEL) claude?: AssistantModel | null,
+  ) {
+    this.model = model ?? claude ?? undefined;
+  }
 
   status() {
     return { connected: !!this.model };

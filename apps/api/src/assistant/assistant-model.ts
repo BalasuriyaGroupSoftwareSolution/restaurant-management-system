@@ -6,6 +6,8 @@
  * assistant then answers 503 "not connected".
  */
 export const ASSISTANT_MODEL = Symbol('ASSISTANT_MODEL');
+/** Claude, bound by the assistant module when an API key is set. ASSISTANT_MODEL, if bound (as in tests), wins. */
+export const CLAUDE_ASSISTANT_MODEL = Symbol('CLAUDE_ASSISTANT_MODEL');
 
 export interface AssistantTool {
   name: string;
@@ -15,7 +17,9 @@ export interface AssistantTool {
 export type AssistantBlock =
   | { type: 'text'; text: string }
   | { type: 'tool_use'; id: string; name: string; input: Record<string, unknown> }
-  | { type: 'tool_result'; tool_use_id: string; content: string; is_error?: boolean };
+  | { type: 'tool_result'; tool_use_id: string; content: string; is_error?: boolean }
+  /** A provider block the assistant does not read (such as the model's thinking), sent back unchanged on the next turn. */
+  | { type: 'opaque'; block: unknown };
 export interface AssistantMessage {
   role: 'user' | 'assistant';
   content: string | AssistantBlock[];
