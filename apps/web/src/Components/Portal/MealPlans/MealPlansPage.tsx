@@ -15,7 +15,7 @@ interface Plan {
   priceMinor: number;
   active: boolean;
 }
-type State = 'ACTIVE' | 'EXPIRED' | 'NOT_STARTED' | 'USED_UP' | 'CANCELLED';
+type State = 'ACTIVE' | 'AWAITING_PAYMENT' | 'EXPIRED' | 'NOT_STARTED' | 'USED_UP' | 'CANCELLED';
 interface Sub {
   id: string;
   number: string;
@@ -29,6 +29,9 @@ interface Sub {
   startsOn: string;
   endsOn: string;
   state: State;
+  autoRenew: boolean;
+  renewalOf: string | null;
+  dueMinor: number;
 }
 interface Use {
   id: string;
@@ -42,13 +45,14 @@ interface Use {
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const STATE: Record<State, { label: string; tone: 'success' | 'warning' | 'neutral' | 'danger' }> = {
   ACTIVE: { label: 'Active', tone: 'success' },
+  AWAITING_PAYMENT: { label: 'Renewal to pay', tone: 'warning' },
   NOT_STARTED: { label: 'Starts later', tone: 'warning' },
   USED_UP: { label: 'All used', tone: 'neutral' },
   EXPIRED: { label: 'Ended', tone: 'neutral' },
   CANCELLED: { label: 'Cancelled', tone: 'danger' },
 };
 type PlanForm = { id: string | null; name: string; description: string; meals: string; validDays: string; price: string; active: boolean };
-type SellForm = { planId: string; customerName: string; customerPhone: string; paid: string; paymentMethod: 'CASH' | 'CARD' | 'BANK'; paymentReference: string; startsOn: string };
+type SellForm = { planId: string; customerName: string; customerPhone: string; paid: string; paymentMethod: 'CASH' | 'CARD' | 'BANK'; paymentReference: string; startsOn: string; autoRenew: boolean };
 
 /** Phase 7: prepaid meal plans. Sell a plan, then tick off each meal the customer takes. */
 export const MealPlansPage = () => {
@@ -116,6 +120,12 @@ export const MealPlansPage = () => {
     const reason = window.prompt(`Cancel ${sub.number} for ${sub.customerName}? Say why (for example: refunded).`);
     if (reason?.trim()) void act(() => dfApi('post', `/meal-plan-subscriptions/${sub.id}/cancel`, tenantId!, { reason }), 'Plan cancelled.');
   };
+  const setRenew = (sub: Sub, on: boolean) => act(() => dfApi('post', `/meal-plan-subscriptions/${sub.id}/auto-renew`, tenantId!, { autoRenew: on }), on ? `${sub.number} will renew by itself.` : `${sub.number} will not renew.`);
+  const [paying, setPaying] = useState<{ sub: Sub; paid: string; method: 'CASH' | 'CARD' | 'BANK'; reference: string } | null>(null);
+  const payRenewal = async () => {
+    if (!paying || !tenantId) return;
+    if (await act(() => dfApi('post', `/meal-plan-subscriptions/${paying.sub.id}/pay`, tenantId, { paidMinor: toMinor(paying.paid), paymentMethod: paying.method, paymentReference: paying.reference || null }), `Renewal ${paying.sub.number} paid. The meals can be used now.`)) setPaying(null);
+  };
   const active = plans?.filter((p) => p.active) ?? [];
 
   return (
@@ -128,7 +138,7 @@ export const MealPlansPage = () => {
             <button type="button" className="btn btn-outline" onClick={() => setPlanForm({ id: null, name: '', description: '', meals: '20', validDays: '30', price: '', active: true })}>
               <Plus size={16} /> New plan
             </button>{' '}
-            <button type="button" className="btn btn-primary" disabled={!active.length || !branchId} onClick={() => setSellForm({ planId: active[0]?.id ?? '', customerName: '', customerPhone: '', paid: active[0] ? String(active[0].priceMinor / 100) : '', paymentMethod: 'CASH', paymentReference: '', startsOn: '' })}>
+            <button type="button" className="btn btn-primary" disabled={!active.length || !branchId} onClick={() => setSellForm({ planId: active[0]?.id ?? '', customerName: '', customerPhone: '', paid: active[0] ? String(active[0].priceMinor / 100) : '', paymentMethod: 'CASH', paymentReference: '', startsOn: '', autoRenew: false })}>
               Sell a plan
             </button>
           </>
@@ -222,14 +232,23 @@ export const MealPlansPage = () => {
                       </td>
                       <td>
                         <Badge tone={STATE[s.state].tone}>{STATE[s.state].label}</Badge>
+                        {s.state === 'AWAITING_PAYMENT' && <div className="muted">{money(s.dueMinor)} to pay</div>}
+                        {s.autoRenew && s.state !== 'AWAITING_PAYMENT' && <div className="muted">Renews by itself</div>}
                       </td>
                       <td className="num">
-                        <button type="button" className="btn btn-success btn-sm" disabled={s.state !== 'ACTIVE'} onClick={() => void takeMeal(s)}>
-                          Use 1 meal
-                        </button>{' '}
+                        {s.state === 'AWAITING_PAYMENT' ? (
+                          <button type="button" className="btn btn-primary btn-sm" onClick={() => setPaying({ sub: s, paid: String(s.dueMinor / 100), method: 'CASH', reference: '' })}>
+                            Take payment
+                          </button>
+                        ) : (
+                          <button type="button" className="btn btn-success btn-sm" disabled={s.state !== 'ACTIVE'} onClick={() => void takeMeal(s)}>
+                            Use 1 meal
+                          </button>
+                        )}{' '}
                         <RowMenu
                           items={[
                             { label: 'Meals taken', onClick: () => void openSub(s) },
+                            ...(s.state !== 'CANCELLED' ? [{ label: s.autoRenew ? 'Stop renewing' : 'Renew by itself', onClick: () => void setRenew(s, !s.autoRenew) }] : []),
                             ...(s.state !== 'CANCELLED' ? [{ label: 'Cancel plan', danger: true, onClick: () => cancel(s) }] : []),
                           ]}
                         />
@@ -334,7 +353,40 @@ export const MealPlansPage = () => {
             <Field label="Receipt or transfer reference">
               <input maxLength={60} value={sellForm.paymentReference} onChange={(e) => setSellForm({ ...sellForm, paymentReference: e.target.value })} />
             </Field>
+            <label className="ui-check">
+              <input type="checkbox" checked={sellForm.autoRenew} onChange={(e) => setSellForm({ ...sellForm, autoRenew: e.target.checked })} /> Renew by itself. The next period is set up 3 days before this one ends (or when the meals run out) and waits for payment here.
+            </label>
           </>
+        )}
+      </Drawer>
+
+      <Drawer
+        open={!!paying}
+        title={paying ? `Renewal ${paying.sub.number}` : ''}
+        description={paying ? `${paying.sub.customerName}, ${paying.sub.planName}. Take the payment at the till as usual so the customer gets a receipt.` : undefined}
+        onClose={() => setPaying(null)}
+        footer={
+          <button type="button" className="btn btn-primary" onClick={() => void payRenewal()}>
+            Record payment
+          </button>
+        }
+      >
+        {paying && (
+          <FieldRow>
+            <Field label={`Paid (${currency})`}>
+              <input type="number" min={0} step="0.01" value={paying.paid} onChange={(e) => setPaying({ ...paying, paid: e.target.value })} />
+            </Field>
+            <Field label="Paid by">
+              <select value={paying.method} onChange={(e) => setPaying({ ...paying, method: e.target.value as 'CASH' | 'CARD' | 'BANK' })}>
+                <option value="CASH">Cash</option>
+                <option value="CARD">Card</option>
+                <option value="BANK">Bank transfer</option>
+              </select>
+            </Field>
+            <Field label="Reference">
+              <input maxLength={60} value={paying.reference} onChange={(e) => setPaying({ ...paying, reference: e.target.value })} />
+            </Field>
+          </FieldRow>
         )}
       </Drawer>
 

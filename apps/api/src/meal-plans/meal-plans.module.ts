@@ -10,5 +10,6 @@ import { MealPlansController } from './meal-plans.controller.js';
   imports: [TenancyModule, AuditModule, EntitlementsModule],
   controllers: [MealPlansController],
   providers: [MealPlansService],
+  exports: [MealPlansService],
 })
 export class MealPlansModule {}

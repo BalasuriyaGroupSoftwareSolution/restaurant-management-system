@@ -5,10 +5,21 @@ import { TenantOwnedEntity } from '../tenancy/entities/tenant-owned.entity.js';
 
 export const CATERING_STATUSES = ['QUOTE', 'CONFIRMED', 'PREPARING', 'DELIVERED', 'COMPLETED', 'CANCELLED'] as const;
 export type CateringStatus = (typeof CATERING_STATUSES)[number];
+/** One dish in a package, for one guest. */
+export interface CateringComponent {
+  productId: string | null;
+  description: string;
+  quantity: number;
+}
 export interface CateringLine {
   description: string;
   quantity: number;
   unitPriceMinor: number;
+  /** A menu dish, so the event can be costed from its recipe. */
+  productId?: string | null;
+  /** A package line: the package and, copied at the time, its dishes per guest. */
+  packageId?: string | null;
+  components?: CateringComponent[];
 }
 export interface CateringPayment {
   at: string;
@@ -81,4 +92,28 @@ export class CateringOrderEntity extends TenantOwnedEntity {
   createdBy!: string | null;
 }
 
-export const CATERING_ENTITIES = [CateringOrderEntity];
+/** A set menu sold per guest, for example "Wedding buffet A". */
+@Entity('catering_package')
+@Index('UQ_CATERING_PACKAGE_NAME', ['tenantId', 'name'], { unique: true })
+@Check('CHK_CATERING_PACKAGE_NUMBERS', `"pricePerGuestMinor" >= 0 AND "minGuests" > 0`)
+export class CateringPackageEntity extends TenantOwnedEntity {
+  @Column({ type: 'varchar', length: 80 })
+  name!: string;
+
+  @Column({ type: 'varchar', length: 500, nullable: true })
+  description!: string | null;
+
+  @Column({ type: 'bigint', transformer: moneyTransformer })
+  pricePerGuestMinor!: number;
+
+  @Column({ type: 'int', default: 1 })
+  minGuests!: number;
+
+  @Column({ type: 'jsonb' })
+  items!: CateringComponent[];
+
+  @Column({ type: 'boolean', default: true })
+  active!: boolean;
+}
+
+export const CATERING_ENTITIES = [CateringOrderEntity, CateringPackageEntity];

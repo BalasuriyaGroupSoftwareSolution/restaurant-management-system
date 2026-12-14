@@ -12,7 +12,9 @@ import {
   DATABASE_BACKUP_JOB,
   CUSTOMER_INTELLIGENCE_JOB,
   MARKETING_DISPATCH_JOB,
+  MEAL_PLAN_RENEWAL_JOB,
 } from './scheduler.queue.js';
+import { MealPlansService } from '../meal-plans/meal-plans.service.js';
 import { MarketingService } from '../marketing/marketing.service.js';
 import { CustomerIntelligenceService } from '../customers/customer-intelligence.service.js';
 import { RecommendationsService } from '../promotions/recommendations.service.js';
@@ -39,6 +41,7 @@ export class SchedulerProcessor extends WorkerHost {
     private readonly recommendations: RecommendationsService,
     private readonly loyalty: LoyaltyService,
     private readonly marketing: MarketingService,
+    private readonly mealPlans: MealPlansService,
   ) {
     super();
   }
@@ -92,6 +95,11 @@ export class SchedulerProcessor extends WorkerHost {
         case MARKETING_DISPATCH_JOB: {
           const r = await this.marketing.dispatchDue();
           if (r.campaigns || r.automations) this.logger.log(`Marketing: ${r.campaigns} campaigns sent, ${r.automations} automations run`);
+          break;
+        }
+        case MEAL_PLAN_RENEWAL_JOB: {
+          const r = await this.mealPlans.renewDue();
+          if (r.renewed || r.skipped) this.logger.log(`Meal plans: ${r.renewed} renewals set up, ${r.skipped} skipped (plan no longer sold)`);
           break;
         }
         default:

@@ -44,3 +44,6 @@ export const CUSTOMER_INTELLIGENCE_JOB = 'customer-intelligence-job';
  * win-back). Every 10 minutes.
  */
 export const MARKETING_DISPATCH_JOB = 'marketing-dispatch-job';
+
+/** Meal plans that renew by themselves: sets up the next period (waiting for payment). Hourly. */
+export const MEAL_PLAN_RENEWAL_JOB = 'meal-plan-renewal-job';

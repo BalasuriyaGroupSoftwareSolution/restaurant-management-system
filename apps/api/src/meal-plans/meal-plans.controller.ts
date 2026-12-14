@@ -1,4 +1,4 @@
-import { Body, Controller, Get, Param, Post, Put, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Put, Query } from '@nestjs/common';
 import { IsBoolean, IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
 import { FeatureKey, Permission } from '@dineflow/shared-types';
 import { CurrentTenant } from '../tenancy/context/current-tenant.decorator.js';
@@ -24,6 +24,15 @@ export class SellDto {
   @IsIn(['CASH', 'CARD', 'BANK']) paymentMethod!: 'CASH' | 'CARD' | 'BANK';
   @IsOptional() @IsString() @MaxLength(60) paymentReference?: string | null;
   @IsOptional() @Matches(/^\d{4}-\d{2}-\d{2}$/) startsOn?: string | null;
+  @IsOptional() @IsBoolean() autoRenew?: boolean;
+}
+export class AutoRenewDto {
+  @IsBoolean() autoRenew!: boolean;
+}
+export class PayRenewalDto {
+  @IsInt() @Min(0) paidMinor!: number;
+  @IsIn(['CASH', 'CARD', 'BANK']) paymentMethod!: 'CASH' | 'CARD' | 'BANK';
+  @IsOptional() @IsString() @MaxLength(60) paymentReference?: string | null;
 }
 export class UseDto {
   @IsString() @MaxLength(40) branchId!: string;
@@ -85,6 +94,20 @@ export class MealPlansController {
   @TenantFeature(F, Permission.REFUND_ISSUE)
   reverse(@CurrentTenant() ctx: TenantContext, @Param('id') id: string, @Body() dto: ReasonDto) {
     return this.mealPlans.reverseUse(ctx, id, dto.reason);
+  }
+
+  @Post('meal-plan-subscriptions/:id/auto-renew')
+  @HttpCode(200)
+  @TenantFeature(F, Permission.ORDER_TAKE)
+  autoRenew(@CurrentTenant() ctx: TenantContext, @Param('id') id: string, @Body() dto: AutoRenewDto) {
+    return this.mealPlans.setAutoRenew(ctx, id, dto.autoRenew);
+  }
+
+  @Post('meal-plan-subscriptions/:id/pay')
+  @HttpCode(200)
+  @TenantFeature(F, Permission.ORDER_TAKE, Permission.PAYMENT_TAKE)
+  payRenewal(@CurrentTenant() ctx: TenantContext, @Param('id') id: string, @Body() dto: PayRenewalDto) {
+    return this.mealPlans.payRenewal(ctx, id, dto);
   }
 
   @Post('meal-plan-subscriptions/:id/cancel')

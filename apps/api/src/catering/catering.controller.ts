@@ -1,6 +1,6 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Put, Query } from '@nestjs/common';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, ArrayMinSize, IsArray, IsIn, IsInt, IsNumber, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, ArrayMinSize, IsArray, IsBoolean, IsIn, IsInt, IsNumber, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { FeatureKey, Permission } from '@dineflow/shared-types';
 import { CurrentTenant } from '../tenancy/context/current-tenant.decorator.js';
 import type { TenantContext } from '../tenancy/context/tenant-context.js';
@@ -14,6 +14,21 @@ export class CateringLineDto {
   @IsString() @MaxLength(200) description!: string;
   @IsNumber() @Min(0.001) @Max(100000) quantity!: number;
   @IsInt() @Min(0) unitPriceMinor!: number;
+  @IsOptional() @IsString() @MaxLength(40) productId?: string | null;
+  @IsOptional() @IsString() @MaxLength(40) packageId?: string | null;
+}
+export class PackageItemDto {
+  @IsOptional() @IsString() @MaxLength(40) productId!: string | null;
+  @IsString() @MaxLength(200) description!: string;
+  @IsNumber() @Min(0.001) @Max(100) quantity!: number;
+}
+export class PackageDto {
+  @IsString() @MaxLength(80) name!: string;
+  @IsOptional() @IsString() @MaxLength(500) description?: string | null;
+  @IsInt() @Min(0) pricePerGuestMinor!: number;
+  @IsInt() @Min(1) @Max(10000) minGuests!: number;
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(60) @ValidateNested({ each: true }) @Type(() => PackageItemDto) items!: PackageItemDto[];
+  @IsOptional() @IsBoolean() active?: boolean;
 }
 export class CateringDto {
   @IsString() @MaxLength(120) customerName!: string;
@@ -64,6 +79,30 @@ export class CateringController {
   @TenantFeature(F, Permission.ORDER_TAKE)
   move(@CurrentTenant() ctx: TenantContext, @Param('id') id: string, @Body() dto: StatusDto) {
     return this.catering.move(ctx, id, dto.status, dto.reason);
+  }
+
+  @Get('catering-packages')
+  @TenantFeature(F, Permission.ORDER_TAKE)
+  packages(@CurrentTenant() ctx: TenantContext) {
+    return this.catering.packages(ctx);
+  }
+
+  @Post('catering-packages')
+  @TenantFeature(F, Permission.PROMOTION_MANAGE)
+  createPackage(@CurrentTenant() ctx: TenantContext, @Body() dto: PackageDto) {
+    return this.catering.savePackage(ctx, null, dto);
+  }
+
+  @Put('catering-packages/:id')
+  @TenantFeature(F, Permission.PROMOTION_MANAGE)
+  updatePackage(@CurrentTenant() ctx: TenantContext, @Param('id') id: string, @Body() dto: PackageDto) {
+    return this.catering.savePackage(ctx, id, dto);
+  }
+
+  @Get('catering/:id/costing')
+  @TenantFeature(F, Permission.REPORTS_VIEW)
+  costing(@CurrentTenant() ctx: TenantContext, @Param('id') id: string) {
+    return this.catering.costing(ctx, id);
   }
 
   @Post('catering/:id/payments')

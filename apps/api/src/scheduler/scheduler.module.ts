@@ -11,6 +11,7 @@ import { CustomersModule } from '../customers/customers.module.js';
 import { PromotionsModule } from '../promotions/promotions.module.js';
 import { LoyaltyModule } from '../loyalty/loyalty.module.js';
 import { MarketingModule } from '../marketing/marketing.module.js';
+import { MealPlansModule } from '../meal-plans/meal-plans.module.js';
 
 @Module({
   imports: [
@@ -28,6 +29,7 @@ import { MarketingModule } from '../marketing/marketing.module.js';
     PromotionsModule,
     LoyaltyModule,
     MarketingModule,
+    MealPlansModule,
   ],
   providers: [SchedulerService, SchedulerProcessor],
   exports: [SchedulerService],

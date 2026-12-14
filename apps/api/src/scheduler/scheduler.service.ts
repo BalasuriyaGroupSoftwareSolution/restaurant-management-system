@@ -10,6 +10,7 @@ import {
   DATABASE_BACKUP_JOB,
   CUSTOMER_INTELLIGENCE_JOB,
   MARKETING_DISPATCH_JOB,
+  MEAL_PLAN_RENEWAL_JOB,
 } from './scheduler.queue.js';
 
 /**
@@ -153,6 +154,13 @@ export class SchedulerService implements OnModuleInit {
       },
     );
     this.logger.log('Marketing dispatch job scheduled successfully.');
+
+    // Job: Meal plan renewals (hourly)
+    await this.schedulerQueue.upsertJobScheduler(
+      MEAL_PLAN_RENEWAL_JOB,
+      { pattern: '20 * * * *', tz: this.TIMEZONE },
+      { name: MEAL_PLAN_RENEWAL_JOB, data: {}, opts: { removeOnComplete: true, removeOnFail: 1000 } },
+    );
 
     // 3) Add the relevant job name to the scheduler's queue as above (using upsertJobScheduler)
     // [Find 2) step in scheduler.processor.ts]

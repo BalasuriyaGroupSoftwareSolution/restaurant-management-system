@@ -18,6 +18,7 @@ import { LifecycleService } from '../platform/lifecycle.service.js';
 import { BackupService } from '../platform/backup.service.js';
 import type { EmailMessage } from '../email/interfaces/email-message.interface.js';
 import { MarketingService } from '../marketing/marketing.service.js';
+import { MealPlansService } from '../meal-plans/meal-plans.service.js';
 
 describe('SchedulerProcessor', () => {
   let processor: SchedulerProcessor;
@@ -29,6 +30,7 @@ describe('SchedulerProcessor', () => {
   let mockCustomers: { refreshAll: ReturnType<typeof vi.fn> };
   let mockRecommendations: { generateAll: ReturnType<typeof vi.fn> };
   let mockMarketing: { dispatchDue: ReturnType<typeof vi.fn> };
+  let mockMealPlans: { renewDue: ReturnType<typeof vi.fn> };
 
   beforeEach(async () => {
     mockEmailService = {
@@ -39,6 +41,7 @@ describe('SchedulerProcessor', () => {
     mockCustomers = { refreshAll: vi.fn().mockResolvedValue({ tenants: 1, customers: 3 }) };
     mockRecommendations = { generateAll: vi.fn().mockResolvedValue(2) };
     mockMarketing = { dispatchDue: vi.fn().mockResolvedValue({ campaigns: 1, automations: 0 }) };
+    mockMealPlans = { renewDue: vi.fn().mockResolvedValue({ renewed: 1, skipped: 0 }) };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -50,6 +53,7 @@ describe('SchedulerProcessor', () => {
         { provide: RecommendationsService, useValue: mockRecommendations },
         { provide: LoyaltyService, useValue: { refreshAllTiers: vi.fn().mockResolvedValue(undefined), expireAll: vi.fn().mockResolvedValue(0) } },
         { provide: MarketingService, useValue: mockMarketing },
+        { provide: MealPlansService, useValue: mockMealPlans },
       ],
     }).compile();
 
@@ -74,6 +78,11 @@ describe('SchedulerProcessor', () => {
   it('sends due campaigns and runs automations', async () => {
     await processor.process({ name: 'marketing-dispatch-job', data: {} } as Job);
     expect(mockMarketing.dispatchDue).toHaveBeenCalledTimes(1);
+  });
+
+  it('sets up meal plan renewals', async () => {
+    await processor.process({ name: 'meal-plan-renewal-job', data: {} } as Job);
+    expect(mockMealPlans.renewDue).toHaveBeenCalledTimes(1);
   });
 
   it('runs the automated cloud backup job', async () => {

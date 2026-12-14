@@ -31,7 +31,9 @@ export class MealPlanEntity extends TenantOwnedEntity {
 @Entity('meal_plan_subscription')
 @Index('UQ_MEAL_SUB_NUMBER', ['tenantId', 'number'], { unique: true })
 @Index('IDX_MEAL_SUB_PHONE', ['tenantId', 'customerPhone'])
-@Check('CHK_MEAL_SUB_STATUS', `"status" IN ('ACTIVE', 'CANCELLED')`)
+@Check('CHK_MEAL_SUB_STATUS', `"status" IN ('ACTIVE', 'AWAITING_PAYMENT', 'CANCELLED')`)
+@Index('UQ_MEAL_SUB_RENEWAL', ['renewalOf'], { unique: true, where: '"renewalOf" IS NOT NULL' })
+@Index('IDX_MEAL_SUB_RENEW', ['autoRenew', 'status'])
 export class MealPlanSubscriptionEntity extends TenantOwnedEntity {
   @Column({ type: 'varchar', length: 12 })
   number!: string;
@@ -76,8 +78,20 @@ export class MealPlanSubscriptionEntity extends TenantOwnedEntity {
   @Column({ type: 'date' })
   endsOn!: string;
 
-  @Column({ type: 'varchar', length: 12, default: 'ACTIVE' })
-  status!: 'ACTIVE' | 'CANCELLED';
+  @Column({ type: 'varchar', length: 16, default: 'ACTIVE' })
+  status!: 'ACTIVE' | 'AWAITING_PAYMENT' | 'CANCELLED';
+
+  /** Renews by itself: the next period is set up a few days before this one ends or once the meals are used. */
+  @Column({ type: 'boolean', default: false })
+  autoRenew!: boolean;
+
+  /** The plan this one renews. */
+  @Column({ type: 'varchar', length: ID_LENGTH, nullable: true })
+  renewalOf!: string | null;
+
+  /** What is to be collected for a renewal waiting for payment. */
+  @Column({ type: 'bigint', transformer: moneyTransformer, default: 0 })
+  dueMinor!: number;
 
   @Column({ type: 'varchar', length: 300, nullable: true })
   cancelReason!: string | null;

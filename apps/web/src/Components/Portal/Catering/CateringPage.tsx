@@ -6,12 +6,16 @@ import { useTenantBranch } from '../BackOffice/useTenantBranch';
 import { dayKey } from '../BackOffice/reports.types';
 import { FeatureGate } from '../Modules/FeatureGate';
 import { Badge, Drawer, EmptyState, ErrorBanner, Field, FieldRow, Notice, PageHeader, Panel, RowMenu, StatCard, StatGrid, Toolbar } from '../UI/ui';
+import { useHasFeature } from '../Modules/features';
+import { CostingDrawer, PackagesPanel, type Dish, type Package } from './CateringExtras';
 
 type Status = 'QUOTE' | 'CONFIRMED' | 'PREPARING' | 'DELIVERED' | 'COMPLETED' | 'CANCELLED';
 interface Line {
   description: string;
   quantity: number;
   unitPriceMinor: number;
+  productId?: string | null;
+  packageId?: string | null;
 }
 interface Order {
   id: string;
@@ -37,7 +41,7 @@ interface List {
   orders: Order[];
   summary: { quotes: number; confirmed: number; guests: number; valueMinor: number; balanceMinor: number };
 }
-type Form = { id: string | null; status: Status; customerName: string; customerPhone: string; customerEmail: string; eventDate: string; eventTime: string; guests: string; venue: string; notes: string; lines: { description: string; quantity: string; price: string }[] };
+type Form = { id: string | null; status: Status; customerName: string; customerPhone: string; customerEmail: string; eventDate: string; eventTime: string; guests: string; venue: string; notes: string; lines: { description: string; quantity: string; price: string; productId: string; packageId: string }[] };
 const errText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 const addDays = (date: string, n: number) => new Date(Date.parse(`${date}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 const STATUS: Record<Status, { label: string; tone: 'success' | 'warning' | 'neutral' | 'danger' | 'info'; action: string }> = {
@@ -59,6 +63,20 @@ export const CateringPage = () => {
   const [form, setForm] = useState<Form | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [packages, setPackages] = useState<Package[] | null>(null);
+  const [dishes, setDishes] = useState<Dish[]>([]);
+  const [costing, setCosting] = useState<string | null>(null);
+  const enabled = useHasFeature('catering.basic');
+  const loadPackages = useCallback(() => {
+    if (!tenantId || !enabled) return;
+    dfApi<Package[]>('get', '/catering-packages', tenantId)
+      .then(setPackages)
+      .catch(() => setPackages([]));
+    dfApi<Dish[]>('get', '/menu/products', tenantId)
+      .then(setDishes)
+      .catch(() => setDishes([]));
+  }, [tenantId, enabled]);
+  useEffect(loadPackages, [loadPackages]);
 
   const load = useCallback(() => {
     if (!tenantId || !branchId || !from || !to || from > to) return;
@@ -91,7 +109,7 @@ export const CateringPage = () => {
       guests: Number(form.guests),
       venue: form.venue || null,
       notes: form.notes || null,
-      lines: form.lines.filter((l) => l.description.trim()).map((l) => ({ description: l.description, quantity: Number(l.quantity), unitPriceMinor: Math.round(Number(l.price || 0) * 100) })),
+      lines: form.lines.filter((l) => l.description.trim()).map((l) => ({ description: l.description, quantity: Number(l.quantity), unitPriceMinor: Math.round(Number(l.price || 0) * 100), productId: l.productId || null, packageId: l.packageId || null })),
     };
     if (await act(() => (form.id ? dfApi('put', `/catering/${form.id}`, tenantId, body) : dfApi('post', `/branches/${branchId}/catering`, tenantId, body)))) setForm(null);
   };
@@ -112,7 +130,7 @@ export const CateringPage = () => {
     void act(() => dfApi('post', `/catering/${o.id}/payments`, tenantId!, { amountMinor: Math.round(Number(v) * 100), method, reference }), 'Payment recorded.');
   };
   const edit = (o: Order) =>
-    setForm({ id: o.id, status: o.status, customerName: o.customerName, customerPhone: o.customerPhone, customerEmail: o.customerEmail ?? '', eventDate: o.eventDate, eventTime: o.eventTime ?? '', guests: String(o.guests), venue: o.venue ?? '', notes: o.notes ?? '', lines: o.lines.map((l) => ({ description: l.description, quantity: String(l.quantity), price: String(l.unitPriceMinor / 100) })) });
+    setForm({ id: o.id, status: o.status, customerName: o.customerName, customerPhone: o.customerPhone, customerEmail: o.customerEmail ?? '', eventDate: o.eventDate, eventTime: o.eventTime ?? '', guests: String(o.guests), venue: o.venue ?? '', notes: o.notes ?? '', lines: o.lines.map((l) => ({ description: l.description, quantity: String(l.quantity), price: String(l.unitPriceMinor / 100), productId: l.productId ?? '', packageId: l.packageId ?? '' })) });
   const fixed = !!form?.id && form.status !== 'QUOTE';
 
   return (
@@ -121,7 +139,7 @@ export const CateringPage = () => {
         title="Catering"
         description="Quotes and event orders. Lines can change until the customer confirms; deposits and payments are added as they come in."
         actions={
-          <button type="button" className="btn btn-primary" disabled={!branchId} onClick={() => setForm({ id: null, status: 'QUOTE', customerName: '', customerPhone: '', customerEmail: '', eventDate: addDays(dayKey(), 7), eventTime: '', guests: '50', venue: '', notes: '', lines: [{ description: '', quantity: '50', price: '' }] })}>
+          <button type="button" className="btn btn-primary" disabled={!branchId} onClick={() => setForm({ id: null, status: 'QUOTE', customerName: '', customerPhone: '', customerEmail: '', eventDate: addDays(dayKey(), 7), eventTime: '', guests: '50', venue: '', notes: '', lines: [{ description: '', quantity: '50', price: '', productId: '', packageId: '' }] })}>
             <Plus size={16} /> New quote
           </button>
         }
@@ -194,6 +212,7 @@ export const CateringPage = () => {
                               <RowMenu
                                 items={[
                                   { label: o.status === 'QUOTE' ? 'Edit quote' : 'Edit details', onClick: () => edit(o) },
+                                  { label: 'Cost and ingredients', onClick: () => setCosting(o.id) },
                                   ...(o.balanceMinor > 0 ? [{ label: 'Record a payment', onClick: () => pay(o) }] : []),
                                   ...(o.next.includes('CANCELLED') ? [{ label: 'Cancel', danger: true, onClick: () => move(o, 'CANCELLED') }] : []),
                                 ]}
@@ -207,9 +226,11 @@ export const CateringPage = () => {
                 </table>
               )}
             </Panel>
+            {tenantId && <PackagesPanel tenantId={tenantId} dishes={dishes} packages={packages} reload={loadPackages} money={money} currency={currency} onError={setError} />}
           </>
         )}
       </FeatureGate>
+      {tenantId && <CostingDrawer tenantId={tenantId} orderId={costing} onClose={() => setCosting(null)} money={money} />}
 
       <Drawer
         open={!!form}
@@ -272,6 +293,18 @@ export const CateringPage = () => {
                     <tr key={i}>
                       <td>
                         <input aria-label="Item" disabled={fixed} maxLength={200} value={l.description} onChange={(e) => set({ description: e.target.value })} style={{ width: '100%' }} placeholder="Rice and curry buffet" />
+                        {l.packageId ? (
+                          <div className="muted">Package</div>
+                        ) : (
+                          <select aria-label="Menu dish" disabled={fixed} value={l.productId} onChange={(e) => set({ productId: e.target.value })}>
+                            <option value="">Not a menu dish (not costed)</option>
+                            {dishes.map((d) => (
+                              <option key={d.id} value={d.id}>
+                                {d.name}
+                              </option>
+                            ))}
+                          </select>
+                        )}
                       </td>
                       <td>
                         <input aria-label="Quantity" disabled={fixed} type="number" min={0} step="any" value={l.quantity} onChange={(e) => set({ quantity: e.target.value })} style={{ width: '100%' }} />
@@ -293,9 +326,30 @@ export const CateringPage = () => {
               </tbody>
             </table>
             {!fixed && (
-              <button type="button" className="btn btn-outline btn-sm" onClick={() => setForm({ ...form, lines: [...form.lines, { description: '', quantity: '1', price: '' }] })}>
-                <Plus size={14} /> Add line
-              </button>
+              <Toolbar>
+                <button type="button" className="btn btn-outline btn-sm" onClick={() => setForm({ ...form, lines: [...form.lines, { description: '', quantity: '1', price: '', productId: '', packageId: '' }] })}>
+                  <Plus size={14} /> Add line
+                </button>
+                {!!packages?.some((p) => p.active) && (
+                  <select
+                    aria-label="Add a package"
+                    value=""
+                    onChange={(e) => {
+                      const p = packages.find((x) => x.id === e.target.value);
+                      if (p) setForm({ ...form, lines: [...form.lines.filter((l) => l.description.trim()), { description: `${p.name} (per guest)`, quantity: form.guests || String(p.minGuests), price: String(p.pricePerGuestMinor / 100), productId: '', packageId: p.id }] });
+                    }}
+                  >
+                    <option value="">Add a package…</option>
+                    {packages
+                      .filter((p) => p.active)
+                      .map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name}: {money(p.pricePerGuestMinor)} a guest, from {p.minGuests}
+                        </option>
+                      ))}
+                  </select>
+                )}
+              </Toolbar>
             )}
             <Field label="Notes for the kitchen and the team">
               <textarea rows={3} maxLength={1000} value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} />
