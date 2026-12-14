@@ -50,6 +50,13 @@ export class FranchiseAgreementEntity extends TenantOwnedEntity {
 
   @Column({ type: 'timestamptz', nullable: true })
   endedAt!: Date | null;
+
+  /** The head-office menu version the franchisee last took in, and when. */
+  @Column({ type: 'int', nullable: true })
+  menuVersion!: number | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  menuAppliedAt!: Date | null;
 }
 
 /**
@@ -105,4 +112,68 @@ export class RoyaltyStatementEntity extends TenantOwnedEntity {
   issuedBy!: string | null;
 }
 
-export const FRANCHISE_ENTITIES = [FranchiseAgreementEntity, RoyaltyStatementEntity];
+/** One item of the head office's menu, as sent to franchisees. */
+export interface CentralMenu {
+  categories: { ref: string; name: string; sortOrder: number; color: string | null }[];
+  groups: { ref: string; name: string; minSelect: number; maxSelect: number; modifiers: { ref: string; name: string; priceMinor: number; sortOrder: number }[] }[];
+  products: {
+    ref: string;
+    categoryRef: string;
+    name: string;
+    description: string | null;
+    taxCategory: string;
+    priceMode: string;
+    unitCode: string;
+    priceMinor: number;
+    sortOrder: number;
+    kitchenStation: string | null;
+    option1Name: string | null;
+    option2Name: string | null;
+    variants: { ref: string; name: string; priceMinor: number; sortOrder: number; option1: string | null; option2: string | null }[];
+    groupRefs: string[];
+  }[];
+}
+
+/**
+ * A version of the head office's menu, sent to every franchisee. It never
+ * changes once sent; each franchisee chooses when to take it in.
+ */
+@Entity('franchise_menu_release')
+@Index('UQ_FRANCHISE_MENU_VERSION', ['tenantId', 'version'], { unique: true })
+export class FranchiseMenuReleaseEntity extends TenantOwnedEntity {
+  @Column({ type: 'int' })
+  version!: number;
+
+  @Column({ type: 'varchar', length: 300, nullable: true })
+  note!: string | null;
+
+  @Column({ type: 'jsonb' })
+  menu!: CentralMenu;
+
+  @Column({ type: 'int' })
+  productCount!: number;
+
+  @Column({ type: 'varchar', length: ID_LENGTH })
+  publishedBy!: string;
+}
+
+/**
+ * Which of the franchisee's own menu rows came from which head-office row,
+ * so the next version updates them instead of adding copies. tenantId is
+ * the franchisee.
+ */
+@Entity('franchise_menu_link')
+@Index('UQ_FRANCHISE_MENU_LINK', ['tenantId', 'kind', 'sourceRef'], { unique: true })
+@Check('CHK_FRANCHISE_MENU_LINK_KIND', `"kind" IN ('CATEGORY', 'GROUP', 'MODIFIER', 'PRODUCT', 'VARIANT')`)
+export class FranchiseMenuLinkEntity extends TenantOwnedEntity {
+  @Column({ type: 'varchar', length: 10 })
+  kind!: 'CATEGORY' | 'GROUP' | 'MODIFIER' | 'PRODUCT' | 'VARIANT';
+
+  @Column({ type: 'varchar', length: ID_LENGTH })
+  sourceRef!: string;
+
+  @Column({ type: 'varchar', length: ID_LENGTH })
+  localId!: string;
+}
+
+export const FRANCHISE_ENTITIES = [FranchiseAgreementEntity, RoyaltyStatementEntity, FranchiseMenuReleaseEntity, FranchiseMenuLinkEntity];

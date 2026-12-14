@@ -200,6 +200,61 @@ runE2e('Franchise and AI assistant (e2e)', () => {
     await api().post(`/franchise/statements/${gen.statements[0].id}/issue`).set(as(other, otherTenant)).expect(404);
   });
 
+  it('central menu: head office sends versions, the franchisee takes them in when they choose, their own items stay', async () => {
+    // Head office builds its menu.
+    const hqCat = (await api().post('/menu/categories').set(as(hq, hqTenant)).send({ name: 'Kottu', sortOrder: 1 }).expect(201)).body.id;
+    const extras = (await api().post('/menu/modifier-groups').set(as(hq, hqTenant)).send({ name: 'Extras', minSelect: 0, maxSelect: 2, modifiers: [{ name: 'Egg', priceMinor: 10000 }, { name: 'Cheese', priceMinor: 20000 }] }).expect(201)).body;
+    const chicken = (await api().post('/menu/products').set(as(hq, hqTenant)).send({ categoryId: hqCat, taxCategory: 'STANDARD', priceMode: 'INCLUSIVE', unitCode: 'PLATE', name: 'Chicken kottu', priceMinor: 120000, modifierGroupIds: [extras.id], variants: [{ name: 'Regular', priceMinor: 120000 }, { name: 'Large', priceMinor: 160000 }] }).expect(201)).body;
+    const cheese = (await api().post('/menu/products').set(as(hq, hqTenant)).send({ categoryId: hqCat, taxCategory: 'STANDARD', priceMode: 'INCLUSIVE', unitCode: 'PLATE', name: 'Cheese kottu', priceMinor: 140000 }).expect(201)).body;
+
+    // Only the franchisor's owner or admin with the module sends; a franchisee or cashier cannot.
+    await api().post('/franchise/menu/releases').set(as(franchisee, tenantId)).send({}).expect(403);
+    const v1 = (await api().post('/franchise/menu/releases').set(as(hq, hqTenant)).send({ note: 'Launch menu' }).expect(201)).body;
+    expect(v1).toMatchObject({ version: 1, products: 2, categories: 1, note: 'Launch menu' });
+
+    // The franchisee sees it and what it would add; nothing changes until they take it in.
+    await api().get('/franchise/menu/incoming').set(as(cashier, tenantId)).expect(403);
+    await api().get('/franchise/menu/incoming').set(as(other, otherTenant)).expect(404);
+    const seen = (await api().get('/franchise/menu/incoming').set(as(franchisee, tenantId)).expect(200)).body;
+    expect(seen).toMatchObject({ franchisor: 'Kottu King HQ', appliedVersion: null, latest: { version: 1, newItems: ['Cheese kottu', 'Chicken kottu'], updatedItems: 0 } });
+    const before = (await api().get('/menu/products').set(as(franchisee, tenantId)).expect(200)).body as { name: string }[];
+    expect(before.map((p) => p.name)).toEqual(['Kottu']);
+
+    await api().post('/franchise/menu/apply').set(as(franchisee, tenantId)).send({ version: 2 }).expect(409);
+    expect((await api().post('/franchise/menu/apply').set(as(franchisee, tenantId)).send({ version: 1 }).expect(200)).body).toMatchObject({ version: 1, created: 2, updated: 0, archived: 0, skipped: [] });
+    type P = { id: string; name: string; priceMinor: number; variants: { id: string; name: string; priceMinor: number }[]; modifierGroupIds: string[] };
+    let mine = (await api().get('/menu/products').set(as(franchisee, tenantId)).expect(200)).body as P[];
+    expect(mine.map((p) => p.name).sort()).toEqual(['Cheese kottu', 'Chicken kottu', 'Kottu']); // their own Kottu stays
+    const myChicken = mine.find((p) => p.name === 'Chicken kottu')!;
+    expect(myChicken.variants.map((v) => [v.name, v.priceMinor])).toEqual([['Regular', 120000], ['Large', 160000]]);
+    expect(myChicken.modifierGroupIds).toHaveLength(1);
+    expect(myChicken.id).not.toBe(chicken.id); // a copy in the franchisee's own account
+
+    // The franchisee sets their own price; head office changes its menu and sends version 2.
+    await api().patch(`/menu/products/${myChicken.id}`).set(as(franchisee, tenantId)).send({ priceMinor: 130000, variants: myChicken.variants.map((v) => ({ id: v.id, name: v.name, priceMinor: v.name === 'Large' ? 170000 : 130000 })) }).expect(200);
+    await api().patch(`/menu/products/${chicken.id}`).set(as(hq, hqTenant)).send({ name: 'Chicken kottu (spicy)', priceMinor: 125000 }).expect(200);
+    await api().delete(`/menu/products/${cheese.id}`).set(as(hq, hqTenant)).expect((r) => expect([200, 204]).toContain(r.status));
+    await api().post('/menu/products').set(as(hq, hqTenant)).send({ categoryId: hqCat, taxCategory: 'STANDARD', priceMode: 'INCLUSIVE', unitCode: 'PLATE', name: 'Dolphin kottu', priceMinor: 150000 }).expect(201);
+    await api().post('/franchise/menu/releases').set(as(hq, hqTenant)).send({}).expect(201);
+    expect((await api().get('/franchise/menu/incoming').set(as(franchisee, tenantId)).expect(200)).body).toMatchObject({ appliedVersion: 1, latest: { version: 2, newItems: ['Dolphin kottu'], updatedItems: 1, droppedItems: 1 } });
+    expect((await api().get('/franchise/menu/releases').set(as(hq, hqTenant)).expect(200)).body.franchisees).toEqual([expect.objectContaining({ name: 'Kandy', menuVersion: 1, upToDate: false })]);
+
+    // Keeping their own prices: the name changes, the price they set stays; the dropped item is archived.
+    expect((await api().post('/franchise/menu/apply').set(as(franchisee, tenantId)).send({ version: 2, keepMyPrices: true }).expect(200)).body).toMatchObject({ version: 2, created: 1, updated: 1, archived: 1 });
+    mine = (await api().get('/menu/products').set(as(franchisee, tenantId)).expect(200)).body as P[];
+    expect(mine.map((p) => p.name).sort()).toEqual(['Chicken kottu (spicy)', 'Dolphin kottu', 'Kottu']);
+    const again = mine.find((p) => p.name === 'Chicken kottu (spicy)')!;
+    expect(again.id).toBe(myChicken.id); // updated in place, not added twice
+    expect([again.priceMinor, again.variants.map((v) => v.priceMinor)]).toEqual([130000, [130000, 170000]]);
+    expect((await api().get('/franchise/menu/releases').set(as(hq, hqTenant)).expect(200)).body.franchisees).toEqual([expect.objectContaining({ menuVersion: 2, upToDate: true })]);
+
+    // Taking the same version in again adds nothing.
+    expect((await api().post('/franchise/menu/apply').set(as(franchisee, tenantId)).send({ version: 2 }).expect(200)).body).toMatchObject({ created: 0, updated: 2, archived: 0 });
+    // Without keeping prices, head office prices win.
+    mine = (await api().get('/menu/products').set(as(franchisee, tenantId)).expect(200)).body as P[];
+    expect(mine.find((p) => p.id === myChicken.id)!.priceMinor).toBe(125000);
+  });
+
   it('assistant: reads only the asker\'s reports and labels estimates', async () => {
     await api().post('/assistant/ask').set(as(franchisee, tenantId)).send({ question: 'How were sales?' }).expect(403);
     await grant(tenantId, franchisee, 'ai_assistant.basic');

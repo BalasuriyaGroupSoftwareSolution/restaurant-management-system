@@ -5,6 +5,7 @@ import { dfApi } from '../../../API/dineflowApi';
 import { useTenantBranch } from '../BackOffice/useTenantBranch';
 import { useHasFeature } from '../Modules/features';
 import { downloadCsv } from '../Vouchers/vouchers-api';
+import { CentralMenuReceiver, CentralMenuSender } from './CentralMenu';
 import { Badge, Drawer, EmptyState, ErrorBanner, Field, FieldRow, Notice, PageHeader, Panel, RowMenu, StatCard, StatGrid, Toolbar } from '../UI/ui';
 
 interface Agreement {
@@ -209,6 +210,7 @@ export const FranchisePage = () => {
             </Toolbar>
             {statements && statements.statements.length === 0 ? <EmptyState title={`Nothing worked out for ${period} yet`} /> : <StatementTable rows={statements?.statements ?? []} money={money} onIssue={(s) => window.confirm(`Issue ${s.period} for ${s.franchiseeName}? It cannot be changed afterwards.`) && void act(() => dfApi('post', `/franchise/statements/${s.id}/issue`, tenantId!), 'Statement issued.')} />}
           </Panel>
+          <CentralMenuSender tenantId={tenantId!} onError={setError} onNotice={setNotice} />
         </>
       )}
 
@@ -216,7 +218,9 @@ export const FranchisePage = () => {
         <Panel title={`Part of ${mine.agreement.franchisor}`} description={`Royalty ${pct(mine.agreement.royaltyBp)} of sales without VAT, marketing fund ${pct(mine.agreement.marketingBp)}, monthly fee ${money(mine.agreement.monthlyFeeMinor)}. Your franchisor sees only your monthly sales totals.`} flush>
           {mine.statements.length === 0 ? <EmptyState title="No statements issued to you yet" /> : <StatementTable rows={mine.statements} money={money} />}
         </Panel>
-      ) : (
+      ) : null}
+      {mine?.agreement && tenantId && <CentralMenuReceiver tenantId={tenantId} onError={setError} onNotice={setNotice} />}
+      {mine?.agreement ? null : (
         mine &&
         !isFranchisor && (
           <Panel title="Join a franchise" description="Only the owner or an admin can do this. Your franchisor will see your monthly sales totals, never your orders, customers or staff.">

@@ -26,6 +26,6 @@ import {
   imports: [TenancyModule, TypeOrmModule.forFeature([...CATALOG_ENTITIES])],
   controllers: [TaxController, CategoryController, ProductController, ModifierGroupController, BranchMenuController, OptionPresetController],
   providers: [TaxPackService, CategoryService, ProductService, ModifierGroupService, BranchMenuService, OptionPresetService],
-  exports: [TaxPackService, BranchMenuService],
+  exports: [TaxPackService, BranchMenuService, CategoryService, ProductService, ModifierGroupService],
 })
 export class CatalogModule {}
