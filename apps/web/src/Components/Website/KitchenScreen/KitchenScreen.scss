@@ -1,0 +1,132 @@
+.kds-cloud {
+  min-height: 100vh;
+  background: #111827;
+  color: #f9fafb;
+  font-family: inherit;
+  padding: 0.75rem;
+}
+
+.kds-cloud-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 0.5rem;
+}
+
+.kds-cloud-bar {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-bottom: 0.75rem;
+
+  select {
+    background: #1f2937;
+    color: inherit;
+    border: 1px solid #374151;
+    border-radius: 0.5rem;
+    padding: 0.4rem 0.6rem;
+  }
+}
+
+.kds-cloud-count {
+  margin-left: auto;
+  color: #9ca3af;
+}
+
+.kds-cloud-problem {
+  background: #7f1d1d;
+  padding: 0.5rem 0.75rem;
+  border-radius: 0.5rem;
+}
+
+.kds-cloud-none {
+  color: #9ca3af;
+  margin-top: 3rem;
+  text-align: center;
+}
+
+.kds-cloud-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr));
+  gap: 0.75rem;
+}
+
+.kds-cloud-ticket {
+  background: #1f2937;
+  border-radius: 0.75rem;
+  border-top: 6px solid #16a34a;
+  display: flex;
+  flex-direction: column;
+
+  &.kds-warn {
+    border-top-color: #d97706;
+  }
+
+  &.kds-late {
+    border-top-color: #dc2626;
+  }
+
+  &.kds-cancel {
+    outline: 2px dashed #dc2626;
+  }
+
+  header,
+  footer {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.5rem 0.75rem;
+  }
+
+  ul {
+    list-style: none;
+    margin: 0;
+    padding: 0 0.75rem;
+    flex: 1;
+
+    li {
+      padding: 0.3rem 0;
+      border-bottom: 1px solid #374151;
+      font-size: 1.1rem;
+    }
+  }
+
+  footer button {
+    margin-left: auto;
+    background: #f59e0b;
+    color: #111827;
+    font-weight: 700;
+    border: 0;
+    border-radius: 0.5rem;
+    padding: 0.5rem 1.25rem;
+    font-size: 1rem;
+  }
+}
+
+.kds-cloud-no {
+  font-weight: 800;
+  font-size: 1.25rem;
+}
+
+.kds-cloud-age {
+  margin-left: auto;
+}
+
+.kds-cloud-cancel {
+  color: #fca5a5;
+  font-weight: 800;
+  padding: 0 0.75rem;
+}
+
+.kds-cloud-mods,
+.kds-cloud-note {
+  font-size: 0.9rem;
+  color: #fcd34d;
+}
+
+.kds-voided {
+  text-decoration: line-through;
+  opacity: 0.6;
+}

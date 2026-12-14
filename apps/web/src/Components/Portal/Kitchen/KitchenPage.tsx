@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AlarmClock, ChefHat, Pencil, Plus, Timer, XCircle } from 'lucide-react';
+import { AlarmClock, ChefHat, Copy, Monitor, Pencil, Plus, Timer, XCircle } from 'lucide-react';
 import { dfApi } from '../../../API/dineflowApi';
 import { useTenantBranch } from '../BackOffice/useTenantBranch';
 import { dayKey } from '../BackOffice/reports.types';
-import { Bars, Drawer, EmptyState, ErrorBanner, Field, FieldRow, PageHeader, Panel, RowMenu, StatCard, StatGrid, Tabs, Toolbar } from '../UI/ui';
+import { Bars, Drawer, EmptyState, ErrorBanner, Field, FieldRow, Notice, PageHeader, Panel, RowMenu, StatCard, StatGrid, Tabs, Toolbar } from '../UI/ui';
 import { FeatureGate } from '../Modules/FeatureGate';
+import { WEBSITE_URL } from '../../../constants';
 
 interface Station {
   id: string;
@@ -262,20 +263,107 @@ function PerformancePanel({ tenantId, branchId, onError }: { tenantId: string; b
   );
 }
 
+interface CloudScreens {
+  screens: { id: string; name: string; createdAt: string; lastSeenAt: string | null }[];
+  sendingTills: number;
+}
+
+/** Kitchen screens that read tickets through DineFlow Cloud: the backup when the shop Wi-Fi or hub till is down. */
+function ScreensPanel({ tenantId, branchId, onError }: { tenantId: string; branchId: string; onError: (e: string) => void }) {
+  const [data, setData] = useState<CloudScreens | null>(null);
+  const [name, setName] = useState('');
+  const [link, setLink] = useState<{ name: string; url: string } | null>(null);
+  const load = useCallback(() => {
+    dfApi<CloudScreens>('get', `/branches/${branchId}/kitchen-screens`, tenantId)
+      .then(setData)
+      .catch((e: unknown) => onError(e instanceof Error ? e.message : String(e)));
+  }, [tenantId, branchId, onError]);
+  useEffect(load, [load]);
+  const add = async () => {
+    try {
+      const r = await dfApi<{ name: string; token: string }>('post', `/branches/${branchId}/kitchen-screens`, tenantId, { name });
+      setLink({ name: r.name, url: `${WEBSITE_URL.replace(/\/$/, '')}/kitchen-screen#t=${r.token}` });
+      setName('');
+      load();
+    } catch (e) {
+      onError(e instanceof Error ? e.message : String(e));
+    }
+  };
+  const remove = async (id: string, label: string) => {
+    if (!window.confirm(`Disconnect ${label}? It stops showing tickets at once.`)) return;
+    try {
+      await dfApi('delete', `/kitchen-screens/${id}`, tenantId);
+      load();
+    } catch (e) {
+      onError(e instanceof Error ? e.message : String(e));
+    }
+  };
+  return (
+    <Panel
+      title="Screens through DineFlow Cloud"
+      description={
+        <>
+          A backup for kitchen screens when the shop Wi-Fi or the hub till is down but the internet works. On each till, turn on Also send tickets through DineFlow Cloud (Settings, Kitchen screens on Wi-Fi).{' '}
+          {data && <strong>{data.sendingTills === 1 ? '1 till is sending now.' : `${data.sendingTills} tills are sending now.`}</strong>}
+        </>
+      }
+      flush
+    >
+      <Toolbar>
+        <input aria-label="Screen name" placeholder="Screen name, e.g. Grill" maxLength={40} value={name} onChange={(e) => setName(e.target.value)} />
+        <button type="button" className="btn btn-primary btn-sm" onClick={() => void add()}>
+          <Plus size={16} /> Add screen
+        </button>
+      </Toolbar>
+      {link && (
+        <Notice tone="success" onClose={() => setLink(null)}>
+          <span data-testid="kds-link">
+            Open this link once on {link.name}. It is shown only now, and works until you disconnect the screen.{' '}
+            <code style={{ wordBreak: 'break-all' }}>{link.url}</code>{' '}
+            <button type="button" className="btn btn-outline btn-sm" onClick={() => void navigator.clipboard?.writeText(link.url)}>
+              <Copy size={14} /> Copy
+            </button>
+          </span>
+        </Notice>
+      )}
+      {data && data.screens.length === 0 ? (
+        <EmptyState icon={Monitor} title="No cloud screens yet" />
+      ) : (
+        <table className="ui-table" data-testid="kds-screens">
+          <tbody>
+            {data?.screens.map((s) => (
+              <tr key={s.id}>
+                <td>
+                  <strong>{s.name}</strong>
+                </td>
+                <td>{s.lastSeenAt ? `Last seen ${new Date(s.lastSeenAt).toLocaleString()}` : 'Not opened yet'}</td>
+                <td className="num">
+                  <RowMenu items={[{ label: 'Disconnect', danger: true, onClick: () => void remove(s.id, s.name) }]} />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      )}
+    </Panel>
+  );
+}
+
 /** Phase 2, KDS: kitchen stations and kitchen performance. */
 export const KitchenPage = () => {
   const { tenantId, branches, branchId } = useTenantBranch();
-  const [tab, setTab] = useState<'stations' | 'performance'>('stations');
+  const [tab, setTab] = useState<'stations' | 'performance' | 'screens'>('stations');
   const [error, setError] = useState<string | null>(null);
   const onError = useCallback((e: string) => setError(e), []);
   return (
     <div className="ui-page">
       <PageHeader title="Kitchen" description="Kitchen stations for the kitchen screens, and how fast the kitchen works." />
       <ErrorBanner error={error} onClose={() => setError(null)} />
-      <Tabs<'stations' | 'performance'>
+      <Tabs<'stations' | 'performance' | 'screens'>
         items={[
           { id: 'stations', label: 'Stations' },
           { id: 'performance', label: 'Performance' },
+          { id: 'screens', label: 'Screens' },
         ]}
         value={tab}
         onChange={setTab}
@@ -283,6 +371,11 @@ export const KitchenPage = () => {
       {tenantId && tab === 'stations' && (
         <FeatureGate feature="kds.basic" name="Kitchen display">
           <StationsPanel tenantId={tenantId} branches={branches} onError={onError} />
+        </FeatureGate>
+      )}
+      {tenantId && tab === 'screens' && (
+        <FeatureGate feature="kds.basic" name="Kitchen display">
+          {branchId ? <ScreensPanel tenantId={tenantId} branchId={branchId} onError={onError} /> : <EmptyState icon={Monitor} title="Choose a branch" text="Screens belong to a branch: pick one in the top bar." />}
         </FeatureGate>
       )}
       {tenantId && tab === 'performance' && (
