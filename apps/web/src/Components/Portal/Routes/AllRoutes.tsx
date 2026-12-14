@@ -17,6 +17,8 @@ import { FeedbackPage } from '../Insight/FeedbackPage';
 import { MarketingPage } from '../Marketing/MarketingPage';
 import { MealPlansPage } from '../MealPlans/MealPlansPage';
 import { CateringPage } from '../Catering/CateringPage';
+import { FranchisePage } from '../Franchise/FranchisePage';
+import { AssistantPage } from '../Assistant/AssistantPage';
 import { FoodCostPage } from '../Purchasing/FoodCostPage';
 import { TablesPage } from '../Tables/TablesPage';
 import { ReservationsPage } from '../Reservations/ReservationsPage';
@@ -115,6 +117,8 @@ export function AllRoutes() {
         <Route path={PORTAL_ROUTES.MARKETING} element={<MarketingPage />} />
         <Route path={PORTAL_ROUTES.MEAL_PLANS} element={<MealPlansPage />} />
         <Route path={PORTAL_ROUTES.CATERING} element={<CateringPage />} />
+        <Route path={PORTAL_ROUTES.FRANCHISE} element={<FranchisePage />} />
+        <Route path={PORTAL_ROUTES.ASSISTANT} element={<AssistantPage />} />
         <Route path={PORTAL_ROUTES.BILLING} element={<BillingPage />} />
         <Route path={PORTAL_ROUTES.MODULES} element={<ModulesPage />} />
         {/* Stage 13: the API refuses these to anyone who is not a platform admin. */}

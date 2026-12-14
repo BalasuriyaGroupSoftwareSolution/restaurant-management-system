@@ -39,6 +39,7 @@ import { RegionsAndFeedback1797450000000 } from './1797450000000-RegionsAndFeedb
 import { MarketingCampaigns1797460000000 } from './1797460000000-MarketingCampaigns.js';
 import { AccountMapping1797470000000 } from './1797470000000-AccountMapping.js';
 import { MealPlansAndCatering1797480000000 } from './1797480000000-MealPlansAndCatering.js';
+import { FranchiseAndRoyalties1797490000000 } from './1797490000000-FranchiseAndRoyalties.js';
 
 /**
  * Every migration, oldest first. When you generate a migration, add it here.
@@ -87,4 +88,5 @@ export const MIGRATIONS = [
   MarketingCampaigns1797460000000,
   AccountMapping1797470000000,
   MealPlansAndCatering1797480000000,
+  FranchiseAndRoyalties1797490000000,
 ];

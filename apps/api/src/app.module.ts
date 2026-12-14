@@ -46,6 +46,8 @@ import { MarketingModule } from './marketing/marketing.module.js';
 import { AccountingModule } from './accounting/accounting.module.js';
 import { MealPlansModule } from './meal-plans/meal-plans.module.js';
 import { CateringModule } from './catering/catering.module.js';
+import { FranchiseModule } from './franchise/franchise.module.js';
+import { AssistantModule } from './assistant/assistant.module.js';
 import { PromotionsModule } from './promotions/promotions.module.js';
 import { RequestContextMiddleware } from './common/request-context.middleware.js';
 import { EnrichContextGuard } from './common/enrich-context.guard.js';
@@ -102,6 +104,8 @@ import { HealthModule } from './health/health.module.js';
     AccountingModule,
     MealPlansModule,
     CateringModule,
+    FranchiseModule,
+    AssistantModule,
     PromotionsModule,
     SeedModule,
     StorageModule,
