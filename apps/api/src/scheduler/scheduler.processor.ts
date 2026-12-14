@@ -11,7 +11,9 @@ import {
   SUBSCRIPTION_DAILY_CHECK_JOB,
   DATABASE_BACKUP_JOB,
   CUSTOMER_INTELLIGENCE_JOB,
+  MARKETING_DISPATCH_JOB,
 } from './scheduler.queue.js';
+import { MarketingService } from '../marketing/marketing.service.js';
 import { CustomerIntelligenceService } from '../customers/customer-intelligence.service.js';
 import { RecommendationsService } from '../promotions/recommendations.service.js';
 import { LoyaltyService } from '../loyalty/loyalty.service.js';
@@ -36,6 +38,7 @@ export class SchedulerProcessor extends WorkerHost {
     private readonly customers: CustomerIntelligenceService,
     private readonly recommendations: RecommendationsService,
     private readonly loyalty: LoyaltyService,
+    private readonly marketing: MarketingService,
   ) {
     super();
   }
@@ -84,6 +87,11 @@ export class SchedulerProcessor extends WorkerHost {
           // Then offer suggestions from the fresh figures; managers approve them in the back office.
           const suggested = await this.recommendations.generateAll();
           this.logger.log(`New offer suggestions: ${suggested}`);
+          break;
+        }
+        case MARKETING_DISPATCH_JOB: {
+          const r = await this.marketing.dispatchDue();
+          if (r.campaigns || r.automations) this.logger.log(`Marketing: ${r.campaigns} campaigns sent, ${r.automations} automations run`);
           break;
         }
         default:

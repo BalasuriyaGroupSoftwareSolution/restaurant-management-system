@@ -10,7 +10,9 @@ import { CustomerEntity } from '../tenancy/entities/customer.entity.js';
 import { AuditService } from '../audit/audit.service.js';
 import { EntitlementsService } from '../entitlements/entitlements.service.js';
 import { EmailService } from '../email/email.service.js';
-import { CampaignEntity, CampaignMessageEntity, type CampaignChannel } from './marketing.entities.js';
+import { AUTOMATION_KINDS, CampaignAutomationEntity, CampaignEntity, CampaignMessageEntity, type AutomationKind, type CampaignChannel } from './marketing.entities.js';
+import { generateShortId } from '../utils/id-generator.util.js';
+import { localDateOf } from '../reservations/zoned-time.js';
 
 /** Most customers one campaign goes to. */
 export const MAX_RECIPIENTS = 5000;
@@ -94,7 +96,7 @@ export class MarketingService {
   }
 
   private view(c: CampaignEntity) {
-    return { id: c.id, name: c.name, channel: c.channel, segmentKey: c.segmentKey, subject: c.subject, body: c.body, status: c.status, sentAt: c.sentAt?.toISOString() ?? null, recipientCount: c.recipientCount, failedCount: c.failedCount, createdAt: c.createdAt.toISOString() };
+    return { id: c.id, name: c.name, channel: c.channel, segmentKey: c.segmentKey, subject: c.subject, body: c.body, status: c.status, sentAt: c.sentAt?.toISOString() ?? null, recipientCount: c.recipientCount, failedCount: c.failedCount, createdAt: c.createdAt.toISOString(), scheduledAt: c.scheduledAt?.toISOString() ?? null, automatic: !!c.automationId };
   }
 
   async list(ctx: TenantContext) {
@@ -132,7 +134,7 @@ export class MarketingService {
     return this.dataSource.transaction(async (m) => {
       const c = await m.findOne(CampaignEntity, { where: { tenantId: ctx.tenantId, id }, lock: { mode: 'pessimistic_write' } });
       if (!c) throw new NotFoundException('Campaign not found');
-      if (c.status !== 'DRAFT') throw new ConflictException('Only a draft can be cancelled');
+      if (c.status !== 'DRAFT' && c.status !== 'SCHEDULED') throw new ConflictException('Only a draft or a scheduled campaign can be cancelled');
       c.status = 'CANCELLED';
       await m.save(c);
       await this.audit.record(ctx, { action: 'campaign.cancel', entityType: 'campaign', entityId: c.id, detail: {} }, m);
@@ -140,55 +142,225 @@ export class MarketingService {
     });
   }
 
-  /** Sends a draft now, to everyone in its audience. This cannot be undone. */
-  async send(ctx: TenantContext, id: string) {
+  /**
+   * Sends a draft now or at a later time. The campaign is queued and goes
+   * out in the background (the scheduler picks up anything due every few
+   * minutes); consent is checked again at that moment. Cannot be undone
+   * once it is sending; a scheduled one can still be cancelled.
+   */
+  async send(ctx: TenantContext, id: string, at?: string | null) {
     const c = await this.dataSource.getRepository(CampaignEntity).findOne({ where: { tenantId: ctx.tenantId, id } });
     if (!c) throw new NotFoundException('Campaign not found');
-    if (c.status !== 'DRAFT') throw new ConflictException('This campaign was already sent or cancelled');
+    if (c.status !== 'DRAFT') throw new ConflictException('This campaign was already sent, scheduled or cancelled');
     await this.needChannel(ctx.tenantId, c.channel);
     if (c.channel !== 'EMAIL') throw new ConflictException(`No ${c.channel === 'SMS' ? 'SMS' : 'WhatsApp'} provider is connected yet. The campaign is saved as a draft and can be sent once one is set up.`);
+    this.mailSetup();
+    let when = new Date();
+    if (at) {
+      when = new Date(at);
+      if (Number.isNaN(when.getTime())) throw new BadRequestException('at must be a date and time');
+      if (when.getTime() > Date.now() + 90 * 86_400_000) throw new BadRequestException('Schedule at most 90 days ahead');
+      if (when.getTime() < Date.now()) when = new Date();
+    }
+    const { reachable } = await this.audience(ctx.tenantId, c.channel, c.segmentKey);
+    if (!reachable.length) throw new ConflictException('Nobody in this audience agreed to offers and has an email address');
+    if (reachable.length > MAX_RECIPIENTS) throw new ConflictException(`This audience has ${reachable.length} people; send to at most ${MAX_RECIPIENTS} at once (choose a customer group)`);
+
+    // Claim the draft, so two clicks cannot queue it twice.
+    const claimed = await this.dataSource
+      .createQueryBuilder()
+      .update(CampaignEntity)
+      .set({ status: 'SCHEDULED', scheduledAt: when, sentBy: ctx.staffMemberId ?? null, recipientCount: reachable.length })
+      .where('"tenantId" = :t AND id = :id AND status = :s', { t: ctx.tenantId, id, s: 'DRAFT' })
+      .execute();
+    if (!claimed.affected) throw new ConflictException('This campaign was already sent or scheduled');
+    await this.audit.record(ctx, { action: at ? 'campaign.schedule' : 'campaign.send', entityType: 'campaign', entityId: c.id, detail: { at: when.toISOString(), audience: reachable.length } });
+    // Start now in the background if it is due; the scheduler is the safety net.
+    if (when.getTime() <= Date.now() + 1000) void this.dispatchDue().catch((e: unknown) => this.logger.warn(`Campaign dispatch failed: ${(e as Error).message}`));
+    return this.view({ ...c, status: 'SCHEDULED', scheduledAt: when, recipientCount: reachable.length } as CampaignEntity);
+  }
+
+  private mailSetup() {
     const mailer = this.email();
     if (!mailer) throw new ConflictException('Email is not set up on this server');
     const site = (this.config.get<string>('WEBSITE_URL') ?? '').replace(/\/$/, '');
     if (!site) throw new ConflictException('WEBSITE_URL is not set on the server, so emails cannot carry an unsubscribe link');
-    const { reachable } = await this.audience(ctx.tenantId, c.channel, c.segmentKey);
-    if (!reachable.length) throw new ConflictException('Nobody in this audience agreed to offers and has an email address');
-    if (reachable.length > MAX_RECIPIENTS) throw new ConflictException(`This audience has ${reachable.length} people; send to at most ${MAX_RECIPIENTS} at once (choose a customer group)`);
-    const tenant = await this.dataSource.getRepository(TenantEntity).findOneByOrFail({ id: ctx.tenantId });
+    return { mailer, site };
+  }
 
-    // Claim the campaign first, so two clicks cannot send it twice.
-    const claimed = await this.dataSource
-      .createQueryBuilder()
-      .update(CampaignEntity)
-      .set({ status: 'SENT', sentAt: () => 'now()', sentBy: ctx.staffMemberId ?? null, recipientCount: reachable.length })
-      .where('"tenantId" = :t AND id = :id AND status = :s', { t: ctx.tenantId, id, s: 'DRAFT' })
-      .execute();
-    if (!claimed.affected) throw new ConflictException('This campaign was already sent');
+  // ---------- background sending ----------
 
-    let failed = 0;
+  private inflight: Promise<unknown> = Promise.resolve();
+
+  /**
+   * Sends every campaign that is due and runs the day's automations. Runs
+   * one at a time in this process; across servers a campaign is claimed
+   * with a row lock, and a send that stopped half way is picked up again
+   * without writing to anyone twice.
+   */
+  dispatchDue(now = new Date()): Promise<{ campaigns: number; automations: number }> {
+    const run = this.inflight.then(() => this.runDue(now));
+    this.inflight = run.catch(() => undefined);
+    return run;
+  }
+
+  private async runDue(now: Date) {
+    const ids: { id: string }[] = await this.dataSource.query(
+      `UPDATE campaign SET status = 'SENDING', "updatedAt" = now()
+        WHERE id IN (SELECT id FROM campaign
+                      WHERE (status = 'SCHEDULED' AND "scheduledAt" <= $1) OR (status = 'SENDING' AND "updatedAt" < now() - interval '15 minutes')
+                      ORDER BY "scheduledAt" LIMIT 20 FOR UPDATE SKIP LOCKED)
+        RETURNING id`,
+      [now],
+    ).then((r: [{ id: string }[], number] | { id: string }[]) => (Array.isArray(r[0]) ? (r[0] as { id: string }[]) : (r as { id: string }[])));
+    for (const { id } of ids) {
+      const c = await this.dataSource.getRepository(CampaignEntity).findOneByOrFail({ id });
+      const { reachable } = await this.audience(c.tenantId, c.channel, c.segmentKey);
+      await this.deliver(c, reachable.slice(0, MAX_RECIPIENTS));
+    }
+    const automations = await this.runAutomations(now);
+    return { campaigns: ids.length, automations };
+  }
+
+  /** Writes to each person once (a message row per customer), then marks the campaign sent. */
+  private async deliver(c: CampaignEntity, people: { id: string; name: string; email: string | null }[]) {
+    let mail: { mailer: EmailService; site: string };
+    try {
+      mail = this.mailSetup();
+    } catch (e) {
+      this.logger.warn(`Campaign ${c.id} waits: ${(e as Error).message}`);
+      await this.dataSource.getRepository(CampaignEntity).update({ id: c.id }, { status: 'SCHEDULED', scheduledAt: new Date(Date.now() + 15 * 60_000) });
+      return;
+    }
+    const tenant = await this.dataSource.getRepository(TenantEntity).findOneByOrFail({ id: c.tenantId });
     const repo = this.dataSource.getRepository(CampaignMessageEntity);
-    for (const r of reachable) {
+    const done = new Set((await repo.find({ where: { tenantId: c.tenantId, campaignId: c.id }, select: { customerId: true } })).map((m) => m.customerId));
+    for (const r of people) {
+      if (done.has(r.id) || !r.email) continue;
       const token = randomBytes(24).toString('base64url');
       const text = personalise(c.body, r.name);
-      const link = `${site}/unsubscribe#t=${token}`;
+      const link = `${mail.site}/unsubscribe#t=${token}`;
       let error: string | null = null;
       try {
-        await mailer.send({
-          recipients: [r.email!],
+        await mail.mailer.send({
+          recipients: [r.email],
           subject: c.subject ?? c.name,
           text: `${text}\n\n--\n${tenant.name}\nYou get this because you agreed to hear about offers. Stop these emails: ${link}`,
           html: `<div style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5">${escapeHtml(text).replace(/\n/g, '<br>')}</div><hr style="border:0;border-top:1px solid #ddd;margin:24px 0 12px"><p style="font-family:Arial,sans-serif;font-size:12px;color:#666">${escapeHtml(tenant.name)}. You get this because you agreed to hear about offers. <a href="${link}">Stop these emails</a>.</p>`,
         });
       } catch (e) {
-        failed++;
         error = (e as Error).message.slice(0, 300);
         this.logger.warn(`Campaign ${c.id}: email to customer ${r.id} failed: ${error}`);
       }
-      await repo.save(repo.create({ tenantId: ctx.tenantId, campaignId: c.id, customerId: r.id, address: r.email!, status: error ? 'FAILED' : 'SENT', error, token, unsubscribedAt: null }));
+      await repo.save(repo.create({ tenantId: c.tenantId, campaignId: c.id, customerId: r.id, address: r.email, status: error ? 'FAILED' : 'SENT', error, token, unsubscribedAt: null }));
+      // Keep the claim fresh on long sends.
+      await this.dataSource.getRepository(CampaignEntity).update({ id: c.id }, { updatedAt: new Date() });
     }
-    await this.dataSource.getRepository(CampaignEntity).update({ id: c.id }, { failedCount: failed });
-    await this.audit.record(ctx, { action: 'campaign.send', entityType: 'campaign', entityId: c.id, detail: { recipients: reachable.length, failed } });
-    return { ...this.view({ ...c, status: 'SENT', recipientCount: reachable.length, failedCount: failed, sentAt: new Date() } as CampaignEntity), sent: reachable.length - failed, failed };
+    const [counts] = (await this.dataSource.query(`SELECT count(*)::int AS total, count(*) FILTER (WHERE status = 'FAILED')::int AS failed FROM campaign_message WHERE "tenantId" = $1 AND "campaignId" = $2`, [c.tenantId, c.id])) as { total: number; failed: number }[];
+    await this.dataSource.getRepository(CampaignEntity).update({ id: c.id }, { status: 'SENT', sentAt: new Date(), recipientCount: counts!.total, failedCount: counts!.failed });
+  }
+
+  // ---------- automations: birthdays and win-back ----------
+
+  private async needAutomation(tenantId: string) {
+    await this.needChannel(tenantId, 'EMAIL');
+    if (!(await this.entitlements.has(tenantId, FeatureKey.CRM_ADVANCED))) throw new ForbiddenException('Automatic campaigns need advanced CRM (customer groups and visits)');
+  }
+
+  async automations(ctx: TenantContext) {
+    await this.needAutomation(ctx.tenantId);
+    const rows = await this.dataSource.getRepository(CampaignAutomationEntity).findBy({ tenantId: ctx.tenantId });
+    const sent: { automationId: string; n: string; last: Date | null }[] = await this.dataSource.query(
+      `SELECT c."automationId", count(m.id) AS n, max(c."sentAt") AS last FROM campaign c LEFT JOIN campaign_message m ON m."campaignId" = c.id AND m.status = 'SENT'
+        WHERE c."tenantId" = $1 AND c."automationId" IS NOT NULL GROUP BY c."automationId"`,
+      [ctx.tenantId],
+    );
+    const s = new Map(sent.map((r) => [r.automationId, r]));
+    const defaults: Record<AutomationKind, { subject: string; body: string }> = {
+      BIRTHDAY: { subject: 'Happy birthday from us', body: 'Happy birthday {name}! Come and celebrate with us this week.' },
+      WIN_BACK: { subject: 'We miss you', body: 'Hello {name}, it has been a while. We would love to see you again.' },
+    };
+    return AUTOMATION_KINDS.map((kind) => {
+      const r = rows.find((x) => x.kind === kind);
+      const stats = r ? s.get(r.id) : undefined;
+      return { kind, active: r?.active ?? false, subject: r?.subject ?? defaults[kind].subject, body: r?.body ?? defaults[kind].body, inactiveDays: r?.inactiveDays ?? 60, lastRunOn: r?.lastRunOn ?? null, sent: Number(stats?.n ?? 0), lastSentAt: stats?.last ? new Date(stats.last).toISOString() : null };
+    });
+  }
+
+  async saveAutomation(ctx: TenantContext, kind: AutomationKind, input: { active: boolean; subject: string; body: string; inactiveDays?: number }) {
+    if (!AUTOMATION_KINDS.includes(kind)) throw new NotFoundException('Unknown automation');
+    await this.needAutomation(ctx.tenantId);
+    if (!input.subject.trim() || !input.body.trim()) throw new BadRequestException('Write a subject and a message');
+    const days = Math.trunc(input.inactiveDays ?? 60);
+    if (days < 14 || days > 365) throw new BadRequestException('Win-back after 14 to 365 days');
+    await this.dataSource.transaction(async (m) => {
+      await m.query(
+        `INSERT INTO campaign_automation (id, "tenantId", kind, active, subject, body, "inactiveDays", "updatedBy") VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         ON CONFLICT ("tenantId", kind) DO UPDATE SET active = $4, subject = $5, body = $6, "inactiveDays" = $7, "updatedBy" = $8, "updatedAt" = now()`,
+        [generateShortId(), ctx.tenantId, kind, input.active, input.subject.trim().slice(0, 150), input.body.slice(0, 4000), days, ctx.userId],
+      );
+      await this.audit.record(ctx, { action: 'campaign.automation', entityType: 'campaign_automation', entityId: kind, detail: { active: input.active, inactiveDays: days } }, m);
+    });
+    return (await this.automations(ctx)).find((a) => a.kind === kind);
+  }
+
+  /** Once a day per restaurant, from 09:00 its time: today's birthdays and regulars gone quiet. */
+  private async runAutomations(now: Date): Promise<number> {
+    const due = await this.dataSource.getRepository(CampaignAutomationEntity).findBy({ active: true });
+    let ran = 0;
+    for (const a of due) {
+      const tenant = await this.dataSource.getRepository(TenantEntity).findOneBy({ id: a.tenantId });
+      if (!tenant) continue;
+      const today = localDateOf(now, tenant.timeZone);
+      const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: tenant.timeZone, hour: '2-digit', hour12: false }).format(now)) % 24;
+      if (hour < 9 || a.lastRunOn === today) continue;
+      if (!(await this.entitlements.has(a.tenantId, FeatureKey.MARKETING_BASIC)) || !(await this.entitlements.has(a.tenantId, FeatureKey.CRM_ADVANCED))) continue;
+      const claimed = await this.dataSource.query(`UPDATE campaign_automation SET "lastRunOn" = $2 WHERE id = $1 AND ("lastRunOn" IS NULL OR "lastRunOn" < $2) RETURNING id`, [a.id, today]);
+      const got = Array.isArray(claimed[0]) ? (claimed[0] as unknown[]).length : (claimed as unknown[]).length;
+      if (!got) continue;
+      const people = a.kind === 'BIRTHDAY' ? await this.birthdays(a, today) : await this.lapsed(a);
+      ran += 1;
+      if (!people.length) continue;
+      const label = a.kind === 'BIRTHDAY' ? 'Birthdays' : 'Win-back';
+      const c = await this.dataSource.getRepository(CampaignEntity).save(
+        this.dataSource.getRepository(CampaignEntity).create({ tenantId: a.tenantId, name: `${label} ${today}`, channel: 'EMAIL', segmentKey: null, subject: a.subject, body: a.body, status: 'SENDING', createdBy: null, sentBy: null, sentAt: null, recipientCount: people.length, failedCount: 0, scheduledAt: now, automationId: a.id }),
+      );
+      await this.deliver(c, people.slice(0, MAX_RECIPIENTS));
+    }
+    return ran;
+  }
+
+  private readonly consented = `c.status = 'ACTIVE' AND c."erasedAt" IS NULL AND c."marketingConsent" = true AND c.email IS NOT NULL`;
+
+  /** Today's birthdays (29 February counts on 28 February in other years), at most once a year each. */
+  private async birthdays(a: CampaignAutomationEntity, today: string) {
+    const md = today.slice(5);
+    const y = Number(today.slice(0, 4));
+    const leap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+    const days = md === '02-28' && !leap ? ['02-28', '02-29'] : [md];
+    const rows: { id: string; name: string; email: string }[] = await this.dataSource.query(
+      `SELECT c.id, c.name, c.email FROM customer c
+        WHERE c."tenantId" = $1 AND ${this.consented} AND to_char(c."dateOfBirth", 'MM-DD') = ANY($2)
+          AND NOT EXISTS (SELECT 1 FROM campaign_message m JOIN campaign k ON k.id = m."campaignId"
+                           WHERE m."tenantId" = c."tenantId" AND m."customerId" = c.id AND k."automationId" = $3 AND m."createdAt" > now() - interval '300 days')
+        ORDER BY c.id`,
+      [a.tenantId, days, a.id],
+    );
+    return rows.filter((r) => EMAIL.test(r.email));
+  }
+
+  /** Regulars (2+ bills) with no purchase for inactiveDays (within a year), once per quiet spell. */
+  private async lapsed(a: CampaignAutomationEntity) {
+    const rows: { id: string; name: string; email: string }[] = await this.dataSource.query(
+      `SELECT c.id, c.name, c.email FROM customer c JOIN customer_stats s ON s."customerId" = c.id AND s."tenantId" = c."tenantId"
+        WHERE c."tenantId" = $1 AND ${this.consented} AND s.orders >= 2
+          AND s."lastPurchaseAt" < now() - make_interval(days => $2) AND s."lastPurchaseAt" >= now() - interval '365 days'
+          AND NOT EXISTS (SELECT 1 FROM campaign_message m JOIN campaign k ON k.id = m."campaignId"
+                           WHERE m."tenantId" = c."tenantId" AND m."customerId" = c.id AND k."automationId" = $3 AND m."createdAt" > s."lastPurchaseAt")
+        ORDER BY s."totalSpendMinor" DESC`,
+      [a.tenantId, a.inactiveDays, a.id],
+    );
+    return rows.filter((r) => EMAIL.test(r.email));
   }
 
   // ---------- public unsubscribe ----------

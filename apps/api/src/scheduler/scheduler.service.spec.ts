@@ -34,6 +34,6 @@ describe('SchedulerService', () => {
 
   it('should configure repeatable jobs on module init', async () => {
     await service.onModuleInit();
-    expect(mockQueue.upsertJobScheduler).toHaveBeenCalledTimes(5);
+    expect(mockQueue.upsertJobScheduler).toHaveBeenCalledTimes(6);
   });
 });

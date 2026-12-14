@@ -37,3 +37,10 @@ export const DATABASE_BACKUP_JOB = 'database-backup-job';
  * nobody buys. Runs at 02:00 Sri Lanka time, after the backup.
  */
 export const CUSTOMER_INTELLIGENCE_JOB = 'customer-intelligence-job';
+
+/**
+ * Marketing: sends scheduled campaigns that are due, finishes any send that
+ * stopped half way, and runs each restaurant's daily automations (birthdays,
+ * win-back). Every 10 minutes.
+ */
+export const MARKETING_DISPATCH_JOB = 'marketing-dispatch-job';

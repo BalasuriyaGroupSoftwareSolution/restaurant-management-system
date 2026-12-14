@@ -1,5 +1,5 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Put, Query, UseGuards } from '@nestjs/common';
-import { IsIn, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
+import { IsBoolean, IsIn, IsInt, IsISO8601, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
 import { Throttle } from '@nestjs/throttler';
 import { Permission } from '@dineflow/shared-types';
 import { CurrentTenant } from '../tenancy/context/current-tenant.decorator.js';
@@ -7,7 +7,7 @@ import type { TenantContext } from '../tenancy/context/tenant-context.js';
 import { TenantFeatureAny } from '../entitlements/feature.guard.js';
 import { Public } from '../auth/decorators/public.decorator.js';
 import { ActorThrottlerGuard } from '../common/throttle/actor-throttler.guard.js';
-import { CAMPAIGN_CHANNELS, type CampaignChannel } from './marketing.entities.js';
+import { CAMPAIGN_CHANNELS, type AutomationKind, type CampaignChannel } from './marketing.entities.js';
 import { MarketingService } from './marketing.service.js';
 
 export class CampaignDto {
@@ -23,6 +23,16 @@ export class CampaignDto {
  * service checks the module of the channel each campaign uses.
  */
 const Marketing = () => TenantFeatureAny([], Permission.PROMOTION_MANAGE);
+
+export class SendDto {
+  @IsOptional() @IsISO8601() at?: string | null;
+}
+export class AutomationDto {
+  @IsBoolean() active!: boolean;
+  @IsString() @MaxLength(150) subject!: string;
+  @IsString() @MaxLength(4000) body!: string;
+  @IsOptional() @IsInt() @Min(14) @Max(365) inactiveDays?: number;
+}
 
 @Controller('campaigns')
 export class MarketingController {
@@ -56,8 +66,20 @@ export class MarketingController {
   @HttpCode(200)
   @Marketing()
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
-  send(@CurrentTenant() ctx: TenantContext, @Param('id') id: string) {
-    return this.marketing.send(ctx, id);
+  send(@CurrentTenant() ctx: TenantContext, @Param('id') id: string, @Body() dto?: SendDto) {
+    return this.marketing.send(ctx, id, dto?.at ?? null);
+  }
+
+  @Get('automations')
+  @Marketing()
+  automations(@CurrentTenant() ctx: TenantContext) {
+    return this.marketing.automations(ctx);
+  }
+
+  @Put('automations/:kind')
+  @Marketing()
+  saveAutomation(@CurrentTenant() ctx: TenantContext, @Param('kind') kind: string, @Body() dto: AutomationDto) {
+    return this.marketing.saveAutomation(ctx, kind as AutomationKind, dto);
   }
 
   @Post(':id/cancel')

@@ -10,5 +10,6 @@ import { MarketingController, UnsubscribeController } from './marketing.controll
   imports: [TenancyModule, AuditModule, EntitlementsModule],
   controllers: [MarketingController, UnsubscribeController],
   providers: [MarketingService],
+  exports: [MarketingService],
 })
 export class MarketingModule {}

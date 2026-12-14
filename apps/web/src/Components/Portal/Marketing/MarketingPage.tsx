@@ -4,6 +4,7 @@ import { dfApi } from '../../../API/dineflowApi';
 import { useTenantBranch } from '../BackOffice/useTenantBranch';
 import { useHasFeature } from '../Modules/features';
 import { Badge, Drawer, EmptyState, ErrorBanner, Field, FieldRow, Notice, PageHeader, Panel, RowMenu } from '../UI/ui';
+import { AutomationsPanel } from './AutomationsPanel';
 
 type Channel = 'EMAIL' | 'SMS' | 'WHATSAPP';
 interface Campaign {
@@ -13,8 +14,10 @@ interface Campaign {
   segmentKey: string | null;
   subject: string | null;
   body: string;
-  status: 'DRAFT' | 'SENT' | 'CANCELLED';
+  status: 'DRAFT' | 'SCHEDULED' | 'SENDING' | 'SENT' | 'CANCELLED';
   sentAt: string | null;
+  scheduledAt: string | null;
+  automatic: boolean;
   recipientCount: number;
   failedCount: number;
   unsubscribed: number;
@@ -48,6 +51,8 @@ export const MarketingPage = () => {
   const [audience, setAudience] = useState<(Audience & { key: string }) | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [sending, setSending] = useState<{ c: Campaign; reachable: number; when: 'now' | 'later'; at: string } | null>(null);
+  const crm = useHasFeature('crm.advanced');
 
   const load = useCallback(() => {
     if (!tenantId || !any) return;
@@ -98,17 +103,23 @@ export const MarketingPage = () => {
     } catch (e) {
       return setError(errText(e));
     }
-    if (!window.confirm(`Send "${c.name}" to ${a.reachable} customers now? Once sent it cannot be taken back.`)) return;
+    setSending({ c, reachable: a.reachable, when: 'now', at: '' });
+  };
+  const confirmSend = async () => {
+    if (!tenantId || !sending) return;
+    const at = sending.when === 'later' && sending.at ? new Date(sending.at).toISOString() : null;
     try {
-      const r = await dfApi<{ sent: number; failed: number }>('post', `/campaigns/${c.id}/send`, tenantId);
-      setNotice(`Sent to ${r.sent} customers${r.failed ? `; ${r.failed} could not be sent` : ''}.`);
+      await dfApi('post', `/campaigns/${sending.c.id}/send`, tenantId, at ? { at } : {});
+      setNotice(at ? `"${sending.c.name}" will go out ${new Date(at).toLocaleString()}. You can cancel it until then.` : `"${sending.c.name}" is going out now. The list shows when it is done.`);
+      setSending(null);
       load();
+      if (!at) setTimeout(load, 4000);
     } catch (e) {
       setError(errText(e));
     }
   };
   const cancel = async (c: Campaign) => {
-    if (!tenantId || !window.confirm(`Cancel the draft "${c.name}"?`)) return;
+    if (!tenantId || !window.confirm(`Cancel "${c.name}"? It will not be sent.`)) return;
     try {
       await dfApi('post', `/campaigns/${c.id}/cancel`, tenantId);
       load();
@@ -173,7 +184,18 @@ export const MarketingPage = () => {
                       </td>
                       <td>{groupName(c.segmentKey)}</td>
                       <td>
-                        {c.status === 'SENT' ? <Badge tone="success">Sent {c.sentAt ? new Date(c.sentAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : ''}</Badge> : c.status === 'DRAFT' ? <Badge tone="warning">Draft</Badge> : <Badge>Cancelled</Badge>}
+                        {c.status === 'SENT' ? (
+                          <Badge tone="success">Sent {c.sentAt ? new Date(c.sentAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }) : ''}</Badge>
+                        ) : c.status === 'DRAFT' ? (
+                          <Badge tone="warning">Draft</Badge>
+                        ) : c.status === 'SCHEDULED' ? (
+                          <Badge tone="info">Goes out {c.scheduledAt ? new Date(c.scheduledAt).toLocaleString('en-GB', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : ''}</Badge>
+                        ) : c.status === 'SENDING' ? (
+                          <Badge tone="info">Sending…</Badge>
+                        ) : (
+                          <Badge>Cancelled</Badge>
+                        )}
+                        {c.automatic && <div className="muted">Automatic</div>}
                       </td>
                       <td className="num">
                         {c.status === 'SENT' ? c.recipientCount - c.failedCount : '–'}
@@ -181,6 +203,7 @@ export const MarketingPage = () => {
                       </td>
                       <td className="num">{c.status === 'SENT' ? c.unsubscribed : '–'}</td>
                       <td className="num">
+                        {c.status === 'SCHEDULED' && <RowMenu items={[{ label: 'Cancel sending', danger: true, onClick: () => void cancel(c) }]} />}
                         {c.status === 'DRAFT' && (
                           <>
                             <button type="button" className="btn btn-success btn-sm" disabled={c.channel !== 'EMAIL'} title={c.channel !== 'EMAIL' ? 'Needs a connected provider' : undefined} onClick={() => void send(c)}>
@@ -203,6 +226,40 @@ export const MarketingPage = () => {
           )}
         </Panel>
       )}
+      {any && email && crm && tenantId && <AutomationsPanel tenantId={tenantId} onError={setError} />}
+      <Drawer
+        open={!!sending}
+        title="Send campaign"
+        description={sending ? `"${sending.c.name}" to ${sending.reachable} customers who agreed. Whoever withdraws their agreement before it goes out is left out.` : undefined}
+        onClose={() => setSending(null)}
+        footer={
+          <>
+            <button type="button" className="btn btn-outline" onClick={() => setSending(null)}>
+              Not now
+            </button>
+            <button type="button" className="btn btn-success" disabled={!sending || (sending.when === 'later' && !sending.at)} onClick={() => void confirmSend()}>
+              {sending?.when === 'later' ? 'Schedule' : 'Send now'}
+            </button>
+          </>
+        }
+      >
+        {sending && (
+          <>
+            <Field label="When">
+              <select aria-label="When" value={sending.when} onChange={(e) => setSending({ ...sending, when: e.target.value as 'now' | 'later' })}>
+                <option value="now">Now</option>
+                <option value="later">At a set time</option>
+              </select>
+            </Field>
+            {sending.when === 'later' && (
+              <Field label="Date and time" hint="Up to 90 days ahead. You can cancel it until then.">
+                <input type="datetime-local" aria-label="Date and time" value={sending.at} onChange={(e) => setSending({ ...sending, at: e.target.value })} />
+              </Field>
+            )}
+            <Notice tone="info">Once it starts sending it cannot be taken back.</Notice>
+          </>
+        )}
+      </Drawer>
       <Drawer
         open={!!form}
         title={form?.id ? 'Edit campaign' : 'New campaign'}

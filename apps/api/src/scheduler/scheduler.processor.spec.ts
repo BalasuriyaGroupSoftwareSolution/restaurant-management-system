@@ -17,6 +17,7 @@ import { EmailService } from '../email/email.service.js';
 import { LifecycleService } from '../platform/lifecycle.service.js';
 import { BackupService } from '../platform/backup.service.js';
 import type { EmailMessage } from '../email/interfaces/email-message.interface.js';
+import { MarketingService } from '../marketing/marketing.service.js';
 
 describe('SchedulerProcessor', () => {
   let processor: SchedulerProcessor;
@@ -27,6 +28,7 @@ describe('SchedulerProcessor', () => {
   let mockBackups: { runScheduledBackup: ReturnType<typeof vi.fn> };
   let mockCustomers: { refreshAll: ReturnType<typeof vi.fn> };
   let mockRecommendations: { generateAll: ReturnType<typeof vi.fn> };
+  let mockMarketing: { dispatchDue: ReturnType<typeof vi.fn> };
 
   beforeEach(async () => {
     mockEmailService = {
@@ -36,6 +38,7 @@ describe('SchedulerProcessor', () => {
     mockBackups = { runScheduledBackup: vi.fn().mockResolvedValue(null) };
     mockCustomers = { refreshAll: vi.fn().mockResolvedValue({ tenants: 1, customers: 3 }) };
     mockRecommendations = { generateAll: vi.fn().mockResolvedValue(2) };
+    mockMarketing = { dispatchDue: vi.fn().mockResolvedValue({ campaigns: 1, automations: 0 }) };
 
     const module: TestingModule = await Test.createTestingModule({
       providers: [
@@ -46,6 +49,7 @@ describe('SchedulerProcessor', () => {
         { provide: CustomerIntelligenceService, useValue: mockCustomers },
         { provide: RecommendationsService, useValue: mockRecommendations },
         { provide: LoyaltyService, useValue: { refreshAllTiers: vi.fn().mockResolvedValue(undefined), expireAll: vi.fn().mockResolvedValue(0) } },
+        { provide: MarketingService, useValue: mockMarketing },
       ],
     }).compile();
 
@@ -65,6 +69,11 @@ describe('SchedulerProcessor', () => {
     await processor.process({ name: CUSTOMER_INTELLIGENCE_JOB, id: '11', data: {} } as Job);
     expect(mockCustomers.refreshAll).toHaveBeenCalledTimes(1);
     expect(mockRecommendations.generateAll).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends due campaigns and runs automations', async () => {
+    await processor.process({ name: 'marketing-dispatch-job', data: {} } as Job);
+    expect(mockMarketing.dispatchDue).toHaveBeenCalledTimes(1);
   });
 
   it('runs the automated cloud backup job', async () => {

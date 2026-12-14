@@ -42,6 +42,7 @@ import { MealPlansAndCatering1797480000000 } from './1797480000000-MealPlansAndC
 import { FranchiseAndRoyalties1797490000000 } from './1797490000000-FranchiseAndRoyalties.js';
 import { AdvancedStock1797500000000 } from './1797500000000-AdvancedStock.js';
 import { StaffPolicyAndMeals1797510000000 } from './1797510000000-StaffPolicyAndMeals.js';
+import { CampaignSchedulingAndAutomations1797520000000 } from './1797520000000-CampaignSchedulingAndAutomations.js';
 
 /**
  * Every migration, oldest first. When you generate a migration, add it here.
@@ -93,4 +94,5 @@ export const MIGRATIONS = [
   FranchiseAndRoyalties1797490000000,
   AdvancedStock1797500000000,
   StaffPolicyAndMeals1797510000000,
+  CampaignSchedulingAndAutomations1797520000000,
 ];
