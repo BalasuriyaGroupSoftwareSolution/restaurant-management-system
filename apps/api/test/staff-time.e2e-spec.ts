@@ -1,7 +1,8 @@
 /**
  * Phase 4, HR: clock in and out from a till (idempotent, a manager's
  * correction wins), hours worked, manual entries and voids, and weekly
- * rosters with planned against actual hours. Real PostgreSQL.
+ * rosters with planned against actual hours, leave, and the payroll
+ * hours export. Real PostgreSQL.
  */
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
@@ -39,7 +40,7 @@ runE2e('Attendance and rosters (e2e)', () => {
     tenantId = t.tenantId;
     branchId = t.branchId;
     till = await pairTerminal(app, owner, tenantId, branchId, 'T1');
-    for (const key of ['hr.attendance', 'hr.rostering']) await app.get(EntitlementsService).changeTenantFeature(owner.id, tenantId, key, { status: 'ACTIVE', source: 'GRANT', note: 'e2e' });
+    for (const key of ['hr.basic', 'hr.attendance', 'hr.rostering']) await app.get(EntitlementsService).changeTenantFeature(owner.id, tenantId, key, { status: 'ACTIVE', source: 'GRANT', note: 'e2e' });
     kamal = (await api().post('/staff').set(as(owner, tenantId)).send({ displayName: 'Kamal', role: 'CASHIER' }).expect(201)).body.id;
     nimali = (await api().post('/staff').set(as(owner, tenantId)).send({ displayName: 'Nimali', role: 'WAITER' }).expect(201)).body.id;
     await api().post('/staff').set(as(owner, tenantId)).send({ displayName: 'Anoma', role: 'ACCOUNTANT', userEmail: accountant.email }).expect(201);
@@ -104,5 +105,45 @@ runE2e('Attendance and rosters (e2e)', () => {
     ]);
     await api().delete(`/roster/shifts/${next.shifts[0].id}`).set(as(owner, tenantId)).expect(204);
     await api().post(`/branches/${branchId}/roster/shifts`).set(as(accountant, tenantId)).send({ staffMemberId: kamal, date: '2026-12-16', startTime: '08:00', endTime: '12:00' }).expect(403);
+  });
+
+  it('leave: request, no double booking, decide once; the payroll export adds hours and leave', async () => {
+    const leave = (body: object) => api().post(`/branches/${branchId}/leave`).set(as(owner, tenantId)).send(body);
+    const annual = (await leave({ staffMemberId: kamal, kind: 'ANNUAL', fromDate: '2026-12-10', toDate: '2026-12-11', reason: 'Wedding' }).expect(201)).body.id;
+    await leave({ staffMemberId: kamal, kind: 'SICK', fromDate: '2026-12-11', toDate: '2026-12-12' }).expect(409); // overlaps
+    await leave({ staffMemberId: kamal, kind: 'CASUAL', fromDate: '2026-12-13', toDate: '2026-12-12' }).expect(400);
+    await leave({ staffMemberId: kamal, kind: 'CASUAL', fromDate: '2026-12-13', toDate: '2026-12-13', days: 2 }).expect(400); // more days than the span
+    const half = (await leave({ staffMemberId: nimali, kind: 'CASUAL', fromDate: '2026-12-12', toDate: '2026-12-12', days: 0.5 }).expect(201)).body.id;
+    await api().post(`/branches/${branchId}/leave`).set(as(accountant, tenantId)).send({ staffMemberId: nimali, kind: 'SICK', fromDate: '2026-12-20', toDate: '2026-12-20' }).expect(403);
+
+    let list = (await api().get(`/branches/${branchId}/leave?from=2026-12-01&to=2026-12-31`).set(as(accountant, tenantId)).expect(200)).body;
+    expect(list.pending).toBe(2);
+    expect(list.requests.map((r: { name: string; days: number; status: string }) => [r.name, r.days, r.status])).toEqual([
+      ['Kamal', 2, 'PENDING'],
+      ['Nimali', 0.5, 'PENDING'],
+    ]);
+    const decide = (id: string, body: object) => api().post(`/leave/${id}/decision`).set(as(owner, tenantId)).send(body);
+    await decide(annual, { status: 'APPROVED' }).expect(201);
+    await decide(annual, { status: 'REJECTED', note: 'Too late' }).expect(409); // decided once
+    await decide(half, { status: 'REJECTED' }).expect(400); // needs a reason
+    await decide(half, { status: 'REJECTED', note: 'Short staffed that day' }).expect(201);
+    list = (await api().get(`/branches/${branchId}/leave?from=2026-12-01&to=2026-12-31`).set(as(owner, tenantId)).expect(200)).body;
+    expect(list.requests.map((r: { status: string; decisionNote: string | null }) => [r.status, r.decisionNote])).toEqual([
+      ['APPROVED', null],
+      ['REJECTED', 'Short staffed that day'],
+    ]);
+
+    // Week of 7 December: rosters published in the test before; Kamal 7.5 h clocked, 8 h planned, 2 days annual leave.
+    const pay = (await api().get(`/branches/${branchId}/payroll?from=2026-12-07&to=2026-12-13`).set(as(accountant, tenantId)).expect(200)).body;
+    const kamalRow = pay.rows.find((r: { name: string }) => r.name === 'Kamal');
+    expect(kamalRow).toMatchObject({ shiftsPlanned: 1, plannedMinutes: 480, workedMinutes: 450, differenceMinutes: -30, daysWorked: 1, openEntries: 0, leave: { ANNUAL: 2, SICK: 0 } });
+    expect(pay.rows.find((r: { name: string }) => r.name === 'Nimali')).toMatchObject({ plannedMinutes: 480, workedMinutes: 360, leave: { CASUAL: 0 } });
+    // Leave that runs past the period counts only the days inside it.
+    expect((await api().get(`/branches/${branchId}/payroll?from=2026-12-11&to=2026-12-13`).set(as(owner, tenantId)).expect(200)).body.rows.find((r: { name: string }) => r.name === 'Kamal').leave.ANNUAL).toBe(1);
+    const csv = await api().get(`/branches/${branchId}/payroll.csv?from=2026-12-07&to=2026-12-13`).set(as(accountant, tenantId)).expect(200);
+    expect(csv.headers['content-type']).toContain('text/csv');
+    expect(csv.text.split('\r\n')[0]).toContain('Hours clocked');
+    expect(csv.text).toContain('Kamal,2026-12-07,2026-12-13,1,8.00,7.50,-0.50,1,0,2,0,0,0,0');
+    await api().get(`/branches/${branchId}/payroll?from=2026-10-01&to=2026-12-31`).set(as(owner, tenantId)).expect(400); // over 62 days
   });
 });

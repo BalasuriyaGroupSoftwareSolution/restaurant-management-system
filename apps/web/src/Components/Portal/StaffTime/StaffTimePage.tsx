@@ -5,6 +5,7 @@ import { useTenantBranch } from '../BackOffice/useTenantBranch';
 import { dayKey } from '../BackOffice/reports.types';
 import { Badge, Drawer, EmptyState, ErrorBanner, Field, FieldRow, PageHeader, Panel, RowMenu, StatCard, StatGrid, Tabs, Toolbar } from '../UI/ui';
 import { FeatureGate } from '../Modules/FeatureGate';
+import { LeavePanel, PayrollPanel } from './LeavePayroll';
 
 interface AttendanceEntry {
   id: string;
@@ -427,7 +428,7 @@ function RosterPanel({ tenantId, branchId, onError }: { tenantId: string; branch
   );
 }
 
-type Tab = 'attendance' | 'roster';
+type Tab = 'attendance' | 'roster' | 'leave' | 'payroll';
 
 /** Phase 4: hours worked (clock in and out on the tills) and weekly rosters. */
 export const StaffTimePage = () => {
@@ -437,12 +438,14 @@ export const StaffTimePage = () => {
   const onError = useCallback((e: string) => setError(e), []);
   return (
     <div className="ui-page">
-      <PageHeader title="Staff time" description="Who worked when, and who is planned to work next week." />
+      <PageHeader title="Staff time" description="Who worked when, who is planned to work, time off, and the hours for payroll." />
       <ErrorBanner error={error} onClose={() => setError(null)} />
       <Tabs<Tab>
         items={[
           { id: 'attendance', label: 'Attendance' },
           { id: 'roster', label: 'Roster' },
+          { id: 'leave', label: 'Leave' },
+          { id: 'payroll', label: 'Payroll hours' },
         ]}
         value={tab}
         onChange={setTab}
@@ -456,6 +459,16 @@ export const StaffTimePage = () => {
       {tenantId && branchId && tab === 'roster' && (
         <FeatureGate feature="hr.rostering" name="Rosters">
           <RosterPanel tenantId={tenantId} branchId={branchId} onError={onError} />
+        </FeatureGate>
+      )}
+      {tenantId && branchId && tab === 'leave' && (
+        <FeatureGate feature="hr.basic" name="Staff">
+          <LeavePanel tenantId={tenantId} branchId={branchId} onError={onError} />
+        </FeatureGate>
+      )}
+      {tenantId && branchId && tab === 'payroll' && (
+        <FeatureGate feature="hr.attendance" name="Attendance">
+          <PayrollPanel tenantId={tenantId} branchId={branchId} onError={onError} />
         </FeatureGate>
       )}
     </div>

@@ -1,5 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
-import { Between, DataSource, IsNull, type EntityManager } from 'typeorm';
+import { Between, DataSource, In, IsNull, LessThanOrEqual, MoreThanOrEqual, type EntityManager } from 'typeorm';
 import { SyncPushStatus, type SyncPushResult } from '@dineflow/shared-types';
 import type { TenantContext } from '../tenancy/context/tenant-context.js';
 import { assertBranchAccess } from '../tenancy/context/roles.js';
@@ -9,7 +9,8 @@ import { StaffMemberEntity } from '../tenancy/entities/staff-member.entity.js';
 import type { TerminalEntity } from '../tenancy/entities/terminal.entity.js';
 import { AuditService } from '../audit/audit.service.js';
 import { isLocalDate, isLocalTime, localDateOf, localToInstant, minutesOf } from '../reservations/zoned-time.js';
-import { AttendanceEntryEntity, RosterShiftEntity } from './staff-time.entities.js';
+import { AttendanceEntryEntity, LeaveRequestEntity, RosterShiftEntity, type LeaveKind, type LeaveStatus } from './staff-time.entities.js';
+import { csvCell } from '../vouchers/voucher-rules.js';
 
 /** What a till sends when someone clocks in or out. */
 export interface TillAttendance {
@@ -301,5 +302,148 @@ export class StaffTimeService {
       await this.audit.record(ctx, { action: 'roster.copy', entityType: 'branch', entityId: branchId, detail: { from, to, shifts: copies.length } }, m);
       return { copied: copies.length };
     });
+  }
+
+  // ---------- leave ----------
+
+  private leaveView(l: LeaveRequestEntity, name: Map<string, string>) {
+    return {
+      id: l.id,
+      staffMemberId: l.staffMemberId,
+      name: name.get(l.staffMemberId) ?? '?',
+      kind: l.kind,
+      fromDate: l.fromDate,
+      toDate: l.toDate,
+      days: l.days,
+      reason: l.reason,
+      status: l.status,
+      decisionNote: l.decisionNote,
+      decidedBy: l.decidedBy ? (name.get(l.decidedBy) ?? 'Manager') : null,
+      decidedAt: l.decidedAt?.toISOString() ?? null,
+      createdAt: l.createdAt.toISOString(),
+    };
+  }
+
+  /** Leave that touches the given dates (or, without dates, everything still waiting and the next 60 days). */
+  async leave(ctx: TenantContext, branchId: string, from?: string, to?: string) {
+    const m = this.dataSource.manager;
+    const { tz } = await this.branch(m, ctx, branchId);
+    const today = localDateOf(new Date(), tz);
+    const a = from && isLocalDate(from) ? from : addDays(today, -30);
+    const b = to && isLocalDate(to) ? to : addDays(today, 60);
+    if (a > b) throw new BadRequestException('from must be before to');
+    const rows = await m.find(LeaveRequestEntity, { where: [
+      { tenantId: ctx.tenantId, branchId, fromDate: LessThanOrEqual(b), toDate: MoreThanOrEqual(a) },
+      { tenantId: ctx.tenantId, branchId, status: 'PENDING' },
+    ], order: { fromDate: 'ASC' }, take: 500 });
+    const staff = await m.find(StaffMemberEntity, { where: { tenantId: ctx.tenantId } });
+    const name = new Map(staff.map((x) => [x.id, x.displayName]));
+    const seen = new Set<string>();
+    const list = rows.filter((r) => !seen.has(r.id) && seen.add(r.id));
+    return { from: a, to: b, requests: list.map((l) => this.leaveView(l, name)), pending: list.filter((l) => l.status === 'PENDING').length };
+  }
+
+  /** A manager records time off asked for by a staff member (staff have no back-office sign-in). */
+  async requestLeave(ctx: TenantContext, branchId: string, input: { staffMemberId: string; kind: LeaveKind; fromDate: string; toDate: string; days?: number; reason?: string | null }) {
+    if (!isLocalDate(input.fromDate) || !isLocalDate(input.toDate) || input.toDate < input.fromDate) throw new BadRequestException('The leave must end on or after the day it starts');
+    const span = (Date.parse(input.toDate) - Date.parse(input.fromDate)) / 86_400_000 + 1;
+    if (span > 366) throw new BadRequestException('Leave can be at most a year');
+    const days = input.days ?? span;
+    if (!(days > 0) || days > span || Math.round(days * 2) !== days * 2) throw new BadRequestException(`Days off must be between 0.5 and ${span}, in half days`);
+    return this.dataSource.transaction(async (m) => {
+      await this.branch(m, ctx, branchId);
+      const staff = (await this.staffFor(m, ctx.tenantId, branchId)).find((x) => x.id === input.staffMemberId);
+      if (!staff) throw new BadRequestException('Choose someone who works at this branch');
+      const clash = await m.findOne(LeaveRequestEntity, { where: { tenantId: ctx.tenantId, staffMemberId: staff.id, status: In(['PENDING', 'APPROVED']), fromDate: LessThanOrEqual(input.toDate), toDate: MoreThanOrEqual(input.fromDate) } });
+      if (clash) throw new ConflictException(`${staff.displayName} already has leave from ${clash.fromDate} to ${clash.toDate}`);
+      const l = await m.save(m.create(LeaveRequestEntity, { tenantId: ctx.tenantId, branchId, staffMemberId: staff.id, kind: input.kind, fromDate: input.fromDate, toDate: input.toDate, days, reason: input.reason?.trim() || null, status: 'PENDING', requestedBy: ctx.staffMemberId ?? null, decidedBy: null, decidedAt: null, decisionNote: null }));
+      await this.audit.record(ctx, { action: 'leave.request', entityType: 'leave_request', entityId: l.id, detail: { staffMemberId: staff.id, kind: l.kind, fromDate: l.fromDate, toDate: l.toDate, days } }, m);
+      return { id: l.id };
+    });
+  }
+
+  /** Approve or reject a waiting request, or cancel one (with a reason) that is waiting or approved. */
+  async decideLeave(ctx: TenantContext, id: string, status: Exclude<LeaveStatus, 'PENDING'>, note?: string | null) {
+    const text = note?.trim() || null;
+    if ((status === 'REJECTED' || status === 'CANCELLED') && !text) throw new BadRequestException('Say why, so the staff member knows');
+    return this.dataSource.transaction(async (m) => {
+      const l = await m.findOne(LeaveRequestEntity, { where: { tenantId: ctx.tenantId, id }, lock: { mode: 'pessimistic_write' } });
+      if (!l) throw new NotFoundException('Leave request not found');
+      assertBranchAccess(ctx, l.branchId);
+      const allowed = status === 'CANCELLED' ? ['PENDING', 'APPROVED'] : ['PENDING'];
+      if (!allowed.includes(l.status)) throw new ConflictException(`This request is already ${l.status.toLowerCase()}`);
+      const before = l.status;
+      l.status = status;
+      l.decidedBy = ctx.staffMemberId ?? null;
+      l.decidedAt = new Date();
+      l.decisionNote = text;
+      await m.save(l);
+      await this.audit.record(ctx, { action: `leave.${status.toLowerCase()}`, entityType: 'leave_request', entityId: l.id, detail: { before, note: text } }, m);
+      return { ok: true };
+    });
+  }
+
+  // ---------- payroll export ----------
+
+  /**
+   * Per person, for a pay period: planned hours (published roster), hours
+   * clocked (voided entries left out, open ones counted as missing), and
+   * approved leave days by kind. DineFlow does not work out pay; this is
+   * the input for the payroll the restaurant already runs.
+   */
+  async payroll(ctx: TenantContext, branchId: string, from: string, to: string) {
+    if (!isLocalDate(from) || !isLocalDate(to) || from > to) throw new BadRequestException('from and to as YYYY-MM-DD, from first');
+    if ((Date.parse(to) - Date.parse(from)) / 86_400_000 > 62) throw new BadRequestException('A pay period can be at most 62 days');
+    const m = this.dataSource.manager;
+    const { tz } = await this.branch(m, ctx, branchId);
+    const att = await this.attendance(ctx, branchId, from, to);
+    const shifts = await m.find(RosterShiftEntity, { where: { tenantId: ctx.tenantId, branchId, date: Between(from, to) } });
+    const leave = await m.find(LeaveRequestEntity, { where: { tenantId: ctx.tenantId, branchId, status: 'APPROVED', fromDate: LessThanOrEqual(to), toDate: MoreThanOrEqual(from) } });
+    const staff = await m.find(StaffMemberEntity, { where: { tenantId: ctx.tenantId } });
+    type Row = { staffMemberId: string; name: string; plannedMinutes: number; workedMinutes: number; shiftsPlanned: number; daysWorked: Set<string>; openEntries: number; leave: Record<LeaveKind, number> };
+    const rows = new Map<string, Row>();
+    const row = (id: string) => {
+      let r = rows.get(id);
+      if (!r) {
+        r = { staffMemberId: id, name: staff.find((s) => s.id === id)?.displayName ?? '?', plannedMinutes: 0, workedMinutes: 0, shiftsPlanned: 0, daysWorked: new Set(), openEntries: 0, leave: { ANNUAL: 0, CASUAL: 0, SICK: 0, UNPAID: 0, OTHER: 0 } };
+        rows.set(id, r);
+      }
+      return r;
+    };
+    for (const s of shifts) {
+      if (!s.publishedAt) continue;
+      const r = row(s.staffMemberId);
+      r.plannedMinutes += plannedMinutes(s.startTime, s.endTime, s.breakMinutes);
+      r.shiftsPlanned += 1;
+    }
+    for (const e of att.entries) {
+      if (e.voided) continue;
+      const r = row(e.staffMemberId);
+      if (e.minutes === null) r.openEntries += 1;
+      else r.workedMinutes += e.minutes;
+      r.daysWorked.add(e.date);
+    }
+    for (const l of leave) {
+      // Only the part of the leave inside the period counts, in proportion.
+      const span = (Date.parse(l.toDate) - Date.parse(l.fromDate)) / 86_400_000 + 1;
+      const a = l.fromDate > from ? l.fromDate : from;
+      const b = l.toDate < to ? l.toDate : to;
+      const inside = (Date.parse(b) - Date.parse(a)) / 86_400_000 + 1;
+      row(l.staffMemberId).leave[l.kind] += Math.round((l.days * inside * 2) / span) / 2;
+    }
+    const list = [...rows.values()]
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((r) => ({ staffMemberId: r.staffMemberId, name: r.name, shiftsPlanned: r.shiftsPlanned, plannedMinutes: r.plannedMinutes, workedMinutes: r.workedMinutes, differenceMinutes: r.workedMinutes - r.plannedMinutes, daysWorked: r.daysWorked.size, openEntries: r.openEntries, leave: r.leave }));
+    return { from, to, timeZone: tz, rows: list };
+  }
+
+  async payrollCsv(ctx: TenantContext, branchId: string, from: string, to: string): Promise<string> {
+    const p = await this.payroll(ctx, branchId, from, to);
+    const h = (min: number) => (min / 60).toFixed(2);
+    const head = ['Staff', 'Period from', 'Period to', 'Shifts planned', 'Hours planned', 'Hours clocked', 'Difference (hours)', 'Days worked', 'Shifts not clocked out', 'Annual leave days', 'Casual leave days', 'Sick leave days', 'Unpaid leave days', 'Other leave days'];
+    const lines = p.rows.map((r) => [r.name, p.from, p.to, r.shiftsPlanned, h(r.plannedMinutes), h(r.workedMinutes), h(r.differenceMinutes), r.daysWorked, r.openEntries, r.leave.ANNUAL, r.leave.CASUAL, r.leave.SICK, r.leave.UNPAID, r.leave.OTHER]);
+    // Names and dates are guarded against spreadsheet formulas; the numbers we made are written as they are, so sums work.
+    const body = lines.map((l) => l.map((v, i) => (i >= 3 ? String(v) : csvCell(v))).join(','));
+    return [head.map(csvCell).join(','), ...body].join('\r\n') + '\r\n';
   }
 }

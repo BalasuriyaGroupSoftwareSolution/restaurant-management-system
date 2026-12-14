@@ -1,5 +1,5 @@
-import { applyDecorators, Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Query, SetMetadata, UseGuards } from '@nestjs/common';
-import { IsISO8601, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
+import { applyDecorators, Body, Controller, Delete, Get, Header, HttpCode, Param, Patch, Post, Put, Query, SetMetadata, UseGuards } from '@nestjs/common';
+import { IsIn, IsISO8601, IsInt, IsNumber, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
 import { BRANCH_MANAGER_ROLES, FeatureKey, StaffRole } from '@dineflow/shared-types';
 import { CurrentTenant } from '../tenancy/context/current-tenant.decorator.js';
 import { TENANT_ROLES_KEY, type TenantContext } from '../tenancy/context/tenant-context.js';
@@ -37,7 +37,20 @@ export class CopyWeekDto {
   @Matches(DATE) to!: string;
 }
 
-/** Attendance and rosters (Phase 4). */
+export class LeaveDto {
+  @Matches(ID) staffMemberId!: string;
+  @IsIn(['ANNUAL', 'CASUAL', 'SICK', 'UNPAID', 'OTHER']) kind!: 'ANNUAL' | 'CASUAL' | 'SICK' | 'UNPAID' | 'OTHER';
+  @Matches(DATE) fromDate!: string;
+  @Matches(DATE) toDate!: string;
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 1 }) @Min(0.5) @Max(366) days?: number;
+  @IsOptional() @IsString() @MaxLength(300) reason?: string | null;
+}
+export class LeaveDecisionDto {
+  @IsIn(['APPROVED', 'REJECTED', 'CANCELLED']) status!: 'APPROVED' | 'REJECTED' | 'CANCELLED';
+  @IsOptional() @IsString() @MaxLength(300) note?: string | null;
+}
+
+/** Attendance, rosters, leave and the payroll export (Phase 4). */
 @Controller()
 export class StaffTimeController {
   constructor(private readonly time: StaffTimeService) {}
@@ -102,5 +115,38 @@ export class StaffTimeController {
   @People(FeatureKey.HR_ROSTERING)
   copy(@CurrentTenant() ctx: TenantContext, @Param('branchId') branchId: string, @Body() dto: CopyWeekDto) {
     return this.time.copyWeek(ctx, branchId, dto.from, dto.to);
+  }
+
+  @Get('branches/:branchId/leave')
+  @People(FeatureKey.HR_BASIC, StaffRole.ACCOUNTANT)
+  leave(@CurrentTenant() ctx: TenantContext, @Param('branchId') branchId: string, @Query('from') from?: string, @Query('to') to?: string) {
+    return this.time.leave(ctx, branchId, from, to);
+  }
+
+  @Post('branches/:branchId/leave')
+  @People(FeatureKey.HR_BASIC)
+  requestLeave(@CurrentTenant() ctx: TenantContext, @Param('branchId') branchId: string, @Body() dto: LeaveDto) {
+    return this.time.requestLeave(ctx, branchId, dto);
+  }
+
+  @Post('leave/:id/decision')
+  @People(FeatureKey.HR_BASIC)
+  decideLeave(@CurrentTenant() ctx: TenantContext, @Param('id') id: string, @Body() dto: LeaveDecisionDto) {
+    return this.time.decideLeave(ctx, id, dto.status, dto.note);
+  }
+
+  @Get('branches/:branchId/payroll')
+  @People(FeatureKey.HR_ATTENDANCE, StaffRole.ACCOUNTANT)
+  payroll(@CurrentTenant() ctx: TenantContext, @Param('branchId') branchId: string, @Query('from') from: string, @Query('to') to: string) {
+    return this.time.payroll(ctx, branchId, from, to);
+  }
+
+  /** Hours and leave per person for the restaurant's own payroll; DineFlow does not work out pay. */
+  @Get('branches/:branchId/payroll.csv')
+  @Header('Content-Type', 'text/csv; charset=utf-8')
+  @Header('Content-Disposition', 'attachment; filename="dineflow-payroll-hours.csv"')
+  @People(FeatureKey.HR_ATTENDANCE, StaffRole.ACCOUNTANT)
+  payrollCsv(@CurrentTenant() ctx: TenantContext, @Param('branchId') branchId: string, @Query('from') from: string, @Query('to') to: string) {
+    return this.time.payrollCsv(ctx, branchId, from, to);
   }
 }

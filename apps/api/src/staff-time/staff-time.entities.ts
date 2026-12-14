@@ -82,4 +82,57 @@ export class RosterShiftEntity extends TenantOwnedEntity {
   publishedAt!: Date | null;
 }
 
-export const STAFF_TIME_ENTITIES = [AttendanceEntryEntity, RosterShiftEntity];
+export type LeaveKind = 'ANNUAL' | 'CASUAL' | 'SICK' | 'UNPAID' | 'OTHER';
+export type LeaveStatus = 'PENDING' | 'APPROVED' | 'REJECTED' | 'CANCELLED';
+
+/**
+ * Time off asked for by (or for) a staff member. A manager approves or
+ * rejects it; nothing is deleted, a mistake is cancelled with a reason.
+ */
+@Entity('leave_request')
+@Index('IDX_LEAVE_BRANCH_DATE', ['tenantId', 'branchId', 'fromDate'])
+@Index('IDX_LEAVE_STAFF', ['tenantId', 'staffMemberId', 'fromDate'])
+@Check('CHK_LEAVE_DATES', `"toDate" >= "fromDate"`)
+@Check('CHK_LEAVE_DAYS', `"days" > 0 AND "days" <= 366`)
+@Check('CHK_LEAVE_KIND', `"kind" IN ('ANNUAL', 'CASUAL', 'SICK', 'UNPAID', 'OTHER')`)
+@Check('CHK_LEAVE_STATUS', `"status" IN ('PENDING', 'APPROVED', 'REJECTED', 'CANCELLED')`)
+export class LeaveRequestEntity extends TenantOwnedEntity {
+  @Column({ type: 'varchar', length: ID_LENGTH })
+  branchId!: string;
+
+  @Column({ type: 'varchar', length: ID_LENGTH })
+  staffMemberId!: string;
+
+  @Column({ type: 'varchar', length: 8 })
+  kind!: LeaveKind;
+
+  @Column({ type: 'date' })
+  fromDate!: string;
+
+  @Column({ type: 'date' })
+  toDate!: string;
+
+  /** Working days off; a half day is 0.5. */
+  @Column({ type: 'numeric', precision: 5, scale: 1, transformer: { to: (v: number) => v, from: (v: string | null) => (v === null ? 0 : Number(v)) } })
+  days!: number;
+
+  @Column({ type: 'varchar', length: 300, nullable: true })
+  reason!: string | null;
+
+  @Column({ type: 'varchar', length: 10, default: 'PENDING' })
+  status!: LeaveStatus;
+
+  @Column({ type: 'varchar', length: ID_LENGTH, nullable: true })
+  requestedBy!: string | null;
+
+  @Column({ type: 'varchar', length: ID_LENGTH, nullable: true })
+  decidedBy!: string | null;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  decidedAt!: Date | null;
+
+  @Column({ type: 'varchar', length: 300, nullable: true })
+  decisionNote!: string | null;
+}
+
+export const STAFF_TIME_ENTITIES = [AttendanceEntryEntity, RosterShiftEntity, LeaveRequestEntity];
