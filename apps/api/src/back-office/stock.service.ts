@@ -10,6 +10,7 @@ import { TAX_PACKS } from '../catalog/tax/tax-pack.service.js';
 import { ProductEntity } from '../catalog/entities/product.entity.js';
 import { ProductVariantEntity } from '../catalog/entities/product-variant.entity.js';
 import { SalesOrderEntity } from '../sync/entities/sales-order.entity.js';
+import { RecipeVersionEntity, StockSubstitutionEntity } from '../stock-advanced/stock-advanced.entities.js';
 import {
   RecipeLineEntity,
   StockCountEntity,
@@ -112,6 +113,19 @@ export class StockService {
     await this.dataSource.transaction(async (m) => {
       await m.delete(RecipeLineEntity, { tenantId: ctx.tenantId, productId });
       if (rows.length) await m.insert(RecipeLineEntity, rows);
+      // Keep every saved recipe as a numbered version, with the costs of the day.
+      await m.query('SELECT pg_advisory_xact_lock(hashtext($1))', [`recipe-version:${ctx.tenantId}:${productId}`]);
+      const [last] = (await m.query(`SELECT coalesce(max(version), 0)::int AS v FROM recipe_version WHERE "tenantId" = $1 AND "productId" = $2`, [ctx.tenantId, productId])) as { v: number }[];
+      const items = itemIds.length ? await m.findBy(StockItemEntity, { tenantId: ctx.tenantId, id: In(itemIds) }) : [];
+      const cost = new Map(items.map((i) => [i.id, i.unitCostMinor]));
+      await m.insert(RecipeVersionEntity, {
+        id: generateShortId(),
+        tenantId: ctx.tenantId,
+        productId,
+        version: (last?.v ?? 0) + 1,
+        lines: rows.map((r) => ({ stockItemId: r.stockItemId, variantId: r.variantKey || null, quantityMilli: r.quantityMilli, unitCostMinor: cost.get(r.stockItemId) ?? null })),
+        savedBy: ctx.userId,
+      });
     });
     return this.recipe(ctx, productId);
   }
@@ -252,8 +266,10 @@ export class StockService {
         if (!order || !order.paidAt || (order.status !== 'PAID' && order.status !== 'REFUNDED')) return;
         if (await m.exists(StockMovementEntity, { where: { tenantId, salesOrderId: order.id, type: StockMovementType.Sale } })) return;
         const usage = await this.usage(m, tenantId, order);
+        const swapped = await this.substitute(m, tenantId, order.branchId, usage);
         for (const [stockItemId, milli] of usage) {
-          await this.apply(m, tenantId, order.branchId, stockItemId, -milli, { type: StockMovementType.Sale, reason: `Sale ${order.receiptNo}`, by: SYSTEM, salesOrderId: order.id, at: order.paidAt });
+          const note = swapped.get(stockItemId);
+          await this.apply(m, tenantId, order.branchId, stockItemId, -milli, { type: StockMovementType.Sale, reason: `Sale ${order.receiptNo}${note ? ` (${note})` : ''}`, by: SYSTEM, salesOrderId: order.id, at: order.paidAt });
         }
       });
     } catch (error) {
@@ -274,6 +290,32 @@ export class StockService {
       for (const r of use) total.set(r.stockItemId, (total.get(r.stockItemId) ?? 0) + r.quantityMilli * l.quantity);
     }
     return total;
+  }
+
+  /**
+   * Ingredient swaps (advanced stock): when the branch has less of an item
+   * than the sale needs, the shortfall comes from its substitute instead.
+   * Changes usage in place; returns a note for each substitute used.
+   */
+  private async substitute(m: EntityManager, tenantId: string, branchId: string, usage: Map<string, number>): Promise<Map<string, string>> {
+    const notes = new Map<string, string>();
+    if (!usage.size) return notes;
+    const rules = await m.findBy(StockSubstitutionEntity, { tenantId, stockItemId: In([...usage.keys()]), active: true });
+    if (!rules.length) return notes;
+    const names = new Map((await m.findBy(StockItemEntity, { tenantId, id: In(rules.map((r) => r.stockItemId)) })).map((i) => [i.id, i.name]));
+    for (const r of rules) {
+      const need = usage.get(r.stockItemId) ?? 0;
+      const [row] = (await m.query(`SELECT "quantityMilli" FROM stock_level WHERE "tenantId" = $1 AND "branchId" = $2 AND "stockItemId" = $3 FOR UPDATE`, [tenantId, branchId, r.stockItemId])) as { quantityMilli: string }[];
+      const have = Math.max(0, Number(row?.quantityMilli ?? 0));
+      const short = need - have;
+      if (short <= 0) continue;
+      if (have > 0) usage.set(r.stockItemId, have);
+      else usage.delete(r.stockItemId);
+      const extra = Math.round((short * r.ratioMilli) / 1000);
+      usage.set(r.substituteId, (usage.get(r.substituteId) ?? 0) + extra);
+      notes.set(r.substituteId, `instead of ${names.get(r.stockItemId) ?? 'an ingredient'}`);
+    }
+    return notes;
   }
 
   // ---------- helpers ----------

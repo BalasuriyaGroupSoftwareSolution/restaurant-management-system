@@ -6,6 +6,7 @@ import { useTenantBranch } from '../BackOffice/useTenantBranch';
 import { dayKey } from '../BackOffice/reports.types';
 import { Bars, Badge, Drawer, EmptyState, ErrorBanner, Field, FieldRow, PageHeader, Panel, StatCard, StatGrid, Tabs } from '../UI/ui';
 import { FeatureGate } from '../Modules/FeatureGate';
+import { BatchesPanel, RecipeHistoryPanel, SwapsPanel } from './StockAdvancedPanels';
 
 interface DishCost {
   productId: string;
@@ -403,7 +404,7 @@ function TransfersPanel({ tenantId, branches, money, onError }: { tenantId: stri
   );
 }
 
-type Tab = 'dishes' | 'food' | 'waste' | 'transfers';
+type Tab = 'dishes' | 'food' | 'waste' | 'transfers' | 'batches' | 'swaps' | 'history';
 
 /** Phase 3: what dishes cost, food cost over time, waste, and moving stock between branches. */
 export const FoodCostPage = () => {
@@ -422,6 +423,9 @@ export const FoodCostPage = () => {
           { id: 'food', label: 'Food cost' },
           { id: 'waste', label: 'Waste' },
           { id: 'transfers', label: 'Transfers' },
+          { id: 'batches', label: 'Batches & expiry' },
+          { id: 'swaps', label: 'Ingredient swaps' },
+          { id: 'history', label: 'Recipe history' },
         ]}
         value={tab}
         onChange={setTab}
@@ -444,6 +448,21 @@ export const FoodCostPage = () => {
       {tenantId && tab === 'transfers' && (
         <FeatureGate feature="inventory.advanced" name="Advanced stock">
           <TransfersPanel tenantId={tenantId} branches={branches} money={money} onError={onError} />
+        </FeatureGate>
+      )}
+      {tenantId && tab === 'batches' && (
+        <FeatureGate feature="inventory.advanced" name="Advanced stock">
+          <BatchesPanel tenantId={tenantId} branchId={branchId} money={money} onError={onError} />
+        </FeatureGate>
+      )}
+      {tenantId && tab === 'swaps' && (
+        <FeatureGate feature="inventory.advanced" name="Advanced stock">
+          <SwapsPanel tenantId={tenantId} onError={onError} />
+        </FeatureGate>
+      )}
+      {tenantId && tab === 'history' && (
+        <FeatureGate feature="inventory.advanced" name="Advanced stock">
+          <RecipeHistoryPanel tenantId={tenantId} money={money} onError={onError} />
         </FeatureGate>
       )}
     </div>
