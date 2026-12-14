@@ -30,6 +30,7 @@ export const PORTAL_ROUTES = {
   STOCK: 'stock',
   KITCHEN: 'kitchen',
   PURCHASING: 'purchasing',
+  FOOD_COST: 'food-cost',
   TABLES: 'tables',
   RESERVATIONS: 'reservations',
   TILLS: 'tills',
