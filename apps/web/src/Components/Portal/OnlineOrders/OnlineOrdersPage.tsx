@@ -16,6 +16,8 @@ interface Settings {
   minOrderMinor: number;
   prepMinutes: number;
   customerNote: string | null;
+  scheduledEnabled?: boolean;
+  maxDaysAhead?: number;
   storePath: string;
 }
 interface Device {
@@ -160,6 +162,8 @@ function StorePanel({ tenantId, branchId, currency, onError }: { tenantId: strin
         minOrderMinor: minOrder,
         prepMinutes: prep,
         customerNote: s.customerNote?.trim() || null,
+        scheduledEnabled: !!s.scheduledEnabled,
+        maxDaysAhead: s.maxDaysAhead ?? 7,
       });
       setSaved(true);
     } catch (e) {
@@ -216,6 +220,23 @@ function StorePanel({ tenantId, branchId, currency, onError }: { tenantId: strin
         </Field>
         <Field label="Ready in about (minutes)" hint="Shown to customers.">
           <input inputMode="numeric" value={form.prep} onChange={(e) => setForm({ ...form, prep: e.target.value })} />
+        </Field>
+      </FieldRow>
+      <FieldRow>
+        <Field label="Orders for later" hint="Customers pick a time; the order reaches the till shortly before it needs making.">
+          <select value={s.scheduledEnabled ? 'yes' : 'no'} onChange={(e) => setS({ ...s, scheduledEnabled: e.target.value === 'yes' })}>
+            <option value="yes">Allowed</option>
+            <option value="no">Not offered</option>
+          </select>
+        </Field>
+        <Field label="Up to how many days ahead">
+          <select value={String(s.maxDaysAhead ?? 7)} disabled={!s.scheduledEnabled} onChange={(e) => setS({ ...s, maxDaysAhead: Number(e.target.value) })}>
+            {[1, 2, 3, 7, 14, 30].map((d) => (
+              <option key={d} value={d}>
+                {d === 1 ? '1 day' : `${d} days`}
+              </option>
+            ))}
+          </select>
         </Field>
       </FieldRow>
       <Field label="Message on the store page" wide hint="For example opening hours, or that delivery is cash only.">

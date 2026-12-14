@@ -9,6 +9,7 @@ interface DeviceInfo {
   restaurant: string;
   branch: string;
   currencyCode: string;
+  vouchers?: boolean;
   menu: PublicMenu;
 }
 
@@ -31,12 +32,16 @@ export const KioskPage = () => {
   const [name, setName] = useState('');
   const [placed, setPlaced] = useState<{ number: string; totalMinor: number } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [voucher, setVoucher] = useState('');
+  const [voucherOk, setVoucherOk] = useState<{ ok: true; campaignName: string; applyMinor: number } | { ok: false; message: string } | null>(null);
   const idle = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const reset = useCallback(() => {
     setStep('welcome');
     setLines([]);
     setName('');
+    setVoucher('');
+    setVoucherOk(null);
     setPlaced(null);
     setError(null);
   }, []);
@@ -97,7 +102,7 @@ export const KioskPage = () => {
     setBusy(true);
     setError(null);
     try {
-      const r = await orderApi<{ number: string; totalMinor: number }>('/ordering-device/orders', { method: 'POST', token, body: { channel, lines: toChoices(lines), customerName: name.trim() || null } });
+      const r = await orderApi<{ number: string; totalMinor: number }>('/ordering-device/orders', { method: 'POST', token, body: { channel, lines: toChoices(lines), customerName: name.trim() || null, voucherCode: voucherOk?.ok ? voucher.trim() : null } });
       setPlaced(r);
       setStep('done');
     } catch (e) {
@@ -156,6 +161,34 @@ export const KioskPage = () => {
             <label>
               Your name, so we can call you (optional)
               <input maxLength={60} value={name} onChange={(e) => setName(e.target.value)} />
+            </label>
+          )}
+          {step === 'details' && info.vouchers && (
+            <label>
+              Got a voucher? (optional)
+              <span className="ord-row">
+                <input
+                  maxLength={40}
+                  value={voucher}
+                  onChange={(e) => {
+                    setVoucher(e.target.value);
+                    setVoucherOk(null);
+                  }}
+                />
+                <button
+                  type="button"
+                  className="ord-btn"
+                  disabled={!voucher.trim()}
+                  onClick={() =>
+                    void orderApi<{ ok: true; campaignName: string; applyMinor: number } | { ok: false; message: string }>('/ordering-device/voucher-check', { method: 'POST', token, body: { code: voucher, lines: toChoices(lines) } })
+                      .then(setVoucherOk)
+                      .catch((e: Error) => setVoucherOk({ ok: false, message: e.message }))
+                  }
+                >
+                  Check
+                </button>
+              </span>
+              {voucherOk && (voucherOk.ok ? <span className="ord-ok">{voucherOk.campaignName}{voucherOk.applyMinor ? `: ${money(cur, voucherOk.applyMinor)} off at the counter` : ': taken off at the counter'}</span> : <span className="ord-warn">{voucherOk.message}</span>)}
             </label>
           )}
           {error && <p className="ord-warn">{error}</p>}

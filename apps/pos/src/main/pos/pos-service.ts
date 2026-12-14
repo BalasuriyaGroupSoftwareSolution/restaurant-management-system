@@ -918,13 +918,22 @@ export class PosService {
       if (!incoming) return { ok: false, message: 'This order was taken by another till or cancelled' };
       const from = incoming.source === 'ONLINE' ? 'Online' : incoming.source === 'KIOSK' ? 'Kiosk' : 'Waiter';
       const fee = incoming.deliveryFeeMinor ? `, delivery fee ${(incoming.deliveryFeeMinor / 100).toFixed(2)} paid to the driver` : '';
+      // What the customer asked for at payment goes first, so it is not cut off.
+      const asks = [
+        incoming.scheduledFor ? `For ${new Date(incoming.scheduledFor).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}` : '',
+        incoming.voucherCode ? `Voucher ${incoming.voucherCode} to apply at payment` : '',
+        incoming.pointsToRedeem ? `Use ${incoming.pointsToRedeem} points (${((incoming.pointsValueMinor ?? 0) / 100).toFixed(2)})` : '',
+      ].filter(Boolean);
+      // A signed-in customer already on this till is attached, so points and history follow the order.
+      const known = incoming.customerId ? (this.db.prepare(`SELECT id FROM customer_cache WHERE id = ? AND status = 'ACTIVE'`).get(incoming.customerId) as { id: string } | undefined) : undefined;
       const order = this.orders.create({
         channel: incoming.channel,
         tableLabel: incoming.tableLabel,
         customerName: incoming.customerName,
         customerPhone: incoming.customerPhone,
+        customerId: known?.id ?? null,
         deliveryAddress: incoming.deliveryAddress,
-        note: `${from} ${incoming.number}${fee}${incoming.note ? `. ${incoming.note}` : ''}`.slice(0, 200),
+        note: `${from} ${incoming.number}${asks.length ? `. ${asks.join('. ')}` : ''}${fee}${incoming.note ? `. ${incoming.note}` : ''}`.slice(0, 300),
       });
       orderId = order.id;
       for (const l of incoming.lines) this.orders.addLine(order.id, { productId: l.productId, variantId: l.variantId, modifierIds: l.modifierIds, quantity: l.quantity, note: l.note });

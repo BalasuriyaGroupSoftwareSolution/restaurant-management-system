@@ -235,6 +235,15 @@ export interface IncomingOrder {
   totalMinor: number;
   placedAt: string;
   missed: boolean;
+  /** Ordered for later (online): when to have it ready. */
+  scheduledFor?: string | null;
+  /** The signed-in customer's cloud id (online accounts). */
+  customerId?: string | null;
+  /** A voucher the customer entered; the cloud checked it, the till applies it at payment. */
+  voucherCode?: string | null;
+  /** Points the signed-in customer asked to use; applied at payment. */
+  pointsToRedeem?: number;
+  pointsValueMinor?: number;
 }
 
 /** Someone clocked in on this till. */

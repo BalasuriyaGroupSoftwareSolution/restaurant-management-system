@@ -52,6 +52,22 @@ describe('Incoming orders (online store, kiosks, waiters)', () => {
     expect(pos.orders.kitchenTickets().length).toBeGreaterThan(0);
   });
 
+  it('an order for later with a voucher and points tells the cashier what to apply at payment', async () => {
+    const { pos, cloud } = await setUpSellingTill();
+    cloud.features = ['online_ordering.basic'];
+    await pos.checkIn();
+    cloud.incoming.orders = [order('inc-9', { scheduledFor: '2026-12-20T13:00:00.000Z', voucherCode: 'GIFT-ABCD', pointsToRedeem: 200, pointsValueMinor: 20000, customerId: 'not-on-this-till' })];
+    const r = await pos.acceptIncoming('inc-9');
+    expect(r.ok).toBe(true);
+    if (!r.ok) return;
+    const made = pos.orders.get(r.orderId);
+    expect(made.note).toContain('Voucher GIFT-ABCD to apply at payment');
+    expect(made.note).toContain('Use 200 points (200.00)');
+    expect(made.note).toContain('Ring the bell');
+    // A customer this till does not have yet is matched by phone in the cloud later.
+    expect(made.customerId ?? null).toBeNull();
+  });
+
   it('another till got there first: the till order is voided before the kitchen sees it', async () => {
     const { pos, cloud } = await setUpSellingTill();
     cloud.features = ['kiosk.basic'];

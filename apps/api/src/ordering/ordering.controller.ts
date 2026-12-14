@@ -1,7 +1,7 @@
-import { applyDecorators, Body, Controller, Delete, Get, Headers, HttpCode, Param, Post, Put, Query, SetMetadata, UseGuards } from '@nestjs/common';
+import { applyDecorators, Body, Controller, Delete, Get, Headers, HttpCode, Ip, Param, Post, Put, Query, SetMetadata, UseGuards } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { Type } from 'class-transformer';
-import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsEmail, IsIn, IsInt, IsISO8601, IsOptional, IsString, Matches, Max, MaxLength, Min, ValidateNested } from 'class-validator';
 import { BRANCH_MANAGER_ROLES, FeatureKey, StaffRole } from '@dineflow/shared-types';
 import { Public } from '../auth/decorators/public.decorator.js';
 import { ActorThrottlerGuard, RATE_LIMITS } from '../common/throttle/actor-throttler.guard.js';
@@ -15,6 +15,8 @@ import { TenantContextGuard } from '../tenancy/context/tenant-context.guard.js';
 import { FeatureGuard, REQUIRED_FEATURES_KEY } from '../entitlements/feature.guard.js';
 import { OrderingService } from './ordering.service.js';
 import { DeliveryService } from './delivery.service.js';
+import { CustomerAccountService } from './customer-account.service.js';
+
 import type { DeliveryStatus } from './ordering.entities.js';
 
 /** Branch managers, with any one of the given modules (FeatureGuard needs all listed, so one each). */
@@ -44,6 +46,9 @@ export class PlaceDto {
   @IsOptional() @Matches(ID) deliveryZoneId?: string | null;
   @IsOptional() @IsString() @MaxLength(40) tableLabel?: string | null;
   @IsOptional() @IsString() @MaxLength(300) note?: string | null;
+  @IsOptional() @IsISO8601() scheduledFor?: string | null;
+  @IsOptional() @IsString() @MaxLength(40) voucherCode?: string | null;
+  @IsOptional() @IsInt() @Min(1) @Max(10_000_000) usePoints?: number | null;
   /** Hidden field on the store page: a person leaves it empty. */
   @IsOptional() @IsString() @MaxLength(200) website?: string;
   /** Read by CaptchaGuard; listed so the strict body check lets it through. */
@@ -64,6 +69,27 @@ export class SettingsDto {
   @IsInt() @Min(0) minOrderMinor!: number;
   @IsInt() @Min(0) @Max(240) prepMinutes!: number;
   @IsOptional() @IsString() @MaxLength(300) customerNote?: string | null;
+  @IsOptional() @IsBoolean() scheduledEnabled?: boolean;
+  @IsOptional() @IsInt() @Min(1) @Max(30) maxDaysAhead?: number;
+}
+export class VoucherCheckDto {
+  @IsString() @MaxLength(40) code!: string;
+  @IsArray() @ArrayMaxSize(50) @ValidateNested({ each: true }) @Type(() => LineChoiceDto) lines!: LineChoiceDto[];
+}
+export class CodeRequestDto {
+  @IsEmail() @MaxLength(254) email!: string;
+  @IsOptional() @IsString() @MaxLength(4096) captchaToken?: string;
+}
+export class VerifyDto {
+  @IsEmail() @MaxLength(254) email!: string;
+  @Matches(/^\d{6}$/) code!: string;
+  @IsOptional() @IsString() @MaxLength(120) name?: string | null;
+  @IsOptional() @IsString() @MaxLength(30) phone?: string | null;
+  @IsOptional() @IsBoolean() marketingConsent?: boolean;
+}
+export class AccountDto {
+  @IsOptional() @IsString() @MaxLength(120) name?: string;
+  @IsOptional() @IsBoolean() marketingConsent?: boolean;
 }
 export class DeviceDto {
   @IsIn(['KIOSK', 'WAITER']) kind!: 'KIOSK' | 'WAITER';
@@ -184,12 +210,59 @@ export class TillIncomingController {
 @Public()
 @UseGuards(ActorThrottlerGuard)
 export class PublicOrderingController {
-  constructor(private readonly ordering: OrderingService) {}
+  constructor(
+    private readonly ordering: OrderingService,
+    private readonly accounts: CustomerAccountService,
+  ) {}
 
   @Get('track/:token')
   @Throttle({ default: { limit: 60, ttl: 60_000 } })
   track(@Param('token') token: string) {
     return this.ordering.track(token);
+  }
+
+  // Customer accounts: an emailed code, no password.
+
+  @Post('account/:slug/code')
+  @HttpCode(200)
+  @UseGuards(CaptchaGuard)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  code(@Param('slug') slug: string, @Body() dto: CodeRequestDto) {
+    return this.accounts.requestCode(slug, dto.email);
+  }
+
+  @Post('account/:slug/verify')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  verify(@Param('slug') slug: string, @Body() dto: VerifyDto) {
+    return this.accounts.verify(slug, dto);
+  }
+
+  @Get('account/:slug')
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  me(@Param('slug') slug: string, @Headers('authorization') auth?: string) {
+    return this.accounts.me(slug, bearer(auth));
+  }
+
+  @Put('account/:slug')
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  updateAccount(@Param('slug') slug: string, @Headers('authorization') auth: string | undefined, @Body() dto: AccountDto) {
+    return this.accounts.update(slug, bearer(auth), dto);
+  }
+
+  @Post('account/:slug/sign-out')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  signOut(@Param('slug') slug: string, @Headers('authorization') auth?: string) {
+    return this.accounts.signOut(slug, bearer(auth));
+  }
+
+  @Post(':slug/:branchCode/voucher-check')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  async voucherCheck(@Param('slug') slug: string, @Param('branchCode') branchCode: string, @Body() dto: VoucherCheckDto, @Ip() ip: string, @Headers('authorization') auth?: string) {
+    const who = await this.accounts.session(slug, bearer(auth), false);
+    return this.ordering.publicVoucherCheck(slug, branchCode, dto, who?.customer.id ?? ip, who?.customer ?? null);
   }
 
   @Get(':slug/:branchCode')
@@ -201,9 +274,10 @@ export class PublicOrderingController {
   @Post(':slug/:branchCode/orders')
   @UseGuards(CaptchaGuard)
   @Throttle({ default: { limit: 5, ttl: 60_000 } })
-  async place(@Param('slug') slug: string, @Param('branchCode') branchCode: string, @Body() dto: PlaceDto) {
+  async place(@Param('slug') slug: string, @Param('branchCode') branchCode: string, @Body() dto: PlaceDto, @Ip() ip: string, @Headers('authorization') auth?: string) {
     if (dto.website) return { number: null, trackingToken: null, totalMinor: 0, deliveryFeeMinor: 0, prepMinutes: 0 }; // a bot
-    return this.ordering.publicPlace(slug, branchCode, dto);
+    const who = await this.accounts.session(slug, bearer(auth), false);
+    return this.ordering.publicPlace(slug, branchCode, dto, who?.customer ?? null, who?.customer.id ?? ip);
   }
 }
 
@@ -237,6 +311,13 @@ export class OrderingDeviceController {
   @Throttle({ default: { limit: 60, ttl: 60_000 } })
   orders(@Headers('authorization') auth?: string) {
     return this.ordering.deviceOrders(bearer(auth));
+  }
+
+  @Post('voucher-check')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  voucherCheck(@Headers('authorization') auth: string | undefined, @Body() dto: VoucherCheckDto) {
+    return this.ordering.deviceVoucherCheck(bearer(auth), dto);
   }
 }
 

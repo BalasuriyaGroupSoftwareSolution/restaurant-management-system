@@ -10,12 +10,16 @@ interface Tracked {
   totalMinor: number;
   deliveryFeeMinor: number;
   lines: { name: string; variantName: string | null; modifiers: string[]; quantity: number; totalMinor: number }[];
-  stage: 'WAITING' | 'DECLINED' | 'PREPARING' | 'READY' | 'ON_THE_WAY' | 'COMPLETED' | 'MISSED';
+  stage: 'SCHEDULED' | 'WAITING' | 'DECLINED' | 'PREPARING' | 'READY' | 'ON_THE_WAY' | 'COMPLETED' | 'MISSED';
   reason: string | null;
+  scheduledFor?: string | null;
+  voucherCode?: string | null;
+  pointsToRedeem?: number;
 }
 
 const KEY = 'df_order_track';
 const STAGE: Record<Tracked['stage'], string> = {
+  SCHEDULED: 'Booked for later. The restaurant starts it in good time.',
   WAITING: 'Waiting for the restaurant to confirm',
   DECLINED: 'The restaurant could not take this order',
   PREPARING: 'Confirmed. The kitchen is preparing it.',
@@ -59,6 +63,12 @@ export const TrackPage = () => {
           <>
             <h1>Order {order.number}</h1>
             <p className="ord-muted">{order.branch}</p>
+            {order.scheduledFor && <p className="ord-note">For {new Date(order.scheduledFor).toLocaleString([], { weekday: 'long', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</p>}
+            {(order.voucherCode || !!order.pointsToRedeem) && (
+              <p className="ord-muted ord-small">
+                {[order.voucherCode && `Voucher ${order.voucherCode}`, order.pointsToRedeem && `${order.pointsToRedeem} points`].filter(Boolean).join(' and ')} taken off when you pay.
+              </p>
+            )}
             <p className={`ord-stage is-${order.stage.toLowerCase()}`} aria-live="polite">
               {STAGE[order.stage]}
               {order.reason && `: ${order.reason}`}

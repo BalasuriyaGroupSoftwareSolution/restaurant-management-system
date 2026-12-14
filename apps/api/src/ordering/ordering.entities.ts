@@ -28,6 +28,13 @@ export class OrderingSettingsEntity extends TenantOwnedEntity {
 
   @Column({ type: 'varchar', length: 300, nullable: true })
   customerNote!: string | null;
+
+  /** Customers may order for later today or a coming day. */
+  @Column({ type: 'boolean', default: false })
+  scheduledEnabled!: boolean;
+
+  @Column({ type: 'int', default: 7 })
+  maxDaysAhead!: number;
 }
 
 /** A kiosk or a waiter phone paired to a branch with a one-time link. */
@@ -89,6 +96,7 @@ export interface IncomingLine {
  */
 @Entity('incoming_order')
 @Index('IDX_INCOMING_BRANCH_STATUS', ['tenantId', 'branchId', 'status', 'placedAt'])
+@Index('IDX_INCOMING_CUSTOMER', ['tenantId', 'customerId'])
 @Index('UQ_INCOMING_NUMBER', ['tenantId', 'branchId', 'number'], { unique: true })
 @Index('UQ_INCOMING_TRACKING', ['trackingHash'], { unique: true, where: '"trackingHash" IS NOT NULL' })
 @Check('CHK_INCOMING_SOURCE', `"source" IN ('ONLINE', 'KIOSK', 'WAITER')`)
@@ -166,6 +174,25 @@ export class IncomingOrderEntity extends TenantOwnedEntity {
 
   @Column({ type: 'timestamptz', nullable: true })
   decidedAt!: Date | null;
+
+  /** Ordered for later: the till sees it shortly before it is to be made. */
+  @Column({ type: 'timestamptz', nullable: true })
+  scheduledFor!: Date | null;
+
+  /** The signed-in customer (online accounts). */
+  @Column({ type: 'varchar', length: ID_LENGTH, nullable: true })
+  customerId!: string | null;
+
+  /** A voucher the customer wants to use; checked when placed, applied by the till at payment. */
+  @Column({ type: 'varchar', length: 40, nullable: true })
+  voucherCode!: string | null;
+
+  /** Points the signed-in customer wants to use; checked when placed, applied by the till at payment. */
+  @Column({ type: 'int', default: 0 })
+  pointsToRedeem!: number;
+
+  @Column({ type: 'bigint', default: 0, transformer: moneyTransformer })
+  pointsValueMinor!: number;
 }
 
 /** An area a branch delivers to, with its fee. Areas are plain text (towns or streets). */
@@ -263,4 +290,41 @@ export class DeliveryJobEntity extends TenantOwnedEntity {
   finishedAt!: Date | null;
 }
 
-export const ORDERING_ENTITIES = [OrderingSettingsEntity, OrderingDeviceEntity, IncomingOrderEntity, DeliveryZoneEntity, DeliveryDriverEntity, DeliveryJobEntity];
+/** A one-time code emailed to a customer signing in to order online. */
+@Entity('customer_login_code')
+@Index('IDX_CUSTOMER_LOGIN_EMAIL', ['tenantId', 'email', 'createdAt'])
+export class CustomerLoginCodeEntity extends TenantOwnedEntity {
+  @Column({ type: 'varchar', length: 254 })
+  email!: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  codeHash!: string;
+
+  @Column({ type: 'timestamptz' })
+  expiresAt!: Date;
+
+  @Column({ type: 'int', default: 0 })
+  tries!: number;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  usedAt!: Date | null;
+}
+
+/** A customer signed in to a restaurant's online store (30 days). */
+@Entity('customer_session')
+@Index('UQ_CUSTOMER_SESSION_TOKEN', ['tokenHash'], { unique: true })
+export class CustomerSessionEntity extends TenantOwnedEntity {
+  @Column({ type: 'varchar', length: ID_LENGTH })
+  customerId!: string;
+
+  @Column({ type: 'varchar', length: 64 })
+  tokenHash!: string;
+
+  @Column({ type: 'timestamptz' })
+  expiresAt!: Date;
+
+  @Column({ type: 'timestamptz', nullable: true })
+  revokedAt!: Date | null;
+}
+
+export const ORDERING_ENTITIES = [OrderingSettingsEntity, OrderingDeviceEntity, IncomingOrderEntity, DeliveryZoneEntity, DeliveryDriverEntity, DeliveryJobEntity, CustomerLoginCodeEntity, CustomerSessionEntity];
