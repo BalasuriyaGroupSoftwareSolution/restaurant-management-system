@@ -411,3 +411,34 @@ $line: #e5e7eb;
   font-size: 5rem !important;
   color: $gold;
 }
+
+// Guest feedback form.
+.ord-stars {
+  display: flex;
+  gap: 0.35rem;
+  margin: 0.8rem 0 0.4rem;
+
+  button {
+    border: 0;
+    background: none;
+    font-size: 2.4rem;
+    line-height: 1;
+    color: #d1d5db;
+    cursor: pointer;
+    padding: 0.1rem;
+  }
+  .is-on {
+    color: $gold;
+  }
+}
+.ord-page label.ord-check {
+  flex-direction: row;
+  align-items: center;
+  gap: 0.5rem;
+  font-weight: 400;
+
+  input {
+    width: 1.1rem;
+    height: 1.1rem;
+  }
+}

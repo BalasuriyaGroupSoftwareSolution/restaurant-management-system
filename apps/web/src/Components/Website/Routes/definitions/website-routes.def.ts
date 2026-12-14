@@ -14,4 +14,6 @@ export const WEBSITE_ROUTES = {
   KIOSK: 'kiosk',
   /** A waiter's phone, connected once with a link from the back office. */
   WAITER: 'waiter',
+  /** A guest's feedback form for a branch; ?r= carries the receipt number from the QR code. */
+  FEEDBACK: 'feedback/:slug/:branch',
 } as const;

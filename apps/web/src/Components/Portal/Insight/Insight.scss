@@ -1,0 +1,180 @@
+@use '../../../Styles/variables' as *;
+
+// Phase 6 analytics: paired day bars, forecast chart, busy-hours grid, menu quadrants.
+.insight-up {
+  color: #15803d;
+  font-weight: 600;
+}
+.insight-down {
+  color: #b91c1c;
+  font-weight: 600;
+}
+.insight-warn {
+  background: #fff7e6;
+  border: 1px solid #f3d9a4;
+  border-radius: 0.6rem;
+  padding: 0.6rem 0.8rem;
+  margin: 0 0 0.75rem;
+  font-size: 0.875rem;
+}
+.insight-two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+  @media (max-width: 900px) {
+    grid-template-columns: 1fr;
+  }
+}
+.insight-pairs,
+.insight-forecast {
+  display: flex;
+  align-items: stretch;
+  gap: 6px;
+  height: 180px;
+  padding-bottom: 20px;
+}
+.insight-pair,
+.insight-fc {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+
+  > span {
+    position: absolute;
+    bottom: -18px;
+    left: 0;
+    right: 0;
+    text-align: center;
+    font-size: 10.5px;
+    color: #667085;
+    white-space: nowrap;
+    overflow: hidden;
+  }
+}
+.insight-pair-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 100%;
+
+  > div {
+    flex: 1;
+    border-radius: 4px 4px 1px 1px;
+    min-height: 2px;
+  }
+  .now {
+    background: $color-gold;
+  }
+  .was {
+    background: #d0d5dd;
+  }
+}
+.insight-fc {
+  .bar {
+    position: relative;
+    z-index: 1;
+    border-radius: 4px 4px 1px 1px;
+    background: $color-ink;
+  }
+  &.is-forecast .bar {
+    background: repeating-linear-gradient(135deg, $color-gold 0 5px, #e8c27f 5px 10px);
+  }
+  .range {
+    position: absolute;
+    left: 15%;
+    right: 15%;
+    background: rgba(196, 138, 44, 0.18);
+    border-radius: 3px;
+  }
+}
+.insight-legend {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  margin-top: 0.75rem;
+  font-size: 0.8rem;
+  color: #475467;
+
+  span {
+    display: inline-block;
+    width: 0.8rem;
+    height: 0.8rem;
+    border-radius: 3px;
+    margin-left: 0.6rem;
+  }
+  .now {
+    background: $color-gold;
+  }
+  .was {
+    background: #d0d5dd;
+  }
+  .insight-forecast + & .now,
+  .fc {
+    background: repeating-linear-gradient(135deg, $color-gold 0 3px, #e8c27f 3px 6px);
+  }
+  .rng {
+    background: rgba(196, 138, 44, 0.25);
+  }
+}
+.insight-forecast + .insight-legend .now {
+  background: $color-ink;
+}
+.insight-heat {
+  display: grid;
+  gap: 3px;
+  overflow-x: auto;
+  font-size: 0.75rem;
+}
+.insight-heat-row {
+  display: contents;
+}
+.insight-heat-h {
+  text-align: center;
+  color: #667085;
+}
+.insight-heat-d {
+  color: #475467;
+  font-weight: 600;
+  align-self: center;
+}
+.insight-heat-c {
+  height: 1.6rem;
+  border-radius: 4px;
+  background: #f2f4f7;
+}
+.insight-quad {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+
+  @media (max-width: 700px) {
+    grid-template-columns: 1fr;
+  }
+}
+.insight-quad-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+  padding: 0.85rem 1rem;
+  border-radius: 0.75rem;
+  background: #fff;
+  border: 1px solid #eaecf0;
+
+  strong {
+    font-size: 1.5rem;
+  }
+  > span {
+    font-size: 0.8rem;
+    color: #475467;
+    min-height: 2.2em;
+  }
+}
+.feedback-stars {
+  color: $color-gold;
+  letter-spacing: 1px;
+  white-space: nowrap;
+}

@@ -35,6 +35,8 @@ export const PORTAL_ROUTES = {
   FINANCE: 'finance',
   ONLINE_ORDERS: 'online-orders',
   DELIVERY: 'delivery',
+  ANALYTICS: 'analytics',
+  FEEDBACK: 'feedback',
   TABLES: 'tables',
   RESERVATIONS: 'reservations',
   TILLS: 'tills',

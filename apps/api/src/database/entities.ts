@@ -27,6 +27,8 @@ import { KITCHEN_RELAY_ENTITIES } from '../kitchen/kitchen-relay.entities.js';
 import { STAFF_TIME_ENTITIES } from '../staff-time/staff-time.entities.js';
 import { FINANCE_ENTITIES } from '../finance/finance.entities.js';
 import { ORDERING_ENTITIES } from '../ordering/ordering.entities.js';
+import { INSIGHT_ENTITIES } from '../insight/insight.entities.js';
+import { FEEDBACK_ENTITIES } from '../feedback/feedback.entities.js';
 import { TABLE_ENTITIES } from '../tables/tables.entities.js';
 import { RESERVATION_ENTITIES } from '../reservations/reservations.entities.js';
 import { PURCHASING_ENTITIES } from '../purchasing/purchasing.entities.js';
@@ -61,6 +63,8 @@ export const ENTITIES = [
   ...STAFF_TIME_ENTITIES,
   ...FINANCE_ENTITIES,
   ...ORDERING_ENTITIES,
+  ...INSIGHT_ENTITIES,
+  ...FEEDBACK_ENTITIES,
   ...TABLE_ENTITIES,
   ...RESERVATION_ENTITIES,
   ...PURCHASING_ENTITIES,
