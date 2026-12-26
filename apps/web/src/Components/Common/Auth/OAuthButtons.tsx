@@ -15,7 +15,7 @@ export const OAuthButtons = ({ labelPrefix = 'Sign in' }: OAuthButtonsProps) => 
   }
 
   const handleOAuthClick = (provider: 'google' | 'facebook' | 'github') => {
-    window.location.href = getOAuthLoginUrl(provider);
+    window.location.assign(getOAuthLoginUrl(provider));
   };
 
   return (
