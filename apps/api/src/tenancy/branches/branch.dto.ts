@@ -1,6 +1,8 @@
 import { OmitType, PartialType } from '@nestjs/mapped-types';
 import { Transform } from 'class-transformer';
-import { IsBoolean, IsOptional, IsString, Length, Matches, MaxLength, Validate } from 'class-validator';
+import { ArrayUnique, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, Length, Matches, Max, MaxLength, Min, Validate } from 'class-validator';
+import { OrderChannel } from '@dineflow/shared-types';
+import { MAX_SERVICE_CHARGE_BP } from '@dineflow/tax-core';
 import { BRANCH_CODE_PATTERN, INVOICE_SERIES_CODE_PATTERN, normalizeCode } from '@dineflow/validation';
 import { IsTimeZone } from '../validators.js';
 
@@ -32,6 +34,20 @@ export class CreateBranchDto {
   @IsOptional()
   @Validate(IsTimeZone)
   timeZone?: string | null;
+
+  /** Service charge in basis points: 1000 = 10%, 0 = none. */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(MAX_SERVICE_CHARGE_BP, { message: `The service charge can be 0% to ${MAX_SERVICE_CHARGE_BP / 100}%` })
+  serviceChargeBp?: number;
+
+  /** The kinds of order it is added to. Leave out for dine-in only. */
+  @IsOptional()
+  @IsArray()
+  @ArrayUnique()
+  @IsIn(Object.values(OrderChannel), { each: true })
+  serviceChargeChannels?: OrderChannel[];
 
   @IsString()
   taxProfileId!: string;

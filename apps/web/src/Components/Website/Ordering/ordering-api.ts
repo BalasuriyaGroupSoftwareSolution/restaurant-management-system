@@ -1,3 +1,4 @@
+import { serviceChargeRate, type OrderChannel, type ServiceChargeSettings } from '@dineflow/shared-types';
 import { API_URL } from '../../../constants';
 
 export interface PublicMenu {
@@ -21,6 +22,8 @@ export interface BasketLine {
 export const money = (currency: string, minor: number) => `${currency} ${(minor / 100).toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 /** What the basket shows before the restaurant confirms; prices include tax as on the menu. */
 export const basketTotal = (lines: BasketLine[]) => lines.reduce((s, l) => s + l.unitPriceMinor * l.quantity, 0);
+/** The branch's service charge on a basket; 0 when it has none for this kind of order. */
+export const basketServiceCharge = (settings: ServiceChargeSettings | undefined, channel: OrderChannel, itemsMinor: number) => Math.round((itemsMinor * serviceChargeRate(settings, channel)) / 10_000);
 export const toChoices = (lines: BasketLine[]) => lines.map((l) => ({ productId: l.productId, variantId: l.variantId, modifierIds: l.modifierIds, quantity: l.quantity, note: l.note.trim() || null }));
 
 /** Calls the API with a device link's token, or none for the public store. */

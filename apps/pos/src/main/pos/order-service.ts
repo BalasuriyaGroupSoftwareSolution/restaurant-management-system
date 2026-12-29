@@ -1,7 +1,7 @@
 import { calculateOrder, type CountryTaxPack, type OrderInput } from '@dineflow/tax-core';
 import { evaluatePromotions, localMoment, promotionLinesOf, rewardPriceKey, type PromotionResult, type PromotionReward, type PromotionTarget, type PromotionUsage } from '@dineflow/promotion-core';
 import type { PromotionSnapshot } from './promotion-cache.js';
-import { DEFAULT_KITCHEN_STATION, Permission, orderTaxInput, type BranchMenu, type KitchenTicket, type KitchenTicketStatus } from '@dineflow/shared-types';
+import { DEFAULT_KITCHEN_STATION, Permission, orderTaxInput, serviceChargeRate, type BranchMenu, type KitchenTicket, type KitchenTicketStatus } from '@dineflow/shared-types';
 import { audit, getMeta, setMeta, type PosDatabase } from '../db/database.js';
 import { localDate, uuidv7 } from '../ids.js';
 import type { PinAuth } from './pin-auth.js';
@@ -26,7 +26,7 @@ import type {
   PosOrderStatus,
   VoucherTaken,
 } from '../../shared/orders.js';
-import type { OrderVoucherUse } from '@dineflow/shared-types';
+import type { OrderServiceCharge, OrderVoucherUse, ServiceChargeSettings } from '@dineflow/shared-types';
 
 /** Thrown for anything the cashier must fix; the message is shown on screen. */
 export class OrderError extends Error {
@@ -54,6 +54,8 @@ export interface OrderContext {
   branchId: string;
   /** Approved promotions the till may apply (Stage 7). */
   promotions: PromotionSnapshot;
+  /** The branch's service charge; null = none. */
+  serviceCharge: ServiceChargeSettings | null;
 }
 
 interface OrderRow {
@@ -89,6 +91,7 @@ interface OrderRow {
   excluded_promotions: string;
   loyalty: string | null;
   vouchers?: string;
+  service_charge: string | null;
 }
 
 
@@ -220,12 +223,12 @@ export class OrderService {
         .prepare(
           `INSERT INTO orders (id, receipt_no, status, channel, table_label, guests, customer_name, customer_phone, customer_id, delivery_address, note,
              order_discount, net_minor, tax_minor, total_minor, discount_minor, tax_breakdown, pack_version, business_date,
-             opened_by, opened_at, updated_at, version)
-           VALUES (?, ?, 'OPEN', ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, 0, 0, 0, '[]', ?, ?, ?, ?, ?, 0)`,
+             opened_by, opened_at, updated_at, version, service_charge)
+           VALUES (?, ?, 'OPEN', ?, ?, ?, ?, ?, ?, ?, ?, NULL, 0, 0, 0, 0, '[]', ?, ?, ?, ?, ?, 0, ?)`,
         )
         .run(
           id, receiptNo, details.channel, details.tableLabel, details.guests, details.customerName, details.customerPhone, details.customerId,
-          details.deliveryAddress, details.note, ctx.pack.version, localDate(at, ctx.timeZone), staff, at.toISOString(), at.toISOString(),
+          details.deliveryAddress, details.note, ctx.pack.version, localDate(at, ctx.timeZone), staff, at.toISOString(), at.toISOString(), this.newServiceCharge(details.channel),
         );
     });
   }
@@ -236,6 +239,8 @@ export class OrderService {
     const order = this.editable(orderId);
     const d = this.details(input);
     return this.write(order.id, 'order.updated', () => {
+      // Dine-in changed to takeaway (or back) can start or end the service charge.
+      if (d.channel !== order.channel) this.db.prepare('UPDATE orders SET service_charge = ? WHERE id = ?').run(this.newServiceCharge(d.channel), order.id);
       this.db
         .prepare(
           `UPDATE orders SET channel = ?, table_label = ?, guests = ?, customer_name = ?, customer_phone = ?, customer_id = ?, delivery_address = ?, note = ? WHERE id = ?`,
@@ -485,7 +490,8 @@ export class OrderService {
     const ctx = this.ctx();
     const rewards = ctx.promotions?.loyalty?.rewards ?? [];
     if (rewards.length === 0) return [];
-    const total = calculateOrder(ctx.pack, orderTaxInput({ ...order, loyalty: null }) as OrderInput).totalMinor;
+    // Points and rewards pay for items, not for the service charge.
+    const total = calculateOrder(ctx.pack, orderTaxInput({ ...order, loyalty: null, serviceCharge: null }) as OrderInput).totalMinor;
     return rewards
       .filter((r) => (r.branchIds.length === 0 || r.branchIds.includes(ctx.branchId)) && (r.tierKeys.length === 0 || (tier !== null && r.tierKeys.includes(tier.toUpperCase()))))
       .map((r) => {
@@ -565,12 +571,12 @@ export class OrderService {
     return Math.max(0, (c?.loyalty_points ?? 0) - pending);
   }
 
-  /** The most an order can take off with points: the programme's share of what is left to pay. */
+  /** The most an order can take off with points: the programme's share of what is left to pay for the items (not the service charge). */
   private loyaltyCapMinor(order: PosOrder): number {
     const ctx = this.ctx();
     const rules = ctx.promotions?.loyalty;
     if (!rules) return 0;
-    const before = calculateOrder(ctx.pack, orderTaxInput({ ...order, loyalty: null }) as OrderInput).totalMinor;
+    const before = calculateOrder(ctx.pack, orderTaxInput({ ...order, loyalty: null, serviceCharge: null }) as OrderInput).totalMinor;
     return Math.floor((before * rules.maxRedeemBp) / 10000);
   }
 
@@ -949,6 +955,16 @@ export class OrderService {
     return line;
   }
 
+  /**
+   * The service charge an order starts with, as saved in the database. The
+   * rate is fixed when the order is opened, so a change in the dashboard never
+   * changes the bill of a table that is already eating.
+   */
+  private newServiceCharge(channel: PosOrder['channel']): string | null {
+    const basisPoints = serviceChargeRate(this.ctx().serviceCharge, channel);
+    return basisPoints > 0 ? JSON.stringify({ basisPoints, netMinor: 0, taxMinor: 0, totalMinor: 0 } satisfies OrderServiceCharge) : null;
+  }
+
   private details(input: NewOrderInput) {
     const channel = input.channel;
     if (!['DINE_IN', 'TAKEAWAY', 'DELIVERY'].includes(channel)) throw new OrderError('Choose dine-in, takeaway or delivery');
@@ -1026,9 +1042,13 @@ export class OrderService {
     const setLine = this.db.prepare('UPDATE order_lines SET tax_minor = ?, total_minor = ? WHERE id = ?');
     for (const l of result.lines) setLine.run(l.taxMinor, l.totalMinor, l.id);
     this.db.prepare(`UPDATE order_lines SET tax_minor = 0, total_minor = 0 WHERE order_id = ? AND voided_at IS NOT NULL`).run(orderId);
+    const charge = result.serviceCharge;
+    const serviceCharge: OrderServiceCharge | null = order.serviceCharge
+      ? { basisPoints: order.serviceCharge.basisPoints, netMinor: charge?.netMinor ?? 0, taxMinor: charge?.taxMinor ?? 0, totalMinor: charge?.totalMinor ?? 0 }
+      : null;
     this.db
-      .prepare('UPDATE orders SET net_minor = ?, tax_minor = ?, total_minor = ?, discount_minor = ?, tax_breakdown = ? WHERE id = ?')
-      .run(result.netMinor, result.taxMinor, result.totalMinor, result.discountMinor, JSON.stringify(result.breakdown), orderId);
+      .prepare('UPDATE orders SET net_minor = ?, tax_minor = ?, total_minor = ?, discount_minor = ?, tax_breakdown = ?, service_charge = ? WHERE id = ?')
+      .run(result.netMinor, result.taxMinor, result.totalMinor, result.discountMinor, JSON.stringify(result.breakdown), serviceCharge ? JSON.stringify(serviceCharge) : null, orderId);
   }
 
   /**
@@ -1277,6 +1297,7 @@ function toOrder(r: OrderRow, lines: LineRow[], payments: PaymentRow[], tickets:
     promotions: r.promotions ? (JSON.parse(r.promotions) as OrderPromotions) : null,
     loyalty: r.loyalty ? (JSON.parse(r.loyalty) as OrderLoyaltyRedemption) : null,
     vouchers: JSON.parse(r.vouchers ?? '[]') as OrderVoucherUse[],
+    serviceCharge: r.service_charge ? (JSON.parse(r.service_charge) as OrderServiceCharge) : null,
     payments: payments.map((p) => ({
       id: p.id,
       method: p.method,

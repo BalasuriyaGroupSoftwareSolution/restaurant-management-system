@@ -76,6 +76,12 @@ export const SRI_LANKA_PACK: CountryTaxPack = {
     { code: 'ML', label: 'Millilitre' },
   ],
   untaxedCategories: [TaxCategory.EXEMPT, TaxCategory.OUT_OF_SCOPE],
+  serviceCharge: {
+    tax: 'AS_ITEMS',
+    note:
+      'Assumption, not confirmed: the service charge is treated as part of the price of the meal, so it carries the same VAT as the items. ' +
+      'No IRD ruling on this has been checked. The tax adviser must confirm it before VAT tax invoices with a service charge are issued.',
+  },
   rounding: {
     level: 'TOTAL_PER_RATE',
     mode: 'HALF_UP',

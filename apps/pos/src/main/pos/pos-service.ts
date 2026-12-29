@@ -224,6 +224,7 @@ export class PosService {
       cards: this.options.cards ?? new NoCardProvider(),
       branchId: state.terminal.branchId,
       promotions: this.promotions.snapshot(this.now()),
+      serviceCharge: settings.serviceCharge ?? null,
     };
   }
 

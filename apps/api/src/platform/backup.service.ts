@@ -287,10 +287,11 @@ export class BackupService {
    * records into a separate gzipped JSON archive for auditability and fast recovery.
    */
   private async exportDocumentsArchive(): Promise<{ buffer: Buffer; sha256: string; taxDocumentCount: number }> {
-    const [documents, requests, ramis] = await Promise.all([
+    const [documents, requests, ramis, ramisExceptions] = await Promise.all([
       this.dataSource.query(`SELECT * FROM tax_document ORDER BY "issuedAt", id`),
-      this.dataSource.query(`SELECT * FROM tax_document_request ORDER BY "createdAt", id`),
-      this.dataSource.query(`SELECT * FROM ramis_submission ORDER BY "createdAt", id`),
+      this.dataSource.query(`SELECT * FROM invoice_request ORDER BY "createdAt", id`),
+      this.dataSource.query(`SELECT * FROM ramis_transmission ORDER BY "createdAt", id`),
+      this.dataSource.query(`SELECT * FROM ramis_exception ORDER BY "createdAt", id`),
     ]);
     const payload = JSON.stringify({
       format: 'dineflow-documents-backup-v1',
@@ -299,10 +300,12 @@ export class BackupService {
         taxDocuments: documents.length,
         requests: requests.length,
         ramisSubmissions: ramis.length,
+        ramisExceptions: ramisExceptions.length,
       },
       taxDocuments: documents,
       requests,
       ramisSubmissions: ramis,
+      ramisExceptions,
     });
     const buffer = gzipSync(Buffer.from(payload, 'utf8'), { level: 6 });
     const sha256 = createHash('sha256').update(buffer).digest('hex');

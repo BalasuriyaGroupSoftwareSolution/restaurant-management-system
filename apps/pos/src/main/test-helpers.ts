@@ -2,7 +2,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import bcrypt from 'bcryptjs';
-import type { MenuChange, PosOrder, PosUpdateManifest, CustomerRecord, CustomerSummary, SyncPullResponse, SyncPushEvent, SyncPushResult, TaxDocumentView, TerminalPairingResult, TerminalStaffSnapshot, TillVoucherAnswer, TillVoucherFeed, TillVoucherSale } from '@dineflow/shared-types';
+import type { MenuChange, PosOrder, PosUpdateManifest, CustomerRecord, CustomerSummary, ServiceChargeSettings, SyncPullResponse, SyncPushEvent, SyncPushResult, TaxDocumentView, TerminalPairingResult, TerminalStaffSnapshot, TillVoucherAnswer, TillVoucherFeed, TillVoucherSale } from '@dineflow/shared-types';
 import { CustomerStatus, customerCode, normalizeCustomerPhone } from '@dineflow/shared-types';
 import { KeyStore, type Protector } from './secrets.js';
 import { PosService, type PosServiceOptions } from './pos/pos-service.js';
@@ -121,6 +121,8 @@ export class FakeCloud {
   menuLog: MenuChange[] = sampleMenu();
   pageSize = 500;
   taxPackVersion = 'lk-2026.12.1';
+  /** The branch's service charge sent with the menu; undefined = an older cloud that sends none. */
+  serviceCharge: ServiceChargeSettings | undefined = undefined;
   /** Stage 10: documents the fake cloud issued, by order id. Set `invoiceProblem` to make it refuse (BLOCKED). */
   invoiceDocs = new Map<string, TaxDocumentView[]>();
   invoiceProblem: string | null = null;
@@ -286,6 +288,7 @@ export class FakeCloud {
           cursor: String(from + page.length),
           hasMore: from + page.length < this.menuLog.length,
           settings: {
+            serviceCharge: this.serviceCharge,
             currencyCode: 'LKR',
             countryCode: 'LK',
             timeZone: 'Asia/Colombo',

@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { DataSource, IsNull, MoreThanOrEqual, type EntityManager } from 'typeorm';
 import bcrypt from 'bcryptjs';
-import { FeatureKey, TenantStatus, type BranchMenu } from '@dineflow/shared-types';
+import { FeatureKey, serviceChargeRate, TenantStatus, type BranchMenu, type OrderChannel, type ServiceChargeSettings } from '@dineflow/shared-types';
 import { calculateOrder, type PriceMode, type TaxCategory } from '@dineflow/tax-core';
 import type { TenantContext } from '../tenancy/context/tenant-context.js';
 import { assertBranchAccess } from '../tenancy/context/roles.js';
@@ -181,6 +181,7 @@ export class OrderingService {
       note: r.note,
       lines: r.lines,
       totalMinor: r.totalMinor,
+      serviceChargeMinor: r.serviceChargeMinor,
       rejectReason: r.rejectReason,
       receiptNo: r.receiptNo,
       placedAt: r.placedAt.toISOString(),
@@ -197,7 +198,7 @@ export class OrderingService {
   // ---------- pricing ----------
 
   /** Checks each choice against the branch menu and prices it like the till does. */
-  private price(menu: BranchMenu, countryCode: string, date: string, choices: LineChoice[]): { lines: IncomingLine[]; totalMinor: number } {
+  private price(menu: BranchMenu, countryCode: string, date: string, choices: LineChoice[], serviceChargeBasisPoints: number): { lines: IncomingLine[]; totalMinor: number; serviceChargeMinor: number } {
     if (!Array.isArray(choices) || choices.length === 0) throw new BadRequestException('Add something to the order');
     if (choices.length > MAX_LINES) throw new BadRequestException(`At most ${MAX_LINES} lines`);
     const pack = TAX_PACKS.get(countryCode);
@@ -229,10 +230,11 @@ export class OrderingService {
       unit += mods.reduce((s, x) => s + x.priceMinor, 0);
       lines.push({ productId: p.id, variantId: c.variantId ?? null, modifierIds: mods.map((x) => x.id), quantity: c.quantity, note: clean(c.note, 200), name: p.name, variantName, modifiers: mods.map((x) => x.name), unitPriceMinor: unit, totalMinor: 0, priceMode: p.priceMode, taxCategory: p.taxCategory });
     }
-    const r = calculateOrder(pack, { date, lines: lines.map((l, i) => ({ id: String(i), quantity: l.quantity, unitPriceMinor: l.unitPriceMinor, priceMode: l.priceMode as PriceMode, taxCategory: l.taxCategory as TaxCategory })) });
+    const r = calculateOrder(pack, { date, serviceChargeBasisPoints, lines: lines.map((l, i) => ({ id: String(i), quantity: l.quantity, unitPriceMinor: l.unitPriceMinor, priceMode: l.priceMode as PriceMode, taxCategory: l.taxCategory as TaxCategory })) });
     return {
       lines: lines.map(({ priceMode: _pm, taxCategory: _tc, ...l }, i) => ({ ...l, totalMinor: r.lines[i]!.totalMinor })),
       totalMinor: r.totalMinor,
+      serviceChargeMinor: r.serviceCharge?.totalMinor ?? 0,
     };
   }
 
@@ -245,8 +247,10 @@ export class OrderingService {
   ) {
     const tz = place.branch.timeZone ?? place.tenant.timeZone;
     const menu = await this.menus.menuForBranch(place.tenant.id, place.branch.id, place.tenant.currencyCode);
-    const priced = this.price(menu, place.tenant.countryCode, localDateOf(extra.scheduledFor ?? new Date(), tz), input.lines);
-    extra.check?.(priced.totalMinor);
+    const priced = this.price(menu, place.tenant.countryCode, localDateOf(extra.scheduledFor ?? new Date(), tz), input.lines, serviceChargeRate(serviceChargeOf(place.branch), input.channel));
+    // The smallest order and points are about the items, not the service charge.
+    const itemsMinor = priced.totalMinor - priced.serviceChargeMinor;
+    extra.check?.(itemsMinor);
     // A voucher or points are checked now so the customer knows; the till applies them when it takes payment.
     let voucherCode: string | null = null;
     if (clean(input.voucherCode, 40)) {
@@ -258,7 +262,7 @@ export class OrderingService {
     let pointsValueMinor = 0;
     if (input.usePoints) {
       if (!extra.customer) throw new BadRequestException('Sign in to use your points');
-      const p = await this.pointsFor(place.tenant.id, extra.customer.id, priced.totalMinor, input.usePoints);
+      const p = await this.pointsFor(place.tenant.id, extra.customer.id, itemsMinor, input.usePoints);
       pointsToRedeem = p.points;
       pointsValueMinor = p.valueMinor;
     }
@@ -284,6 +288,7 @@ export class OrderingService {
           note: clean(input.note, 300),
           lines: priced.lines,
           totalMinor: priced.totalMinor,
+          serviceChargeMinor: priced.serviceChargeMinor,
           status: 'NEW',
           rejectReason: null,
           terminalId: null,
@@ -332,6 +337,7 @@ export class OrderingService {
       scheduled: s.settings.scheduledEnabled ? { maxDaysAhead: s.settings.maxDaysAhead } : null,
       vouchers: await this.entitlements.has(s.tenant.id, FeatureKey.VOUCHER_BASIC),
       timeZone: s.branch.timeZone ?? s.tenant.timeZone,
+      serviceCharge: serviceChargeOf(s.branch),
       menu: publicMenu(menu),
     };
   }
@@ -373,17 +379,17 @@ export class OrderingService {
   }
 
   /** The store's voucher check, for the basket page. */
-  async publicVoucherCheck(slug: string, branchCode: string, input: { code: string; lines: LineChoice[] }, key: string, customer: CustomerEntity | null) {
+  async publicVoucherCheck(slug: string, branchCode: string, input: { code: string; lines: LineChoice[]; channel?: OrderChannel }, key: string, customer: CustomerEntity | null) {
     const s = await this.store(slug, branchCode);
     const menu = await this.menus.menuForBranch(s.tenant.id, s.branch.id, s.tenant.currencyCode);
-    const priced = this.price(menu, s.tenant.countryCode, localDateOf(new Date(), s.branch.timeZone ?? s.tenant.timeZone), input.lines);
+    const priced = this.price(menu, s.tenant.countryCode, localDateOf(new Date(), s.branch.timeZone ?? s.tenant.timeZone), input.lines, serviceChargeRate(serviceChargeOf(s.branch), input.channel ?? 'TAKEAWAY'));
     return this.checkVoucher(s, input.code, menu, priced, customer?.id ?? null, `online:${s.tenant.id}:${key}`);
   }
 
-  async deviceVoucherCheck(token: string | undefined, input: { code: string; lines: LineChoice[] }) {
+  async deviceVoucherCheck(token: string | undefined, input: { code: string; lines: LineChoice[]; channel?: OrderChannel }) {
     const { d, tenant, branch } = await this.device(token);
     const menu = await this.menus.menuForBranch(tenant.id, branch.id, tenant.currencyCode);
-    const priced = this.price(menu, tenant.countryCode, localDateOf(new Date(), branch.timeZone ?? tenant.timeZone), input.lines);
+    const priced = this.price(menu, tenant.countryCode, localDateOf(new Date(), branch.timeZone ?? tenant.timeZone), input.lines, serviceChargeRate(serviceChargeOf(branch), input.channel ?? 'DINE_IN'));
     return this.checkVoucher({ tenant, branch }, input.code, menu, priced, null, `device:${d.id}`);
   }
 
@@ -419,7 +425,7 @@ export class OrderingService {
     const o = await this.dataSource.getRepository(IncomingOrderEntity).findOneBy({ trackingHash: hash(token) });
     if (!o) throw new NotFoundException('Order not found');
     const branch = await this.dataSource.getRepository(BranchEntity).findOneByOrFail({ id: o.branchId });
-    return { number: `${PREFIX[o.source]}-${o.number}`, branch: branch.name, channel: o.channel, placedAt: o.placedAt.toISOString(), scheduledFor: o.scheduledFor?.toISOString() ?? null, voucherCode: o.voucherCode, pointsToRedeem: o.pointsToRedeem, pointsValueMinor: o.pointsValueMinor, totalMinor: o.totalMinor, deliveryFeeMinor: o.deliveryFeeMinor, lines: o.lines.map((l) => ({ name: l.name, variantName: l.variantName, modifiers: l.modifiers, quantity: l.quantity, totalMinor: l.totalMinor })), ...(await this.progress(o)) };
+    return { number: `${PREFIX[o.source]}-${o.number}`, branch: branch.name, channel: o.channel, placedAt: o.placedAt.toISOString(), scheduledFor: o.scheduledFor?.toISOString() ?? null, voucherCode: o.voucherCode, pointsToRedeem: o.pointsToRedeem, pointsValueMinor: o.pointsValueMinor, totalMinor: o.totalMinor, serviceChargeMinor: o.serviceChargeMinor, deliveryFeeMinor: o.deliveryFeeMinor, lines: o.lines.map((l) => ({ name: l.name, variantName: l.variantName, modifiers: l.modifiers, quantity: l.quantity, totalMinor: l.totalMinor })), ...(await this.progress(o)) };
   }
 
   /** Where an order has got to, from the till's own copy once it took the order. */
@@ -463,7 +469,7 @@ export class OrderingService {
             .filter((s) => (s.branchId === null || s.branchId === branch.id) && s.pinHash && s.role !== 'ACCOUNTANT' && s.role !== 'KITCHEN')
             .map((s) => ({ id: s.id, name: s.displayName }))
         : [];
-    return { kind: d.kind, name: d.name, restaurant: tenant.name, branch: branch.name, currencyCode: tenant.currencyCode, staff, vouchers: await this.entitlements.has(tenant.id, FeatureKey.VOUCHER_BASIC), menu: publicMenu(menu) };
+    return { kind: d.kind, name: d.name, restaurant: tenant.name, branch: branch.name, currencyCode: tenant.currencyCode, serviceCharge: serviceChargeOf(branch), staff, vouchers: await this.entitlements.has(tenant.id, FeatureKey.VOUCHER_BASIC), menu: publicMenu(menu) };
   }
 
   /** A waiter's PIN, checked in the cloud; five wrong in a row lock the device for 15 minutes. */
@@ -573,6 +579,9 @@ export class OrderingService {
     });
   }
 }
+
+/** A branch's service charge as the shared types describe it. */
+const serviceChargeOf = (b: BranchEntity): ServiceChargeSettings => ({ basisPoints: b.serviceChargeBp, channels: b.serviceChargeChannels });
 
 /** The menu as customers and kiosks see it (no SKUs, barcodes or kitchen stations). */
 export function publicMenu(menu: BranchMenu) {

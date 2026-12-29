@@ -5,6 +5,8 @@ export interface SalesReport {
   taxMinor: number;
   netMinor: number;
   discountMinor: number;
+  /** Part of the sales, tax included. */
+  serviceChargeMinor: number;
   refundsMinor: number;
   averageOrderMinor: number;
   taxMismatches: number;

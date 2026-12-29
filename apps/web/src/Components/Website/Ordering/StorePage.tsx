@@ -3,7 +3,8 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { CAPTCHA_SITE_KEY } from '../../../constants';
 import { Turnstile } from '../../Common/Auth/Turnstile';
 import { Basket, MenuPicker } from './menu-basket';
-import { basketTotal, money, orderApi, toChoices, type BasketLine, type PublicMenu } from './ordering-api';
+import type { ServiceChargeSettings } from '@dineflow/shared-types';
+import { basketServiceCharge, basketTotal, money, orderApi, toChoices, type BasketLine, type PublicMenu } from './ordering-api';
 import { SignIn } from './account';
 import { useAccount } from './use-account';
 import './Ordering.scss';
@@ -20,6 +21,7 @@ interface Store {
   zones: { id: string; name: string; areas: string | null; feeMinor: number; minOrderMinor: number }[];
   scheduled: { maxDaysAhead: number } | null;
   vouchers: boolean;
+  serviceCharge?: ServiceChargeSettings;
   menu: PublicMenu;
 }
 type VoucherCheck = { ok: true; displayCode: string; campaignName: string; kind: string; applyMinor: number; warnings: string[] } | { ok: false; message: string };
@@ -74,6 +76,7 @@ export const StorePage = () => {
   const cur = store.currencyCode;
   const zone = store.zones.find((z) => z.id === form.zoneId) ?? null;
   const subtotal = basketTotal(lines);
+  const service = basketServiceCharge(store.serviceCharge, form.channel, subtotal);
   const fee = form.channel === 'DELIVERY' ? (zone?.feeMinor ?? 0) : 0;
   const min = Math.max(store.minOrderMinor, form.channel === 'DELIVERY' ? (zone?.minOrderMinor ?? 0) : 0);
   const name = form.name || account?.customer.name || '';
@@ -126,7 +129,7 @@ export const StorePage = () => {
   const checkVoucher = async () => {
     setVoucherCheck(null);
     try {
-      setVoucherCheck(await orderApi<VoucherCheck>(`/public/order/${encodeURIComponent(slug)}/${encodeURIComponent(branch)}/voucher-check`, { method: 'POST', token, body: { code: voucher, lines: toChoices(lines) } }));
+      setVoucherCheck(await orderApi<VoucherCheck>(`/public/order/${encodeURIComponent(slug)}/${encodeURIComponent(branch)}/voucher-check`, { method: 'POST', token, body: { code: voucher, lines: toChoices(lines), channel: form.channel } }));
     } catch (e) {
       setVoucherCheck({ ok: false, message: (e as Error).message });
     }
@@ -318,6 +321,12 @@ export const StorePage = () => {
               </label>
               <input className="ord-trap" tabIndex={-1} autoComplete="off" aria-hidden="true" value={form.website} onChange={(e) => setForm({ ...form, website: e.target.value })} />
               {CAPTCHA_SITE_KEY && <Turnstile siteKey={CAPTCHA_SITE_KEY} onSuccess={setCaptchaToken} onExpire={() => setCaptchaToken(null)} onError={() => setError('The robot check failed. Please try again.')} />}
+              {service > 0 && (
+                <p className="ord-total">
+                  <span>Service charge {store.serviceCharge!.basisPoints / 100}%</span>
+                  <strong>{money(cur, service)}</strong>
+                </p>
+              )}
               {fee > 0 && (
                 <p className="ord-total">
                   <span>Delivery</span>
@@ -326,7 +335,7 @@ export const StorePage = () => {
               )}
               <p className="ord-total">
                 <span>To pay {form.channel === 'DELIVERY' ? 'on delivery' : 'when you collect'}</span>
-                <strong>{money(cur, subtotal + fee)}</strong>
+                <strong>{money(cur, subtotal + service + fee)}</strong>
               </p>
               {error && <p className="ord-warn">{error}</p>}
               <button type="button" className="ord-btn ord-btn-primary ord-wide" disabled={!ready || busy} onClick={() => void place()}>

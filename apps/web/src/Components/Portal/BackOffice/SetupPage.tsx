@@ -3,6 +3,8 @@ import { Link } from 'react-router-dom';
 import { Building, CheckCircle2, Circle, Landmark, Plus, Store } from 'lucide-react';
 import { dfApi } from '../../../API/dineflowApi';
 import { PORTAL_ROUTES } from '../Routes/definitions/portal-routes.def';
+import type { OrderChannel } from '@dineflow/shared-types';
+import { CHANNEL_TEXT } from './reports.types';
 import type { Branch, Membership } from '../Menu/menu.types';
 import { useWorkspace } from '../Workspace/workspace-context';
 import { Badge, Drawer, EmptyState, ErrorBanner, Field, FieldRow, Notice, PageHeader, Panel } from '../UI/ui';
@@ -15,7 +17,16 @@ interface TaxProfile {
   vatRegistered: boolean;
 }
 
-type Open = null | 'restaurant' | 'profile' | 'branch';
+type Open = null | 'restaurant' | 'profile' | 'branch' | 'service';
+
+const CHANNELS: OrderChannel[] = ['DINE_IN', 'TAKEAWAY', 'DELIVERY'];
+const MAX_SERVICE_PERCENT = 30;
+
+/** "10% on dine in", or "None". */
+function serviceText(b: Branch): string {
+  if (!b.serviceChargeBp || b.serviceChargeChannels.length === 0) return 'None';
+  return `${b.serviceChargeBp / 100}% on ${b.serviceChargeChannels.map((c) => CHANNEL_TEXT[c]!.toLowerCase()).join(', ')}`;
+}
 
 /**
  * Restaurant setup, in the order it has to be done: the restaurant, its tax
@@ -37,6 +48,8 @@ export const SetupPage = () => {
   const [restaurant, setRestaurant] = useState({ name: '', countryCode: 'LK', currencyCode: 'LKR', timeZone: 'Asia/Colombo' });
   const [profile, setProfile] = useState({ legalName: '', registeredAddress: '', tin: '', vatRegistered: false, vatNumber: '' });
   const [branch, setBranch] = useState({ name: '', code: '', address: '', taxProfileId: '' });
+
+  const [service, setService] = useState<{ branch: Branch; percent: string; channels: OrderChannel[] } | null>(null);
 
   const fail = (e: unknown) => setError(String(e instanceof Error ? e.message : e));
   const reload = useCallback(() => setTick((t) => t + 1), []);
@@ -102,6 +115,16 @@ export const SetupPage = () => {
       await dfApi('post', '/branches', tenantId, branch);
       setBranch({ name: '', code: '', address: '', taxProfileId: branch.taxProfileId });
       return `Branch ${branch.code.toUpperCase()} added.`;
+    });
+
+  const servicePercent = Number(service?.percent.trim() || NaN);
+  const serviceBp = Math.round(servicePercent * 100);
+  const serviceOk = servicePercent >= 0 && servicePercent <= MAX_SERVICE_PERCENT && Math.abs(serviceBp - servicePercent * 100) < 1e-6;
+  const saveService = () =>
+    run(async () => {
+      const { branch: b, channels } = service!;
+      await dfApi('patch', `/branches/${b.id}`, tenantId, { serviceChargeBp: serviceBp, serviceChargeChannels: channels });
+      return serviceBp > 0 && channels.length > 0 ? `${b.name} now adds a ${serviceBp / 100}% service charge. Tills that are online use it within a minute, for new orders.` : `${b.name} has no service charge.`;
     });
 
   const current = memberships.find((m) => m.tenant.id === tenantId);
@@ -240,6 +263,8 @@ export const SetupPage = () => {
                     <tr>
                       <th>Code</th>
                       <th>Branch</th>
+                      <th>Service charge</th>
+                      <th aria-label="Actions" />
                     </tr>
                   </thead>
                   <tbody>
@@ -249,6 +274,20 @@ export const SetupPage = () => {
                           <Badge>{b.code}</Badge>
                         </td>
                         <td className="strong">{b.name}</td>
+                        <td>{serviceText(b)}</td>
+                        <td className="num">
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-sm"
+                            aria-label={`Service charge for ${b.name}`}
+                            onClick={() => {
+                              setService({ branch: b, percent: String(b.serviceChargeBp / 100), channels: b.serviceChargeChannels });
+                              setOpen('service');
+                            }}
+                          >
+                            Change
+                          </button>
+                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -323,6 +362,43 @@ export const SetupPage = () => {
           <Field label="VAT number">
             <input value={profile.vatNumber} onChange={(e) => setProfile({ ...profile, vatNumber: e.target.value })} />
           </Field>
+        )}
+      </Drawer>
+
+      <Drawer
+        open={open === 'service'}
+        title="Service charge"
+        description={service?.branch.name}
+        onClose={() => setOpen(null)}
+        footer={
+          <>
+            <button type="button" className="btn btn-outline" onClick={() => setOpen(null)}>
+              Cancel
+            </button>
+            <button type="button" className="btn btn-primary" disabled={!serviceOk} onClick={() => void saveService()}>
+              Save
+            </button>
+          </>
+        }
+      >
+        {service && (
+          <>
+            <Field label="Service charge (%)" hint={`0 to ${MAX_SERVICE_PERCENT}. Enter 0 for no service charge.`}>
+              <input value={service.percent} inputMode="decimal" onChange={(e) => setService({ ...service, percent: e.target.value })} />
+            </Field>
+            <p className="ui-sub">Add it to</p>
+            {CHANNELS.map((c) => (
+              <label key={c} className="ui-check">
+                <input
+                  type="checkbox"
+                  checked={service.channels.includes(c)}
+                  onChange={(e) => setService({ ...service, channels: CHANNELS.filter((x) => (x === c ? e.target.checked : service.channels.includes(x))) })}
+                />{' '}
+                {CHANNEL_TEXT[c]}
+              </label>
+            ))}
+            <p className="ui-sub">It is worked out on the bill after discounts and has the same VAT as the items. Ask your tax adviser to confirm the VAT before you issue tax invoices with it. Orders already open keep the rate they started with.</p>
+          </>
         )}
       </Drawer>
 

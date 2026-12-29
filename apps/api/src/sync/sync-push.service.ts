@@ -283,7 +283,11 @@ export class SyncPushService {
       // e.g. a tax category this pack does not know: keep the sale, flag it.
       return { taxCheck: TaxCheck.Mismatch, detail: null };
     }
-    const same = r.netMinor === order.netMinor && r.taxMinor === order.taxMinor && r.totalMinor === order.totalMinor;
+    const same =
+      r.netMinor === order.netMinor &&
+      r.taxMinor === order.taxMinor &&
+      r.totalMinor === order.totalMinor &&
+      (r.serviceCharge?.totalMinor ?? 0) === (order.serviceCharge?.totalMinor ?? 0);
     return same
       ? { taxCheck: TaxCheck.Ok, detail: null }
       : { taxCheck: TaxCheck.Mismatch, detail: { netMinor: r.netMinor, taxMinor: r.taxMinor, totalMinor: r.totalMinor } };

@@ -242,6 +242,8 @@ export interface IncomingOrder {
   note: string | null;
   lines: { productId: string; variantId: string | null; modifierIds: string[]; quantity: number; note: string | null; name: string; variantName: string | null; modifiers: string[]; totalMinor: number }[];
   totalMinor: number;
+  /** Service charge in the total. Missing from older clouds. */
+  serviceChargeMinor?: number;
   placedAt: string;
   missed: boolean;
   /** Ordered for later (online): when to have it ready. */

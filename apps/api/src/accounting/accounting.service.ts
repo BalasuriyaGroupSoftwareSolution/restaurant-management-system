@@ -16,6 +16,7 @@ const MAX_DAYS = 92;
 /** The accounts every restaurant has, with suggested codes it can change. */
 export const BASE_ACCOUNTS: { key: string; code: string; name: string; help: string }[] = [
   { key: 'SALES', code: '4000', name: 'Food and drink sales', help: 'Sales without VAT' },
+  { key: 'SERVICE_CHARGE', code: '4010', name: 'Service charge', help: 'Service charge on bills, without VAT' },
   { key: 'VAT_OUTPUT', code: '2200', name: 'VAT payable', help: 'VAT charged on sales' },
   { key: 'ROUNDING', code: '4090', name: 'Rounding and over-payments', help: 'Small differences between what was charged and what was paid' },
   { key: 'CASH', code: '1000', name: 'Cash in tills', help: 'Cash taken' },
@@ -126,12 +127,13 @@ export class AccountingService {
       where: { tenantId: ctx.tenantId, branchId: In(ids), status: 'PAID', businessDate: Between(from, to) },
       select: { id: true, branchId: true, businessDate: true, netMinor: true, taxMinor: true, totalMinor: true, snapshot: true },
     });
-    const sales = new Map<string, { date: string; branch: string; orders: number; net: number; tax: number; total: number; cash: number; card: number; voucher: number }>();
+    const sales = new Map<string, { date: string; branch: string; orders: number; net: number; service: number; tax: number; total: number; cash: number; card: number; voucher: number }>();
     for (const o of orders) {
       const k = `${o.businessDate}|${o.branchId}`;
-      const s = sales.get(k) ?? { date: o.businessDate, branch: o.branchId, orders: 0, net: 0, tax: 0, total: 0, cash: 0, card: 0, voucher: 0 };
+      const s = sales.get(k) ?? { date: o.businessDate, branch: o.branchId, orders: 0, net: 0, service: 0, tax: 0, total: 0, cash: 0, card: 0, voucher: 0 };
       s.orders++;
       s.net += o.netMinor;
+      s.service += o.snapshot.serviceCharge?.netMinor ?? 0;
       s.tax += o.taxMinor;
       s.total += o.totalMinor;
       for (const p of o.snapshot.payments ?? []) {
@@ -150,7 +152,8 @@ export class AccountingService {
         ['CASH', s.cash, 0],
         ['CARD_CLEARING', s.card, 0],
         ['VOUCHER_LIABILITY', s.voucher, 0],
-        ['SALES', 0, s.net],
+        ['SALES', 0, s.net - s.service],
+        ['SERVICE_CHARGE', 0, s.service],
         ['VAT_OUTPUT', 0, s.tax],
         ['ROUNDING', 0, rounding],
       ]);

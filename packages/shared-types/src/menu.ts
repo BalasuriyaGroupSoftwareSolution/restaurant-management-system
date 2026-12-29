@@ -3,6 +3,7 @@
  * function that turns it into what a branch sells. The API and the POS both
  * use resolveBranchMenu, so a till offline shows exactly what the dashboard shows.
  */
+import type { ServiceChargeSettings } from './orders.js';
 
 /** Product rows carry this for "the product itself" in branch settings. */
 export const PRODUCT_ITSELF = '-';
@@ -294,6 +295,8 @@ export interface SyncPullResponse {
     taxPackVersion: string;
     /** What the till prints at the top of a receipt (Stage 8). */
     receiptHeader: ReceiptHeader;
+    /** The branch's service charge. Missing from older clouds (= none). */
+    serviceCharge?: ServiceChargeSettings;
   };
   serverTime: string;
 }

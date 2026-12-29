@@ -1,3 +1,5 @@
+import type { OrderChannel } from '@dineflow/shared-types';
+
 export interface Membership {
   tenant: { id: string; name: string; currencyCode: string };
   role: string;
@@ -8,6 +10,9 @@ export interface Branch {
   id: string;
   name: string;
   code: string;
+  /** 1000 = 10%; 0 = none. */
+  serviceChargeBp: number;
+  serviceChargeChannels: OrderChannel[];
 }
 
 export interface Category {

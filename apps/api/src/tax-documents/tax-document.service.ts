@@ -358,7 +358,7 @@ export class TaxDocumentService {
   private lines(pack: CountryTaxPack, order: SalesOrderEntity): TaxDocumentLine[] {
     const calc = calculateOrder(pack, orderTaxInput(order.snapshot) as OrderInput);
     const byId = new Map(order.snapshot.lines.map((l) => [l.id, l]));
-    return calc.lines.map((r) => {
+    const items = calc.lines.map((r) => {
       const l = byId.get(r.id)!;
       return {
         description: [l.name, l.variantName, ...l.modifiers.map((x) => `+ ${x.name}`)].filter(Boolean).join(', '),
@@ -371,6 +371,18 @@ export class TaxDocumentService {
         taxCategory: r.taxCategory,
       };
     });
+    // The service charge has its own line (one per tax rate), so the document adds up to the bill.
+    const charge = (calc.serviceCharge?.parts ?? []).map((p) => ({
+      description: `Service charge ${calc.serviceCharge!.basisPoints / 100}%`,
+      quantity: 1,
+      unitCode: 'EACH',
+      netMinor: p.netMinor,
+      taxMinor: p.taxMinor,
+      totalMinor: p.totalMinor,
+      rateBasisPoints: p.rateBasisPoints,
+      taxCategory: p.taxCategory,
+    }));
+    return [...items, ...charge];
   }
 
   /** Invoices of the sale that no credit note cancels. */

@@ -85,6 +85,7 @@ export class SyncService {
         timeZone: tenant.timeZone,
         taxPackVersion: TAX_PACKS.get(tenant.countryCode)?.version ?? 'none',
         receiptHeader: { businessName: tenant.name, branchName: branch.name, address: branch.address, phone: branch.phone },
+        serviceCharge: { basisPoints: branch.serviceChargeBp, channels: branch.serviceChargeChannels },
       },
       serverTime: new Date().toISOString(),
     };

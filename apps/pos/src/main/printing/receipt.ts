@@ -81,6 +81,8 @@ export function receiptDoc(order: PosOrder, o: ReceiptOptions): PrintDoc {
   const orderDiscount = order.discountMinor - manualLines - promotions.reduce((s, a) => s + a.discountMinor, 0) - points;
   if (orderDiscount > 0) parts.push({ kind: 'row', left: 'Discount', right: `-${money(orderDiscount)}` });
   if (promotions.length) parts.push({ kind: 'row', left: 'You saved', right: money(order.discountMinor) });
+  const service = order.serviceCharge;
+  if (service && service.totalMinor > 0) parts.push({ kind: 'row', left: `Service charge ${service.basisPoints / 100}%`, right: money(service.totalMinor) });
   parts.push({ kind: 'row', left: `TOTAL ${o.currencyCode} (incl. ${o.taxName})`, right: money(order.totalMinor), bold: true });
   for (const p of order.payments.filter((x) => x.status === 'APPROVED')) {
     const label = p.amountMinor < 0 ? `Refund ${METHOD_TEXT[p.method]}` : METHOD_TEXT[p.method];
@@ -120,6 +122,7 @@ export function shiftDoc(shift: PosShift, o: { header: ReceiptHeader; currencyCo
     { kind: 'row', left: 'Orders paid', right: String(t.orders) },
     { kind: 'row', left: `Sales ${o.currencyCode}`, right: money(t.salesMinor), bold: true },
     { kind: 'row', left: 'Of which tax', right: money(t.taxMinor) },
+    ...(t.serviceChargeMinor ? ([{ kind: 'row', left: 'Of which service charge', right: money(t.serviceChargeMinor) }] as DocPart[]) : []),
     { kind: 'row', left: 'Discounts given', right: money(t.discountMinor) },
     { kind: 'row', left: 'Refunds', right: money(t.refundsMinor) },
     { kind: 'row', left: 'Voided orders', right: String(t.voidedOrders) },

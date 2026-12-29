@@ -8,6 +8,7 @@ interface Tracked {
   channel: 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY';
   placedAt: string;
   totalMinor: number;
+  serviceChargeMinor?: number;
   deliveryFeeMinor: number;
   lines: { name: string; variantName: string | null; modifiers: string[]; quantity: number; totalMinor: number }[];
   stage: 'SCHEDULED' | 'WAITING' | 'DECLINED' | 'PREPARING' | 'READY' | 'ON_THE_WAY' | 'COMPLETED' | 'MISSED';
@@ -93,6 +94,12 @@ export const TrackPage = () => {
                 </li>
               ))}
             </ul>
+            {!!order.serviceChargeMinor && (
+              <p className="ord-total">
+                <span>Service charge</span>
+                <strong>{money('', order.serviceChargeMinor).trim()}</strong>
+              </p>
+            )}
             <p className="ord-total">
               <span>Total{order.deliveryFeeMinor ? ' with delivery' : ''}</span>
               <strong>{money('', order.totalMinor + order.deliveryFeeMinor).trim()}</strong>
