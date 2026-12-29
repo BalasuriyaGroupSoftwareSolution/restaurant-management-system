@@ -1,0 +1,16 @@
+.billing-payhere-form {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+
+  .ui-check,
+  .billing-payhere-actions {
+    grid-column: 1 / -1;
+  }
+}
+
+.billing-payhere-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}

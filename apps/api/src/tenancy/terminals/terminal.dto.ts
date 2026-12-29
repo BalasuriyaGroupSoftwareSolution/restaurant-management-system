@@ -36,6 +36,11 @@ export class PairTerminalDto {
   deviceLabel?: string;
 }
 
+export class TerminalStaffSignInDto {
+  @Matches(/^\d{4,8}$/, { message: 'PIN must contain 4 to 8 digits' })
+  pin!: string;
+}
+
 export class DeactivateTerminalDto {
   @IsOptional()
   @IsString()

@@ -117,7 +117,8 @@ runE2e('Reservations (e2e)', () => {
     expect(second.reference).not.toBe(first.reference);
     // Both tables are taken at 18:00 now (the smallest that fits went first).
     const day = (await api().get(`/branches/${branchId}/reservations?date=${tomorrow}`).set(as(owner, tenantId)).expect(200)).body;
-    expect(day.reservations.filter((r: { source: string }) => r.source === 'ONLINE').map((r: { tables: string[] }) => r.tables)).toEqual([['1'], ['2']]);
+    const onlineTables = day.reservations.filter((r: { source: string }) => r.source === 'ONLINE').map((r: { tables: string[] }) => r.tables).sort((a: string[], b: string[]) => a[0]!.localeCompare(b[0]!));
+    expect(onlineTables).toEqual([['1'], ['2']]);
     expect((await api().get(`${pub}/slots?date=${tomorrow}&party=2`).expect(200)).body).toEqual([]);
     await api().post(pub).send({ ...guest, guestPhone: '+94 77 999 0002', partySize: 2 }).expect(409);
     await api().post(pub).send({ ...guest, time: '18:30', guestPhone: '+94 77 999 0003', partySize: 2 }).expect(409); // 90 minutes overlap

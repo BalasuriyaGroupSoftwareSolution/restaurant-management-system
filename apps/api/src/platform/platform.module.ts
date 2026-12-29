@@ -15,6 +15,7 @@ import { PlatformNotifier } from './platform-notifier.service.js';
 import { BillingService } from './billing.service.js';
 import { PosUpdatesService } from './pos-updates.service.js';
 import { BackupService } from './backup.service.js';
+import { PayHereService } from './payhere.service.js';
 
 /**
  * Stage 13: the platform level. Balasuriya Group staff (platform admins) see
@@ -34,6 +35,7 @@ import { BackupService } from './backup.service.js';
     BillingService,
     PosUpdatesService,
     BackupService,
+    PayHereService,
   ],
   exports: [LifecycleService, BackupService],
 })

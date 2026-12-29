@@ -56,4 +56,21 @@ describe('productionConfigProblems', () => {
   it('needs the dashboard address', () => {
     expect(productionConfigProblems({ ...good, ALLOWED_ORIGINS: '' })).toContain('ALLOWED_ORIGINS is not set (the dashboard address, https://...)');
   });
+
+  it('requires a complete HTTPS PayHere configuration when any provider setting is enabled', () => {
+    const partial = productionConfigProblems({ ...good, PAYHERE_MODE: 'live' });
+    expect(partial).toContain('PAYHERE_MERCHANT_ID is required when PayHere is configured');
+    expect(partial).toContain('PAYHERE_APP_SECRET is required when PayHere is configured');
+    const complete = productionConfigProblems({
+      ...good,
+      PAYHERE_MODE: 'sandbox',
+      PAYHERE_MERCHANT_ID: '123456',
+      PAYHERE_MERCHANT_SECRET: 'merchant-secret',
+      PAYHERE_APP_ID: 'app-id',
+      PAYHERE_APP_SECRET: 'app-secret',
+      PAYHERE_RETURN_URL: 'https://app.dineflow.lk/billing',
+      PAYHERE_CANCEL_URL: 'https://app.dineflow.lk/billing',
+    });
+    expect(complete).toEqual([]);
+  });
 });

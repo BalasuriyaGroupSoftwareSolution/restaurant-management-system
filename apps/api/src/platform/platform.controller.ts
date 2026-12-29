@@ -26,6 +26,7 @@ import { PlatformNotifier } from './platform-notifier.service.js';
 import { PosUpdatesService } from './pos-updates.service.js';
 import { BackupService } from './backup.service.js';
 import type { SubscriptionEntity } from './entities/subscription.entity.js';
+import { PayHereService } from './payhere.service.js';
 
 class UpdatePlanDto extends OmitType(PlanDto, ['code'] as const) {}
 
@@ -46,6 +47,7 @@ export class PlatformController {
     private readonly posUpdates: PosUpdatesService,
     private readonly backups: BackupService,
     private readonly config: ConfigService,
+    private readonly payhere: PayHereService,
   ) {}
 
   /** Who am I here? The website calls this to decide whether to show the Platform menu. */
@@ -93,6 +95,7 @@ export class PlatformController {
   @HttpCode(200)
   @SuperAdminOnly()
   async cancel(@CurrentPlatformActor() actor: PlatformActor, @Param('id') id: string, @Body() dto: ReasonDto) {
+    await this.payhere.cancelForTenant(id);
     return this.tellOwner(await this.subscriptions.cancel(actor, id, dto.reason), 'none');
   }
 
@@ -100,7 +103,7 @@ export class PlatformController {
   @HttpCode(200)
   @SuperAdminOnly()
   changePlan(@CurrentPlatformActor() actor: PlatformActor, @Param('id') id: string, @Body() dto: ChangePlanDto) {
-    return this.subscriptions.changePlan(actor, id, dto);
+    return this.payhere.assertNoActiveSubscription(id).then(() => this.subscriptions.changePlan(actor, id, dto));
   }
 
   @Post('tenants/:id/invoices')

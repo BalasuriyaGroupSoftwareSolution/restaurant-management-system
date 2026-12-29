@@ -1,5 +1,5 @@
-import { Column, Entity } from 'typeorm';
-import type { SubscriptionPaymentMethod } from '@dineflow/shared-types';
+import { Column, Entity, Index } from 'typeorm';
+import { SubscriptionPaymentStatus, type SubscriptionPaymentMethod } from '@dineflow/shared-types';
 import { ID_LENGTH } from '../../base.entity.js';
 import { TenantOwnedEntity } from '../../tenancy/entities/tenant-owned.entity.js';
 import { moneyTransformer } from '../../catalog/entities/money.transformer.js';
@@ -13,6 +13,10 @@ import { moneyTransformer } from '../../catalog/entities/money.transformer.js';
  * never goes through the restaurants' tax engine or RAMIS code.
  */
 @Entity('subscription_payment')
+@Index('UQ_SUBSCRIPTION_PAYHERE_PAYMENT', ['reference'], {
+  unique: true,
+  where: `"method" = 'PAYHERE' AND "reference" IS NOT NULL`,
+})
 export class SubscriptionPaymentEntity extends TenantOwnedEntity {
   @Column({ type: 'varchar', length: ID_LENGTH })
   subscriptionId!: string;
@@ -28,6 +32,12 @@ export class SubscriptionPaymentEntity extends TenantOwnedEntity {
 
   @Column({ type: 'varchar', length: 16 })
   method!: SubscriptionPaymentMethod;
+
+  @Column({ type: 'varchar', length: 80, nullable: true })
+  providerSubscriptionId!: string | null;
+
+  @Column({ type: 'varchar', length: 16, default: SubscriptionPaymentStatus.RECEIVED })
+  status!: SubscriptionPaymentStatus;
 
   /** Bank reference or cheque number. */
   @Column({ type: 'varchar', length: 100, nullable: true })

@@ -40,8 +40,15 @@ export const BillingPeriod = {
 } as const;
 export type BillingPeriod = (typeof BillingPeriod)[keyof typeof BillingPeriod];
 
+export const PayHereSubscriptionState = {
+  ACTIVE: 'ACTIVE',
+  STOPPED: 'STOPPED',
+} as const;
+export type PayHereSubscriptionState = (typeof PayHereSubscriptionState)[keyof typeof PayHereSubscriptionState];
+
 /** How a subscription payment reached Balasuriya Group. Card payments online come in a later stage. */
 export const SubscriptionPaymentMethod = {
+  PAYHERE: 'PAYHERE',
   BANK_TRANSFER: 'BANK_TRANSFER',
   CHEQUE: 'CHEQUE',
   CASH: 'CASH',
@@ -49,12 +56,21 @@ export const SubscriptionPaymentMethod = {
 } as const;
 export type SubscriptionPaymentMethod = (typeof SubscriptionPaymentMethod)[keyof typeof SubscriptionPaymentMethod];
 
+export const SubscriptionPaymentStatus = {
+  RECEIVED: 'RECEIVED',
+  REVIEW_REQUIRED: 'REVIEW_REQUIRED',
+  CHARGEBACK: 'CHARGEBACK',
+} as const;
+export type SubscriptionPaymentStatus = (typeof SubscriptionPaymentStatus)[keyof typeof SubscriptionPaymentStatus];
+
 /** One line in a subscription's log. Every change is logged with who, when and why. */
 export const SubscriptionEventType = {
   STARTED: 'STARTED',
   PLAN_CHANGED: 'PLAN_CHANGED',
   STATUS_CHANGED: 'STATUS_CHANGED',
   PAYMENT_RECORDED: 'PAYMENT_RECORDED',
+  PAYMENT_CHARGEBACK: 'PAYMENT_CHARGEBACK',
+  PAYHERE_CONSENT: 'PAYHERE_CONSENT',
   REMINDER_SENT: 'REMINDER_SENT',
   INVOICE_ISSUED: 'INVOICE_ISSUED',
   INVOICE_VOIDED: 'INVOICE_VOIDED',
@@ -139,6 +155,7 @@ export interface TenantBilling {
     amountMinor: number;
     currencyCode: string;
     method: SubscriptionPaymentMethod;
+    status: SubscriptionPaymentStatus;
     reference: string | null;
     vendorInvoiceNo: string | null;
     invoiceId: string | null;
@@ -147,6 +164,10 @@ export interface TenantBilling {
   }[];
   /** How to pay Balasuriya Group (bank details), from PLATFORM_PAYMENT_INSTRUCTIONS. */
   paymentInstructions: string | null;
+  /** True when a hosted PayHere checkout can be created for an open invoice. */
+  payHereAvailable: boolean;
+  /** Whether this subscription currently has an active PayHere recurring authorization. */
+  hasPayHereSubscription: boolean;
 }
 
 export interface PosUpdateManifest {

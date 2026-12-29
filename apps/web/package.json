@@ -20,9 +20,10 @@
     "typecheck": "tsc -b"
   },
   "dependencies": {
-    "@dineflow/shared-types": "workspace:*",
     "@dineflow/promotion-core": "workspace:*",
+    "@dineflow/shared-types": "workspace:*",
     "@dineflow/tax-core": "workspace:*",
+    "@dineflow/tax-country-lk": "workspace:*",
     "lucide-react": "^1.89.0",
     "react": "^19.2.8",
     "react-dom": "^19.2.8",

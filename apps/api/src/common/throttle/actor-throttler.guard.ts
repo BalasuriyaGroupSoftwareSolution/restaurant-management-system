@@ -37,6 +37,8 @@ export const RATE_LIMITS = {
   tillSync: { default: { limit: 300, ttl: MINUTE } },
   /** Till reads of customers, promotions and state. */
   tillRead: { default: { limit: 120, ttl: MINUTE } },
+  /** PIN attempts on one paired till. */
+  pinSignIn: { default: { limit: 12, ttl: MINUTE } },
   /** Till writes of customers. */
   tillWrite: { default: { limit: 60, ttl: MINUTE } },
   /** A person looking up one customer by phone (stops number guessing). */

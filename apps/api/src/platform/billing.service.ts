@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { DataSource } from 'typeorm';
-import type { PlanSummary, SubscriptionInvoiceSummary, TenantBilling } from '@dineflow/shared-types';
+import { PayHereSubscriptionState, type PlanSummary, type SubscriptionInvoiceSummary, type TenantBilling } from '@dineflow/shared-types';
 import { TenantEntity } from '../tenancy/entities/tenant.entity.js';
 import { PlanLimitsService } from './plan-limits.service.js';
 import { SubscriptionEntity } from './entities/subscription.entity.js';
@@ -8,6 +8,7 @@ import { SubscriptionPaymentEntity } from './entities/subscription-payment.entit
 import { SubscriptionInvoiceEntity } from './entities/subscription-invoice.entity.js';
 import type { PlanEntity } from './entities/plan.entity.js';
 import { SubscriptionService } from './subscription.service.js';
+import { PayHereService } from './payhere.service.js';
 
 const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
 
@@ -56,6 +57,7 @@ export class BillingService {
     private readonly dataSource: DataSource,
     private readonly limits: PlanLimitsService,
     private readonly subscriptions: SubscriptionService,
+    private readonly payhere: PayHereService,
   ) {}
 
   async forTenant(tenantId: string, withPayments: boolean): Promise<TenantBilling> {
@@ -87,6 +89,7 @@ export class BillingService {
         amountMinor: p.amountMinor,
         currencyCode: p.currencyCode,
         method: p.method,
+        status: p.status,
         reference: p.reference,
         vendorInvoiceNo: p.vendorInvoiceNo,
         invoiceId: p.invoiceId,
@@ -94,6 +97,8 @@ export class BillingService {
         periodEnd: p.periodEnd.toISOString(),
       })),
       paymentInstructions: withPayments ? this.subscriptions.settings().paymentInstructions : null,
+      payHereAvailable: withPayments && this.payhere.isConfigured(),
+      hasPayHereSubscription: sub?.payhereSubscriptionState === PayHereSubscriptionState.ACTIVE,
     };
   }
 }

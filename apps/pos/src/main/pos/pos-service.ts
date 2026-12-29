@@ -277,20 +277,24 @@ export class PosService {
    */
   async issueTaxInvoice(orderId: string): Promise<InvoiceOutcome & { printed: boolean; printMessage: string | null }> {
     const waitMs = this.options.invoiceWaitMs ?? 10_000;
-    const outcome = await Promise.race([
-      this.fetchTaxDocuments(orderId, waitMs),
-      new Promise<InvoiceOutcome>((resolve) =>
-        setTimeout(
-          () =>
-            resolve({
-              status: 'WAITING',
-              problem: 'DineFlow Cloud did not answer in time',
-              documents: this.localDocuments(orderId),
-            }),
-          waitMs + 2_000,
-        ),
-      ),
-    ]);
+    let timeoutHandle: ReturnType<typeof setTimeout> | null = null;
+    const timeout = new Promise<InvoiceOutcome>((resolve) => {
+      timeoutHandle = setTimeout(
+        () =>
+          resolve({
+            status: 'WAITING',
+            problem: 'DineFlow Cloud did not answer in time',
+            documents: this.localDocuments(orderId),
+          }),
+        waitMs + 2_000,
+      );
+    });
+    let outcome: InvoiceOutcome;
+    try {
+      outcome = await Promise.race([this.fetchTaxDocuments(orderId, waitMs), timeout]);
+    } finally {
+      if (timeoutHandle !== null) clearTimeout(timeoutHandle);
+    }
     const doc = outcome.documents.find((d) => d.type !== 'CREDIT_NOTE' && d.printCount === 0);
     if (!doc) return { ...outcome, printed: false, printMessage: null };
     const printed = await this.printTaxDocument(doc.id);
