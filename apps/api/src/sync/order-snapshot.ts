@@ -73,6 +73,11 @@ export function orderSnapshotProblem(p: unknown, aggregateId: string): string | 
       return 'loyalty.amountMinor';
     }
   }
+  if (o.serviceCharge !== undefined && o.serviceCharge !== null) {
+    const sc = o.serviceCharge as Record<string, unknown>;
+    if (typeof sc !== 'object' || !isInt(sc.basisPoints)) return 'serviceCharge';
+    for (const k of ['netMinor', 'taxMinor', 'totalMinor']) if (!isInt(sc[k])) return `serviceCharge.${k}`;
+  }
   // Payments arrive from Stage 8 tills; older tills do not send them.
   if (o.payments !== undefined) {
     if (!Array.isArray(o.payments) || o.payments.length > 50) return 'payments';

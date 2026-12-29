@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { clearFailed, enqueue, failed, flush, isOffline, newClientRef, queued, registerOfflineCache, type Failed } from './offline-outbox';
 import { Basket, MenuPicker } from './menu-basket';
-import { basketTotal, money, orderApi, readDeviceToken, toChoices, type BasketLine, type PublicMenu } from './ordering-api';
+import type { ServiceChargeSettings } from '@dineflow/shared-types';
+import { basketServiceCharge, basketTotal, money, orderApi, readDeviceToken, toChoices, type BasketLine, type PublicMenu } from './ordering-api';
 import './Ordering.scss';
 
 interface DeviceInfo {
@@ -11,6 +12,7 @@ interface DeviceInfo {
   branch: string;
   currencyCode: string;
   staff: { id: string; name: string }[];
+  serviceCharge?: ServiceChargeSettings;
   menu: PublicMenu;
 }
 interface Sent {
@@ -198,6 +200,8 @@ export const WaiterPage = () => {
     }
   };
 
+  const items = basketTotal(lines);
+  const service = basketServiceCharge(info.serviceCharge, 'DINE_IN', items);
   return (
     <div className="ord-page">
       <header className="ord-head">
@@ -234,10 +238,16 @@ export const WaiterPage = () => {
             <input maxLength={40} value={table} onChange={(e) => setTable(e.target.value)} placeholder="For example: 4" />
           </label>
           <Basket currency={cur} lines={lines} onChange={setLines} />
+          {service > 0 && (
+            <p className="ord-total">
+              <span>Service charge {info.serviceCharge!.basisPoints / 100}%</span>
+              <strong>{money(cur, service)}</strong>
+            </p>
+          )}
           {lines.length > 0 && (
             <p className="ord-total">
               <span>Total</span>
-              <strong>{money(cur, basketTotal(lines))}</strong>
+              <strong>{money(cur, items + service)}</strong>
             </p>
           )}
           <label>

@@ -76,6 +76,8 @@ export class SettingsDto {
 export class VoucherCheckDto {
   @IsString() @MaxLength(40) code!: string;
   @IsArray() @ArrayMaxSize(50) @ValidateNested({ each: true }) @Type(() => LineChoiceDto) lines!: LineChoiceDto[];
+  /** For the service charge in the bill the voucher pays. */
+  @IsOptional() @IsIn(['DINE_IN', 'TAKEAWAY', 'DELIVERY']) channel?: 'DINE_IN' | 'TAKEAWAY' | 'DELIVERY';
 }
 export class CodeRequestDto {
   @IsEmail() @MaxLength(254) email!: string;

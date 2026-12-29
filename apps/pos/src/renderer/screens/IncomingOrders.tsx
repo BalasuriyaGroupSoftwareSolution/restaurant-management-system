@@ -113,6 +113,12 @@ export function IncomingOrders({ canTake, onTaken }: { canTake: boolean; onTaken
                       </li>
                     ))}
                   </ul>
+                  {!!o.serviceChargeMinor && (
+                    <p className="flex text-sm text-gray-600">
+                      <span className="flex-1">Service charge</span>
+                      <span>{money(o.serviceChargeMinor)}</span>
+                    </p>
+                  )}
                   {o.note && <p className="mt-1 text-sm text-amber-800">{o.note}</p>}
                   {o.scheduledFor && <p className="mt-1 text-sm font-semibold text-blue-800">For {new Date(o.scheduledFor).toLocaleString([], { weekday: 'short', hour: '2-digit', minute: '2-digit' })}</p>}
                   {o.voucherCode && <p className="mt-1 text-sm text-emerald-800">Voucher {o.voucherCode}: apply it when taking payment</p>}

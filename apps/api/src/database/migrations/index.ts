@@ -51,6 +51,7 @@ import { DeviceOrderClientRef1797560000000 } from './1797560000000-DeviceOrderCl
 import { MarketInsights1797570000000 } from './1797570000000-MarketInsights.js';
 import { TerminalStaffPinLockouts1797580000000 } from './1797580000000-TerminalStaffPinLockouts.js';
 import { AddPayHereSubscriptions1797590000000 } from './1797590000000-AddPayHereSubscriptions.js';
+import { AddServiceCharge1797600000000 } from './1797600000000-AddServiceCharge.js';
 
 /**
  * Every migration, oldest first. When you generate a migration, add it here.
@@ -111,4 +112,5 @@ export const MIGRATIONS = [
   MarketInsights1797570000000,
   TerminalStaffPinLockouts1797580000000,
   AddPayHereSubscriptions1797590000000,
+  AddServiceCharge1797600000000,
 ];

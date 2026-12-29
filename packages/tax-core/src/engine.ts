@@ -26,9 +26,18 @@ export interface OrderInput {
   lines: OrderLineInput[];
   /** Spread over the lines in proportion to their amounts after line discounts. */
   orderDiscount?: OrderDiscount;
+  /**
+   * Service charge on the items after every discount, in basis points
+   * (1000 = 10%). 0 or missing = no service charge. It is worked out on prices
+   * as they are on the menu, so on tax-inclusive prices it includes its tax.
+   */
+  serviceChargeBasisPoints?: number;
   /** Date of supply, YYYY-MM-DD in the country's time zone. Chooses the rate. */
   date: string;
 }
+
+/** Highest service charge accepted, so a typing mistake (100 for 10) is caught. */
+export const MAX_SERVICE_CHARGE_BP = 3_000;
 
 export interface LineResult {
   id: string;
@@ -53,8 +62,27 @@ export interface TaxBreakdown {
   taxMinor: number;
 }
 
+/** The part of the service charge taxed at one rate. */
+export interface ServiceChargePart {
+  taxCategory: TaxCategory;
+  rateBasisPoints: number | null;
+  netMinor: number;
+  taxMinor: number;
+  totalMinor: number;
+}
+
+export interface ServiceChargeResult {
+  basisPoints: number;
+  netMinor: number;
+  taxMinor: number;
+  totalMinor: number;
+  parts: ServiceChargePart[];
+}
+
 export interface OrderResult {
   lines: LineResult[];
+  /** null when there is none. Not in `lines`, but in the breakdown and the totals. */
+  serviceCharge: ServiceChargeResult | null;
   breakdown: TaxBreakdown[];
   discountMinor: number;
   netMinor: number;
@@ -96,6 +124,57 @@ export function allocate(total: number, weights: readonly (number | bigint)[]): 
   return parts.map(Number);
 }
 
+/** One amount to tax: an item line, or a part of the service charge. */
+interface Amount {
+  line: OrderLineInput;
+  gross: number;
+  lineDiscount: number;
+  orderShare: number;
+  /** After discounts, in the line's price mode. */
+  amount: number;
+  rate: number | null;
+}
+
+function serviceChargeAmounts(pack: CountryTaxPack, input: OrderInput, items: Amount[]): Amount[] {
+  const bp = input.serviceChargeBasisPoints ?? 0;
+  if (!Number.isInteger(bp) || bp < 0 || bp > MAX_SERVICE_CHARGE_BP) throw new Error(`Service charge must be 0-${MAX_SERVICE_CHARGE_BP / 100}%`);
+  if (bp === 0) return [];
+  const rule = pack.serviceCharge;
+  if (!rule) throw new Error(`${pack.countryCode} pack ${pack.version} has no rule for a service charge`);
+  const bases = new Map<string, { taxCategory: TaxCategory; priceMode: PriceMode; base: number }>();
+  for (const a of items) {
+    const taxCategory = rule.tax === 'AS_ITEMS' ? a.line.taxCategory : rule.tax;
+    const key = `${taxCategory}|${a.line.priceMode}`;
+    const b = bases.get(key) ?? { taxCategory, priceMode: a.line.priceMode, base: 0 };
+    b.base += a.amount;
+    bases.set(key, b);
+  }
+  const out: Amount[] = [];
+  for (const { taxCategory, priceMode, base } of bases.values()) {
+    const amount = Number(divHalfUp(B(base) * B(bp), 10_000n));
+    if (amount === 0) continue;
+    const rate = pack.untaxedCategories.includes(taxCategory) ? null : rateOn(pack, taxCategory, input.date).rateBasisPoints;
+    out.push({ line: { id: `service-charge|${taxCategory}|${priceMode}`, quantity: 1, unitPriceMinor: amount, priceMode, taxCategory }, gross: amount, lineDiscount: 0, orderShare: 0, amount, rate });
+  }
+  return out;
+}
+
+function serviceChargeResult(basisPoints: number, amounts: LineResult[]): ServiceChargeResult | null {
+  if (amounts.length === 0) return null;
+  const parts = new Map<string, ServiceChargePart>();
+  const all = { netMinor: 0, taxMinor: 0, totalMinor: 0 };
+  for (const a of amounts) {
+    // Inclusive and exclusive prices at the same rate become one part.
+    const p = parts.get(a.taxCategory) ?? { taxCategory: a.taxCategory, rateBasisPoints: a.rateBasisPoints, netMinor: 0, taxMinor: 0, totalMinor: 0 };
+    for (const k of ['netMinor', 'taxMinor', 'totalMinor'] as const) {
+      p[k] += a[k];
+      all[k] += a[k];
+    }
+    parts.set(a.taxCategory, p);
+  }
+  return { basisPoints, ...all, parts: [...parts.values()] };
+}
+
 export function calculateOrder(pack: CountryTaxPack, input: OrderInput): OrderResult {
   // 1. Line amounts after line discounts.
   const prepared = input.lines.map((line) => {
@@ -125,15 +204,19 @@ export function calculateOrder(pack: CountryTaxPack, input: OrderInput): OrderRe
     orderDiscount = d.amountMinor;
   }
   const shares = allocate(orderDiscount, prepared.map((p) => p.afterLine));
-  const amounts = prepared.map((p, i) => ({ ...p, orderShare: shares[i]!, amount: p.afterLine - shares[i]! }));
+  const itemAmounts = prepared.map((p, i) => ({ ...p, orderShare: shares[i]!, amount: p.afterLine - shares[i]! }));
 
-  // 3. Tax per (category, rate) group, worked out exactly on the group's total and rounded once.
-  const groups = new Map<string, typeof amounts>();
+  // 3. Service charge, one amount per (tax category, price mode) of the items, taxed with them below.
+  const chargeAmounts = serviceChargeAmounts(pack, input, itemAmounts);
+  const amounts = [...itemAmounts, ...chargeAmounts];
+
+  // 4. Tax per (category, rate) group, worked out exactly on the group's total and rounded once.
+  const groups = new Map<string, Amount[]>();
   for (const a of amounts) {
     const key = `${a.line.taxCategory}|${a.rate ?? 'none'}`;
     groups.set(key, [...(groups.get(key) ?? []), a]);
   }
-  const taxByLine = new Map<string, number>();
+  const taxOf = new Map<Amount, number>();
   const breakdown: TaxBreakdown[] = [];
   for (const members of groups.values()) {
     const rate = members[0]!.rate;
@@ -157,13 +240,13 @@ export function calculateOrder(pack: CountryTaxPack, input: OrderInput): OrderRe
         : B(m.amount) * B(rate) * 100n;
     });
     const lineTaxes = allocate(groupTax, weights);
-    members.forEach((m, i) => taxByLine.set(m.line.id, lineTaxes[i]!));
+    members.forEach((m, i) => taxOf.set(m, lineTaxes[i]!));
     const net = members.reduce((s, m, i) => s + (m.line.priceMode === PriceMode.INCLUSIVE ? m.amount - lineTaxes[i]! : m.amount), 0);
     breakdown.push({ taxCategory: category, rateBasisPoints: rate, netMinor: net, taxMinor: groupTax });
   }
 
-  const lines: LineResult[] = amounts.map((a) => {
-    const tax = taxByLine.get(a.line.id) ?? 0;
+  const toResult = (a: Amount): LineResult => {
+    const tax = taxOf.get(a) ?? 0;
     const inclusive = a.line.priceMode === PriceMode.INCLUSIVE;
     return {
       id: a.line.id,
@@ -176,16 +259,19 @@ export function calculateOrder(pack: CountryTaxPack, input: OrderInput): OrderRe
       rateBasisPoints: a.rate,
       taxCategory: a.line.taxCategory,
     };
-  });
+  };
+  const lines = itemAmounts.map(toResult);
+  const serviceCharge = serviceChargeResult(input.serviceChargeBasisPoints ?? 0, chargeAmounts.map(toResult));
 
   const sum = (f: (l: LineResult) => number) => lines.reduce((s, l) => s + f(l), 0);
   return {
     lines,
+    serviceCharge,
     breakdown: breakdown.sort((a, b) => a.taxCategory.localeCompare(b.taxCategory) || (a.rateBasisPoints ?? -1) - (b.rateBasisPoints ?? -1)),
     discountMinor: sum((l) => l.lineDiscountMinor + l.orderDiscountMinor),
-    netMinor: sum((l) => l.netMinor),
-    taxMinor: sum((l) => l.taxMinor),
-    totalMinor: sum((l) => l.totalMinor),
+    netMinor: sum((l) => l.netMinor) + (serviceCharge?.netMinor ?? 0),
+    taxMinor: sum((l) => l.taxMinor) + (serviceCharge?.taxMinor ?? 0),
+    totalMinor: sum((l) => l.totalMinor) + (serviceCharge?.totalMinor ?? 0),
     packVersion: pack.version,
   };
 }

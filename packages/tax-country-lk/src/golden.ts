@@ -16,6 +16,8 @@ export interface GoldenCase {
     totalMinor: number;
     discountMinor: number;
     lineTaxMinor?: number[];
+    /** Service charge with its tax. */
+    serviceChargeMinor?: number;
   };
   expectError?: RegExp;
 }
@@ -99,6 +101,42 @@ export const LK_GOLDEN_CASES: readonly GoldenCase[] = [
     expected: { netMinor: 25, taxMinor: 5, totalMinor: 30, discountMinor: 0 },
   },
   {
+    name: 'Service charge 10% on a VAT-inclusive price',
+    why: '1,180.00 incl. + 10% = 118.00 incl.; 1,298.00 to pay; tax = 1,298 x 18/118 = 198.00',
+    input: { date: DATE, serviceChargeBasisPoints: 1000, lines: [line('a', 118000)] },
+    expected: { netMinor: 110000, taxMinor: 19800, totalMinor: 129800, discountMinor: 0, lineTaxMinor: [18000], serviceChargeMinor: 11800 },
+  },
+  {
+    name: 'Service charge 10% on a VAT-exclusive price',
+    why: '1,000.00 + 100.00 service = 1,100.00; tax 198.00; total 1,298.00, the same as the inclusive case. The charge with its tax is 118.00',
+    input: { date: DATE, serviceChargeBasisPoints: 1000, lines: [line('a', 100000, 'EXCLUSIVE')] },
+    expected: { netMinor: 110000, taxMinor: 19800, totalMinor: 129800, discountMinor: 0, serviceChargeMinor: 11800 },
+  },
+  {
+    name: 'Service charge is worked out after the discount',
+    why: '1,000.00 incl. less 10% = 900.00; service 90.00; 990.00 to pay; tax = 990 x 18/118 = 151.0169 -> 151.02',
+    input: { date: DATE, serviceChargeBasisPoints: 1000, lines: [line('a', 100000)], orderDiscount: { type: 'PERCENT', basisPoints: 1000 } },
+    expected: { netMinor: 83898, taxMinor: 15102, totalMinor: 99000, discountMinor: 10000, serviceChargeMinor: 9000 },
+  },
+  {
+    name: 'Service charge follows the VAT of the items',
+    why: '1,180.00 standard + 300.00 exempt, 5%: 59.00 with VAT + 15.00 without; tax = (1,180 + 59) x 18/118 = 189.00; total 1,554.00',
+    input: { date: DATE, serviceChargeBasisPoints: 500, lines: [line('a', 118000), line('b', 30000, 'INCLUSIVE', { taxCategory: 'EXEMPT' })] },
+    expected: { netMinor: 136500, taxMinor: 18900, totalMinor: 155400, discountMinor: 0, serviceChargeMinor: 7400 },
+  },
+  {
+    name: 'Service charge of 0% changes nothing',
+    why: 'The same as the first case: 1,180.00 to pay, 180.00 tax',
+    input: { date: DATE, serviceChargeBasisPoints: 0, lines: [line('a', 118000)] },
+    expected: { netMinor: 100000, taxMinor: 18000, totalMinor: 118000, discountMinor: 0, serviceChargeMinor: 0 },
+  },
+  {
+    name: 'Service charge above 30% is refused',
+    why: 'Far above any usual rate, so it is a typing mistake (100 for 10)',
+    input: { date: DATE, serviceChargeBasisPoints: 10000, lines: [line('a', 118000)] },
+    expectError: /Service charge must be 0-30%/,
+  },
+  {
     name: 'No rate before the pack starts',
     why: 'The pack has no STANDARD rate before 1 Jan 2024; the engine refuses rather than using 0%',
     input: { date: '2023-12-31', lines: [line('a', 10000)] },
@@ -124,5 +162,6 @@ export function runGoldenCase(pack: CountryTaxPack, c: GoldenCase): { actual: un
   const e = c.expected!;
   const actual: Record<string, unknown> = { netMinor: r.netMinor, taxMinor: r.taxMinor, totalMinor: r.totalMinor, discountMinor: r.discountMinor };
   if (e.lineTaxMinor) actual.lineTaxMinor = r.lines.map((l) => l.taxMinor);
+  if (e.serviceChargeMinor !== undefined) actual.serviceChargeMinor = r.serviceCharge?.totalMinor ?? 0;
   return { actual, expected: e };
 }

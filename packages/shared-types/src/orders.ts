@@ -149,6 +149,29 @@ export interface PosOrder {
   loyalty?: OrderLoyaltyRedemption | null;
   /** Vouchers used on this order (voucher module). Missing on orders from older tills. */
   vouchers?: OrderVoucherUse[] | null;
+  /** The service charge on this order. null or missing = none (also on orders from older tills). */
+  serviceCharge?: OrderServiceCharge | null;
+}
+
+/** A service charge as the tax engine worked it out. Its amounts are part of the order's totals. */
+export interface OrderServiceCharge {
+  /** The branch's rate when the order was opened (1000 = 10%). */
+  basisPoints: number;
+  netMinor: number;
+  taxMinor: number;
+  totalMinor: number;
+}
+
+/** A branch's service charge: the rate, and the kinds of order it is added to. */
+export interface ServiceChargeSettings {
+  /** 1000 = 10%; 0 = no service charge. */
+  basisPoints: number;
+  channels: OrderChannel[];
+}
+
+/** Rate for a kind of order; 0 when the branch does not charge it (or the cloud is older and sent no setting). */
+export function serviceChargeRate(settings: ServiceChargeSettings | null | undefined, channel: OrderChannel): number {
+  return settings && settings.channels.includes(channel) ? settings.basisPoints : 0;
 }
 
 /**
@@ -324,6 +347,8 @@ export interface ShiftTotals {
   salesMinor: number;
   taxMinor: number;
   discountMinor: number;
+  /** Service charge in the sales above, tax included. Missing on older tills. */
+  serviceChargeMinor?: number;
   voidedOrders: number;
   refundsMinor: number;
   byMethod: Record<PaymentMethod, number>;
@@ -366,7 +391,7 @@ export function orderTaxInput(order: PosOrder) {
     const manual = !d ? 0 : d.type === 'AMOUNT' ? d.amountMinor : Number((BigInt(base) * BigInt(d.basisPoints) + 5000n) / 10000n);
     orderDiscount = { type: 'AMOUNT', amountMinor: Math.min(base, manual + promoOrder) };
   }
-  return { date: order.businessDate, orderDiscount, lines };
+  return { date: order.businessDate, orderDiscount, lines, serviceChargeBasisPoints: order.serviceCharge?.basisPoints ?? 0 };
 }
 
 /** A room or area of a branch with its tables, as a till draws it (tables module). Positions are grid cells. */

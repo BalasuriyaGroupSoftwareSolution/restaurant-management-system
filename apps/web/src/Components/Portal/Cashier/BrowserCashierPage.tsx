@@ -17,7 +17,7 @@ import {
   amountInputToMinor,
   branchDate,
   CASHIER_TAX_PACK,
-  cartTotal,
+  cartTotals,
   closeBrowserShift,
   createPaidOrder,
   money,
@@ -363,6 +363,7 @@ export function BrowserCashierPage() {
       shift,
       currencyCode: settings.currencyCode,
       timeZone: settings.timeZone,
+      serviceCharge: settings.serviceCharge,
       lines: cart,
       payment,
     });
@@ -521,7 +522,8 @@ function CashierTill(props: {
   const [pageError, setPageError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const tradingDate = branchDate(props.settings.timeZone);
-  const total = useMemo(() => cartTotal(CASHIER_TAX_PACK, cart, tradingDate), [cart, tradingDate]);
+  const serviceCharge = props.settings.serviceCharge;
+  const { totalMinor: total, serviceChargeMinor } = useMemo(() => cartTotals(CASHIER_TAX_PACK, cart, tradingDate, serviceCharge), [cart, tradingDate, serviceCharge]);
   const currency = props.settings.currencyCode;
   const products = props.menu.products.filter((product) => category === 'all' || product.categoryId === category);
   const canSell = props.settings.countryCode === 'LK' && props.settings.taxPackVersion === CASHIER_TAX_PACK.version && props.sequenceReady;
@@ -611,6 +613,7 @@ function CashierTill(props: {
                   </div>
                 </div>
               ))}
+              {serviceChargeMinor > 0 && <p>Service charge {serviceCharge!.basisPoints / 100}% <span>{money(currency, serviceChargeMinor)}</span></p>}
               <div className="cashier-total"><span>Total</span><strong>{money(currency, total)}</strong></div>
               <button type="button" className="cashier-primary" disabled={!cart.length || !canSell} onClick={() => setPaying(true)}>Pay</button>
             </section>
@@ -643,6 +646,7 @@ function CashierTill(props: {
               <h2>Sale saved</h2>
               <p>{new Date(receipt.paidAt ?? receipt.openedAt).toLocaleString()}</p>
               <ul>{receipt.lines.map((line) => <li key={line.id}>{line.quantity} × {line.name}{line.variantName ? ` ${line.variantName}` : ''} <span>{money(currency, line.totalMinor)}</span></li>)}</ul>
+              {receipt.serviceCharge && receipt.serviceCharge.totalMinor > 0 && <p>Service charge {receipt.serviceCharge.basisPoints / 100}% <span>{money(currency, receipt.serviceCharge.totalMinor)}</span></p>}
               <div className="cashier-total"><span>Total</span><strong>{money(currency, receipt.totalMinor)}</strong></div>
               <div className="cashier-tax-notice">{CASHIER_TAX_PACK.receiptNotice.lines.map((line) => <p key={line}>{line}</p>)}</div>
               <p className="cashier-muted">{props.online ? 'Upload will retry automatically if needed.' : 'This sale is saved on the tablet and will upload when online.'}</p>

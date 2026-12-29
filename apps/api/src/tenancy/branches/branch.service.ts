@@ -49,6 +49,8 @@ export class BranchService {
       phone: dto.phone ?? null,
       timeZone: dto.timeZone ?? null,
       taxProfileId: dto.taxProfileId,
+      serviceChargeBp: dto.serviceChargeBp ?? 0,
+      serviceChargeChannels: dto.serviceChargeChannels ?? ['DINE_IN'],
       active: true,
     });
     try {
@@ -78,6 +80,8 @@ export class BranchService {
       ...(dto.phone !== undefined && { phone: dto.phone }),
       ...(dto.timeZone !== undefined && { timeZone: dto.timeZone }),
       ...(dto.taxProfileId !== undefined && { taxProfileId: dto.taxProfileId }),
+      ...(dto.serviceChargeBp !== undefined && { serviceChargeBp: dto.serviceChargeBp }),
+      ...(dto.serviceChargeChannels !== undefined && { serviceChargeChannels: dto.serviceChargeChannels }),
       ...(dto.active !== undefined && { active: dto.active }),
     });
     return this.repo.save(branch);

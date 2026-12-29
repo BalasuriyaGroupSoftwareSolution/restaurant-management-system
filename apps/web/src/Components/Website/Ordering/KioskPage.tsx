@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Basket, MenuPicker } from './menu-basket';
-import { basketTotal, money, orderApi, readDeviceToken, toChoices, type BasketLine, type PublicMenu } from './ordering-api';
+import type { ServiceChargeSettings } from '@dineflow/shared-types';
+import { basketServiceCharge, basketTotal, money, orderApi, readDeviceToken, toChoices, type BasketLine, type PublicMenu } from './ordering-api';
 import { enqueue, flush, isOffline, newClientRef, queued, registerOfflineCache } from './offline-outbox';
 import './Ordering.scss';
 
@@ -11,6 +12,7 @@ interface DeviceInfo {
   branch: string;
   currencyCode: string;
   vouchers?: boolean;
+  serviceCharge?: ServiceChargeSettings;
   menu: PublicMenu;
 }
 
@@ -115,6 +117,8 @@ export const KioskPage = () => {
   if (!info) return <div className="ord-page ord-kiosk">{error && <p className="ord-warn">{error}</p>}</div>;
   const cur = info.currencyCode;
 
+  const items = basketTotal(lines);
+  const service = basketServiceCharge(info.serviceCharge, channel, items);
   const place = async () => {
     setBusy(true);
     setError(null);
@@ -128,7 +132,7 @@ export const KioskPage = () => {
       if (isOffline(e)) {
         enqueue('kiosk', { clientRef, createdAt: new Date().toISOString(), label: name.trim() || 'Kiosk order', body });
         setWaiting(queued('kiosk').length);
-        setPlaced({ number: clientRef.slice(0, 4).toUpperCase(), totalMinor: basketTotal(lines), offline: true });
+        setPlaced({ number: clientRef.slice(0, 4).toUpperCase(), totalMinor: items + service, offline: true });
         setStep('done');
       } else setError((e as Error).message);
     } finally {
@@ -179,10 +183,16 @@ export const KioskPage = () => {
         <aside className="ord-card ord-side">
           <h2>{channel === 'DINE_IN' ? 'Eat here' : 'Take away'}</h2>
           <Basket currency={cur} lines={lines} onChange={setLines} />
+          {service > 0 && (
+            <p className="ord-total">
+              <span>Service charge {info.serviceCharge!.basisPoints / 100}%</span>
+              <strong>{money(cur, service)}</strong>
+            </p>
+          )}
           {lines.length > 0 && (
             <p className="ord-total">
               <span>Total</span>
-              <strong>{money(cur, basketTotal(lines))}</strong>
+              <strong>{money(cur, items + service)}</strong>
             </p>
           )}
           {step === 'details' && (
@@ -208,7 +218,7 @@ export const KioskPage = () => {
                   className="ord-btn"
                   disabled={!voucher.trim()}
                   onClick={() =>
-                    void orderApi<{ ok: true; campaignName: string; applyMinor: number } | { ok: false; message: string }>('/ordering-device/voucher-check', { method: 'POST', token, body: { code: voucher, lines: toChoices(lines) } })
+                    void orderApi<{ ok: true; campaignName: string; applyMinor: number } | { ok: false; message: string }>('/ordering-device/voucher-check', { method: 'POST', token, body: { code: voucher, lines: toChoices(lines), channel } })
                       .then(setVoucherOk)
                       .catch((e: Error) => setVoucherOk({ ok: false, message: e.message }))
                   }

@@ -112,7 +112,7 @@ export const ReportsPage = () => {
             </div>
           )}
           <StatGrid>
-            <StatCard label="Sales" value={money(report.salesMinor)} hint={`Tax included ${money(report.taxMinor)}`} icon={TrendingUp} />
+            <StatCard label="Sales" value={money(report.salesMinor)} hint={`Tax included ${money(report.taxMinor)}${report.serviceChargeMinor ? ` · service charge ${money(report.serviceChargeMinor)}` : ''}`} icon={TrendingUp} />
             <StatCard label="Paid orders" value={report.orders.paid} hint={`${report.orders.open} still open · ${report.orders.voided} voided`} icon={Receipt} tone="info" />
             <StatCard label="Average order" value={money(report.averageOrderMinor)} hint={`Discounts ${money(report.discountMinor)}`} icon={ReceiptText} tone="success" />
             <StatCard label="Refunds" value={money(report.refundsMinor)} hint={`${report.orders.refunded} orders`} icon={Banknote} tone="warning" />

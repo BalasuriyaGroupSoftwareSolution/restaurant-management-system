@@ -48,6 +48,13 @@ export interface CountryTaxPack {
   /** Categories that carry no tax and need no rate (exempt, out of scope). */
   untaxedCategories: readonly TaxCategory[];
   /**
+   * Tax on a service charge the restaurant adds to the bill. AS_ITEMS: each
+   * part of the charge is taxed like the items it was worked out on; or one
+   * category for the whole charge. A country without this rule cannot add a
+   * service charge. `note` says where the rule comes from.
+   */
+  serviceCharge?: { tax: 'AS_ITEMS' | TaxCategory; note: string };
+  /**
    * How tax is rounded to the currency's minor unit. TOTAL_PER_RATE = tax is
    * worked out exactly on the total of each rate and rounded once (half up);
    * line amounts are then shares of that total. Confirm per country with a tax adviser.

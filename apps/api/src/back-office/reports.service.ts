@@ -100,6 +100,8 @@ export class ReportsService {
       taxMinor: sum(paid, 'taxMinor'),
       netMinor: sum(paid, 'netMinor'),
       discountMinor: sum(paid, 'discountMinor'),
+      /** Part of the sales, tax included. */
+      serviceChargeMinor: paid.reduce((s, o) => s + (o.snapshot.serviceCharge?.totalMinor ?? 0), 0),
       refundsMinor: sum(refunded, 'totalMinor'),
       averageOrderMinor: paid.length ? Math.round(sum(paid, 'totalMinor') / paid.length) : 0,
       taxMismatches: orders.filter((o) => o.taxCheck === 'MISMATCH').length,

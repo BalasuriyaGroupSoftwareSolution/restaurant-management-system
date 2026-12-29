@@ -71,6 +71,7 @@ export function paidSale(n: number, lines: SaleLine[], at: string, extra: Partia
     netMinor: r.netMinor,
     taxMinor: r.taxMinor,
     totalMinor: r.totalMinor,
+    serviceCharge: r.serviceCharge ? { basisPoints: r.serviceCharge.basisPoints, netMinor: r.serviceCharge.netMinor, taxMinor: r.serviceCharge.taxMinor, totalMinor: r.serviceCharge.totalMinor } : null,
     payments: [{ id: `${id.slice(0, -3)}P00`, method: 'CASH', status: 'APPROVED', amountMinor: r.totalMinor, tenderedMinor: null, changeMinor: 0, reference: null, cardLast4: null, takenBy: 'staff0000001', takenAt: at, shiftId: 'shift', refundOf: null }],
   };
 }

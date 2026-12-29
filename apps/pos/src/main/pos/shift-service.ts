@@ -140,10 +140,11 @@ export class ShiftService {
   totals(shiftId: string, openingFloatMinor: number, openedAt: string): ShiftTotals {
     const sales = this.db
       .prepare(
-        `SELECT count(*) AS n, coalesce(sum(total_minor), 0) AS total, coalesce(sum(tax_minor), 0) AS tax, coalesce(sum(discount_minor), 0) AS discount
+        `SELECT count(*) AS n, coalesce(sum(total_minor), 0) AS total, coalesce(sum(tax_minor), 0) AS tax, coalesce(sum(discount_minor), 0) AS discount,
+                coalesce(sum(json_extract(service_charge, '$.totalMinor')), 0) AS service
          FROM orders WHERE shift_id = ? AND status IN ('PAID', 'REFUNDED')`,
       )
-      .get(shiftId) as { n: number; total: number; tax: number; discount: number };
+      .get(shiftId) as { n: number; total: number; tax: number; discount: number; service: number };
     const byMethod: Record<PaymentMethod, number> = { CASH: 0, CARD_TERMINAL: 0, CARD_INTEGRATED: 0, VOUCHER: 0 };
     for (const row of this.db
       .prepare(`SELECT method, coalesce(sum(amount_minor), 0) AS amount FROM payments WHERE shift_id = ? AND status = 'APPROVED' AND amount_minor > 0 GROUP BY method`)
@@ -168,6 +169,7 @@ export class ShiftService {
       salesMinor: sales.total,
       taxMinor: sales.tax,
       discountMinor: sales.discount,
+      serviceChargeMinor: sales.service,
       voidedOrders: voided.n,
       refundsMinor: refunds.r,
       byMethod,

@@ -11,6 +11,8 @@ payments, kitchen) and change only how the screens look. Done in two stages:
 
 Not copied from the prototype: its flat 10% service charge and "VAT 0%" settings (the tax engine
 stays the source of truth), the table map and staff management pages (no backend yet, later stage).
+A service charge was added later as a setting of each branch, 0% unless the restaurant changes it:
+see [service-charge.md](service-charge.md).
 
 ## Stage UI-1: POS till
 

@@ -394,4 +394,12 @@ export const POS_MIGRATIONS: readonly PosMigration[] = [
       CREATE INDEX idx_attendance_open ON attendance(staff_id, clock_out_at);
     `,
   },
+  {
+    id: 14,
+    name: 'service-charge',
+    sql: `
+      -- The service charge on the order (OrderServiceCharge as JSON); NULL = none.
+      ALTER TABLE orders ADD COLUMN service_charge TEXT;
+    `,
+  },
 ];

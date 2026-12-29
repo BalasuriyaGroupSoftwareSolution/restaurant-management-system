@@ -155,6 +155,10 @@ export class IncomingOrderEntity extends TenantOwnedEntity {
   @Column({ type: 'bigint', transformer: moneyTransformer })
   totalMinor!: number;
 
+  /** Service charge in the total, at the branch's rate when the order was placed. */
+  @Column({ type: 'bigint', default: 0, transformer: moneyTransformer })
+  serviceChargeMinor!: number;
+
   @Column({ type: 'varchar', length: 10, default: 'NEW' })
   status!: IncomingStatus;
 

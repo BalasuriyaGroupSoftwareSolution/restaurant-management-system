@@ -1,5 +1,5 @@
 import { calculateOrder, formatMinor, parseToMinor, PriceMode, type CountryTaxPack, type OrderInput } from '@dineflow/tax-core';
-import { DEFAULT_KITCHEN_STATION, PaymentMethod, type BranchMenuProduct, type PosOrder, type PosOrderLine, type PosPayment, type PosShift, type SyncPushEvent } from '@dineflow/shared-types';
+import { DEFAULT_KITCHEN_STATION, OrderChannel, PaymentMethod, serviceChargeRate, type BranchMenuProduct, type PosOrder, type PosOrderLine, type PosPayment, type PosShift, type ServiceChargeSettings, type SyncPushEvent } from '@dineflow/shared-types';
 import { SRI_LANKA_PACK } from '@dineflow/tax-country-lk';
 import type { CashierSession } from './cashier-store';
 
@@ -60,11 +60,16 @@ export function productUnitPrice(line: CartLine): number {
   return base + line.modifiers.reduce((sum, modifier) => sum + modifier.priceMinor, 0);
 }
 
-export function cartTotal(pack: CountryTaxPack, lines: CartLine[], date: string): number {
-  return calculateOrder(pack, {
+/** This cashier sells takeaway only, so the service charge applies only where the branch adds it to takeaway. */
+export const cashierServiceChargeBp = (settings: ServiceChargeSettings | undefined) => serviceChargeRate(settings, OrderChannel.Takeaway);
+
+export function cartTotals(pack: CountryTaxPack, lines: CartLine[], date: string, serviceCharge?: ServiceChargeSettings): { totalMinor: number; serviceChargeMinor: number } {
+  const r = calculateOrder(pack, {
     date,
+    serviceChargeBasisPoints: cashierServiceChargeBp(serviceCharge),
     lines: lines.map((line) => taxLine(pack, line)),
-  } satisfies OrderInput).totalMinor;
+  } satisfies OrderInput);
+  return { totalMinor: r.totalMinor, serviceChargeMinor: r.serviceCharge?.totalMinor ?? 0 };
 }
 
 export function money(currencyCode: string, amountMinor: number): string {
@@ -87,6 +92,7 @@ function emptyTotals(openingFloatMinor: number): PosShift['totals'] {
     salesMinor: 0,
     taxMinor: 0,
     discountMinor: 0,
+    serviceChargeMinor: 0,
     voidedOrders: 0,
     refundsMinor: 0,
     byMethod: {
@@ -158,6 +164,8 @@ export function createPaidOrder(input: {
   timeZone: string;
   lines: CartLine[];
   payment: SelectedPayment;
+  /** The branch's setting from the cloud; missing = none. */
+  serviceCharge?: ServiceChargeSettings;
   at?: string;
   pack?: CountryTaxPack;
 }): { order: PosOrder; nextShift: PosShift; events: SyncPushEvent[] } {
@@ -168,7 +176,9 @@ export function createPaidOrder(input: {
   const businessDate = branchDate(input.timeZone, new Date(at));
   const orderId = crypto.randomUUID();
   const linesForTax = input.lines.map((line) => taxLine(pack, line));
-  const result = calculateOrder(pack, { date: businessDate, lines: linesForTax });
+  const serviceChargeBp = cashierServiceChargeBp(input.serviceCharge);
+  const result = calculateOrder(pack, { date: businessDate, lines: linesForTax, serviceChargeBasisPoints: serviceChargeBp });
+  const charge = result.serviceCharge;
   const total = result.totalMinor;
   const ref = input.payment.reference?.trim().toUpperCase() ?? '';
   if (input.payment.method === 'CASH') {
@@ -276,6 +286,7 @@ export function createPaidOrder(input: {
     paidAt: at,
     shiftId: input.shift.id,
     kitchenTickets,
+    serviceCharge: serviceChargeBp > 0 ? { basisPoints: serviceChargeBp, netMinor: charge?.netMinor ?? 0, taxMinor: charge?.taxMinor ?? 0, totalMinor: charge?.totalMinor ?? 0 } : null,
     promotions: {
       applied: [],
       skipped: [],
@@ -297,6 +308,7 @@ export function createPaidOrder(input: {
       orders: input.shift.totals.orders + 1,
       salesMinor: input.shift.totals.salesMinor + result.totalMinor,
       taxMinor: input.shift.totals.taxMinor + result.taxMinor,
+      serviceChargeMinor: (input.shift.totals.serviceChargeMinor ?? 0) + (charge?.totalMinor ?? 0),
       byMethod: {
         ...input.shift.totals.byMethod,
         [input.payment.method]: input.shift.totals.byMethod[input.payment.method] + result.totalMinor,
