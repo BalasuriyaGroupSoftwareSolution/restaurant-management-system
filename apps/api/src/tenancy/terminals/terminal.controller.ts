@@ -13,8 +13,10 @@ import {
   DeactivateTerminalDto,
   PairTerminalDto,
   RenameTerminalDto,
+  TerminalStaffSignInDto,
 } from './terminal.dto.js';
 import { DeviceAuthGuard } from './device-auth.guard.js';
+import { ActorThrottlerGuard, RATE_LIMITS } from '../../common/throttle/actor-throttler.guard.js';
 import { CurrentTerminal } from './current-terminal.decorator.js';
 import type { TerminalEntity } from '../entities/terminal.entity.js';
 import { EntitlementsService } from '../../entitlements/entitlements.service.js';
@@ -68,6 +70,28 @@ export class TerminalController {
   @Get('me/staff')
   myStaff(@CurrentTerminal() terminal: TerminalEntity) {
     return this.staff.snapshot(terminal);
+  }
+
+  /** Browser cashiers need the active staff list but never need cached PIN hashes. */
+  @Public()
+  @UseGuards(DeviceAuthGuard)
+  @Get('me/staff-directory')
+  staffDirectory(@CurrentTerminal() terminal: TerminalEntity) {
+    return this.staff.directory(terminal);
+  }
+
+  /** Verifies one cashier PIN without returning or persisting its bcrypt hash in the browser. */
+  @Public()
+  @UseGuards(DeviceAuthGuard, ActorThrottlerGuard)
+  @Throttle(RATE_LIMITS.pinSignIn)
+  @Post('me/staff/:staffId/sign-in')
+  @HttpCode(200)
+  signInStaff(
+    @CurrentTerminal() terminal: TerminalEntity,
+    @Param('staffId') staffId: string,
+    @Body() dto: TerminalStaffSignInDto,
+  ) {
+    return this.staff.signIn(terminal, staffId, dto.pin);
   }
 
   // ---- Called from the dashboard by managers ----

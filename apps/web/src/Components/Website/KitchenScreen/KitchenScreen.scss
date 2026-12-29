@@ -18,10 +18,12 @@
 .kds-cloud-bar {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 1rem;
   margin-bottom: 0.75rem;
 
   select {
+    min-height: 44px;
     background: #1f2937;
     color: inherit;
     border: 1px solid #374151;
@@ -95,6 +97,7 @@
 
   footer button {
     margin-left: auto;
+    min-height: 48px;
     background: #f59e0b;
     color: #111827;
     font-weight: 700;
@@ -129,4 +132,26 @@
 .kds-voided {
   text-decoration: line-through;
   opacity: 0.6;
+}
+
+@media (max-width: 720px) {
+  .kds-cloud {
+    padding: 0.5rem;
+  }
+
+  .kds-cloud-bar {
+    gap: 0.5rem;
+
+    strong {
+      flex-basis: 100%;
+    }
+
+    select {
+      flex: 1;
+    }
+  }
+
+  .kds-cloud-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }

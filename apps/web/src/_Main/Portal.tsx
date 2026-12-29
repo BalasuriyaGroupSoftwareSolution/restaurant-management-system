@@ -4,8 +4,11 @@ import { BrowserRouter } from 'react-router-dom';
 import { AllRoutes } from '../Components/Portal/Routes/AllRoutes';
 import { AuthProvider } from '../Context/AuthContext';
 import { PasswordResetProvider } from '../Context/PasswordResetContext';
+import { registerPwaServiceWorker } from '../pwa/register';
 import '../Styles/common.scss';
 import '../Styles/portal.scss';
+
+registerPwaServiceWorker();
 
 function Portal() {
   return (
@@ -22,9 +25,7 @@ if (rootElement) {
   createRoot(rootElement).render(
     <StrictMode>
       <BrowserRouter
-        basename={
-          import.meta.env.VITE_DEV_MODE === 'true' ? '/_Pages/Portal' : undefined
-        }
+        basename={import.meta.env.DEV ? '/_Pages/Portal' : undefined}
       >
         <Portal />
       </BrowserRouter>

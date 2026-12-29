@@ -1,7 +1,7 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DataSource, type EntityManager } from 'typeorm';
-import { SubscriptionEventType, SubscriptionInvoiceStatus, SubscriptionStatus } from '@dineflow/shared-types';
+import { PayHereSubscriptionState, SubscriptionEventType, SubscriptionInvoiceStatus, SubscriptionStatus } from '@dineflow/shared-types';
 import { UserEntity } from '../user-domain/user/entities/user.entity.js';
 import { TenantService } from '../tenancy/tenants/tenant.service.js';
 import { PlanEntity } from './entities/plan.entity.js';
@@ -105,6 +105,7 @@ export class SubscriptionService {
       if (sub.status === SubscriptionStatus.CANCELLED) {
         throw new ConflictException('This restaurant is already cancelled');
       }
+      if (sub.payhereSubscriptionId) sub.payhereSubscriptionState = PayHereSubscriptionState.STOPPED;
       await applyStatus(manager, sub, SubscriptionStatus.CANCELLED, null, { userId: actor.userId, reason }, { manual: true });
       return sub;
     });

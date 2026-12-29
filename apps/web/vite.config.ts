@@ -31,22 +31,26 @@ function getNetworkIP(): string {
   return ip;
 }
 
-const root = resolve(import.meta.dirname, 'src');
-const devInfoEntry = resolve(root, '_Pages/DevInfo/index.html');
-const websiteEntry = resolve(root, '_Pages/Website/index.html');
-const portalEntry = resolve(root, '_Pages/Portal/index.html');
+const sourceRoot = resolve(import.meta.dirname, 'src');
+const devInfoEntry = resolve(sourceRoot, '_Pages/DevInfo/index.html');
+const websiteEntry = resolve(sourceRoot, '_Pages/Website/index.html');
+const portalEntry = resolve(sourceRoot, '_Pages/Portal/index.html');
 
-export default defineConfig(({ mode }) => {
+export default defineConfig(({ command, mode }) => {
+  const singleAppBuild = command === 'build' && (mode === 'website' || mode === 'portal');
+  const root = singleAppBuild
+    ? resolve(sourceRoot, mode === 'portal' ? '_Pages/Portal' : '_Pages/Website')
+    : sourceRoot;
   let input: Record<string, string> | string;
   let outputDir: string;
   let serverOpen: string;
 
   if (mode === 'website') {
-    input = websiteEntry;
+    input = singleAppBuild ? resolve(root, 'index.html') : websiteEntry;
     outputDir = resolve(import.meta.dirname, 'dist-website');
     serverOpen = '_Pages/Website/';
   } else if (mode === 'portal') {
-    input = portalEntry;
+    input = singleAppBuild ? resolve(root, 'index.html') : portalEntry;
     outputDir = resolve(import.meta.dirname, 'dist-portal');
     serverOpen = '_Pages/Portal/';
   } else {

@@ -58,6 +58,7 @@ import { PlatformAdminsPage } from '../Platform/PlatformAdminsPage';
 import { PlatformBackupsPage } from '../Platform/PlatformBackupsPage';
 import { PlatformUpdatesPage } from '../Platform/PlatformUpdatesPage';
 import { PortalLayout } from '../Layout/PortalLayout';
+import { BrowserCashierPage } from '../Cashier/BrowserCashierPage';
 import { AuthRoutes } from './AuthRoutes';
 import { PORTAL_ROUTES } from './definitions/portal-routes.def';
 
@@ -65,6 +66,7 @@ export function AllRoutes() {
   return (
     <Routes>
       {AuthRoutes()}
+      <Route path={PORTAL_ROUTES.CASHIER} element={<BrowserCashierPage />} />
       {/* Signed-in pages share the DineFlow frame (sidebar + top bar). */}
       <Route
         element={

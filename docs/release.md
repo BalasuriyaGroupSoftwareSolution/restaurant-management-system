@@ -95,17 +95,58 @@ docker run -d --name dineflow-api --restart unless-stopped -p 3000:3000 --env-fi
 - Put it behind HTTPS (Nginx, a load balancer or Cloudflare) and set `TRUST_PROXY`. Tills only connect over https.
 - `GET /health` answers 200 when the database, Redis and storage are up (Docker's health check uses it).
 
+### PayHere merchant onboarding and recurring billing
+
+PayHere checkout stays disabled until all provider settings are present. Do not copy merchant credentials
+into the web build or commit them. The API signs checkout forms, verifies PayHere notification checksums,
+records payments idempotently, and calls the PayHere Subscription Manager API when an operator cancels a
+subscription. A successful browser redirect is not proof of payment; the signed server notification is
+authoritative.
+
+1. Apply for a PayHere merchant account for Balasuriya Group and complete business/bank verification.
+   The merchant's public website must be ready and show the real service plus Terms, Privacy and Return
+   policies before applying. PayHere Sandbox accounts are separate from Live accounts and do not process
+   real money.
+2. In PayHere **Integrations**, register the production API domain and obtain its domain-specific Merchant
+   Secret. In **Settings > API Keys**, create an app key with **Automated Charging API** permission.
+   Live subscription-management calls also require PayHere's approval/allowlisting of the server's outbound
+   IP address.
+3. Store these values in the API's secret manager, never in the portal's `VITE_*` settings:
+   `PAYHERE_MODE` (`sandbox` or `live`), `PAYHERE_MERCHANT_ID`, `PAYHERE_MERCHANT_SECRET`,
+   `PAYHERE_APP_ID`, `PAYHERE_APP_SECRET`, `PAYHERE_RETURN_URL`, and `PAYHERE_CANCEL_URL`.
+   Both return URLs must be public HTTPS portal billing URLs. The API uses `API_URL` to derive the
+   callback at `/billing/payhere/notify`; that callback must also be reachable over public HTTPS.
+4. Run the API with the chosen settings, apply migrations, then create an open subscription invoice and
+   pay it from the portal's **Billing** page. The customer must affirm recurring authorization before
+   continuing to PayHere. Check the PayHere sandbox callback and one recurring installment before
+   requesting Live credentials. PayHere does not send payment results to the browser return URL.
+5. After tests pass, change to Live credentials and `PAYHERE_MODE=live`, confirm the live domain secret
+   and outbound IP allowlisting with PayHere, and make a low-value authorized payment before announcing
+   availability. Operators must cancel the provider subscription before a DineFlow plan change or
+   cancellation; a verified amount/currency mismatch is recorded for manager review instead of granting
+   service.
+
+The browser can only offer PayHere when merchant credentials, manager API credentials, and HTTPS URLs are
+configured. Until then, the existing bank-transfer instructions remain the fallback. Never use a localhost
+notification URL: PayHere's server callback cannot reach it.
+
 ## 4. Put the dashboard (web) on a server
 
 ```powershell
 $env:VITE_BACKEND_API_URL = "https://api.your-domain"
 $env:VITE_PORTAL_URL = "https://app.your-domain"
 $env:VITE_WEBSITE_URL = "https://your-domain"
-pnpm --filter @dineflow/web build      # -> apps\web\dist
+$env:VITE_DEV_MODE = "false"
+pnpm --filter @dineflow/web build-portal   # -> apps\web\dist-portal\index.html
+pnpm --filter @dineflow/web build-website # -> apps\web\dist-website\index.html
 ```
 
-Serve `apps/web/dist` from any static host over HTTPS, sending unknown paths to `index.html`.
-Add the dashboard's address to the API's `ALLOWED_ORIGINS`.
+Publish `dist-portal` at the root of `app.your-domain` and `dist-website` at the root of
+`your-domain`. Each build emits its own `index.html`; configure both static hosts to serve it for
+application routes while serving existing files (especially `/assets/*`, the web manifests, icons,
+and `/pwa-sw.js`) directly. Do not cache `index.html` or `/pwa-sw.js` for a long time. HTTPS is
+required for installable PWAs and service workers. Add both frontend origins to the API's
+`ALLOWED_ORIGINS`.
 
 ## 5. After going live
 

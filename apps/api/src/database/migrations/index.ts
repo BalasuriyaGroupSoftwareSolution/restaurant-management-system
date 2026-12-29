@@ -49,6 +49,8 @@ import { OrderingAccountsScheduledVouchers1797540000000 } from './1797540000000-
 import { FranchiseCentralMenu1797550000000 } from './1797550000000-FranchiseCentralMenu.js';
 import { DeviceOrderClientRef1797560000000 } from './1797560000000-DeviceOrderClientRef.js';
 import { MarketInsights1797570000000 } from './1797570000000-MarketInsights.js';
+import { TerminalStaffPinLockouts1797580000000 } from './1797580000000-TerminalStaffPinLockouts.js';
+import { AddPayHereSubscriptions1797590000000 } from './1797590000000-AddPayHereSubscriptions.js';
 
 /**
  * Every migration, oldest first. When you generate a migration, add it here.
@@ -107,4 +109,6 @@ export const MIGRATIONS = [
   FranchiseCentralMenu1797550000000,
   DeviceOrderClientRef1797560000000,
   MarketInsights1797570000000,
+  TerminalStaffPinLockouts1797580000000,
+  AddPayHereSubscriptions1797590000000,
 ];
