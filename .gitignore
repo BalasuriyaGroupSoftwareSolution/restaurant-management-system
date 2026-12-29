@@ -36,3 +36,7 @@ dump.rdb
 # Local editor and tool folders
 .vscode/
 .claude-xfer/
+
+# Live server settings (secrets) and the database certificate
+deploy/prod.env
+deploy/db-ca.crt

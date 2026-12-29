@@ -70,6 +70,17 @@ yet sent are never deleted). After the first install, tills update themselves fr
 
 ## 3. Put DineFlow Cloud (API) on a server
 
+> **Short way, one server:** `deploy/` puts the API, Redis, both websites and automatic HTTPS on one Linux
+> server with Docker. The database and file storage are managed services.
+>
+> ```powershell
+> powershell -ExecutionPolicy Bypass -File deploy\setup.ps1 -Domain dineflow.lk    # once: writes deploy\prod.env with new secrets
+> powershell -ExecutionPolicy Bypass -File deploy\deploy.ps1 -Domain dineflow.lk -Server <server IP>   # first time and every update
+> ```
+>
+> `deploy\prod.env` and `deploy\db-ca.crt` (the database's CA certificate) are never committed. Sections 3 and 4
+> below explain the same settings for any other kind of hosting.
+
 The API runs as one Docker image, built from the repository root:
 
 ```powershell
@@ -137,6 +148,8 @@ $env:VITE_BACKEND_API_URL = "https://api.your-domain"
 $env:VITE_PORTAL_URL = "https://app.your-domain"
 $env:VITE_WEBSITE_URL = "https://your-domain"
 $env:VITE_DEV_MODE = "false"
+$env:VITE_PRODUCT_NAME = "DineFlow"
+$env:VITE_CAPTCHA_SITE_KEY = ""   # the Turnstile site key when CAPTCHA_ENABLED=true
 pnpm --filter @dineflow/web build-portal   # -> apps\web\dist-portal\index.html
 pnpm --filter @dineflow/web build-website # -> apps\web\dist-website\index.html
 ```
