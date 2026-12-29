@@ -58,9 +58,45 @@ import {
     LocalStrategy,
     JwtStrategy,
     JwtRefreshStrategy,
-    GoogleStrategy,
-    FacebookStrategy,
-    GitHubStrategy,
+    {
+  provide: GoogleStrategy,
+  inject: [ConfigService],
+  useFactory: (config: ConfigService) => {
+    const clientId = config.get<string>('GOOGLE_CLIENT_ID');
+    const clientSecret = config.get<string>('GOOGLE_CLIENT_SECRET');
+    const callback = config.get<string>('OAUTH_CALLBACK_BASE_URL');
+
+    return clientId && clientSecret && callback
+      ? new GoogleStrategy(config)
+      : null;
+  },
+},
+{
+  provide: FacebookStrategy,
+  inject: [ConfigService],
+  useFactory: (config: ConfigService) => {
+    const clientId = config.get<string>('FACEBOOK_CLIENT_ID');
+    const clientSecret = config.get<string>('FACEBOOK_CLIENT_SECRET');
+    const callback = config.get<string>('OAUTH_CALLBACK_BASE_URL');
+
+    return clientId && clientSecret && callback
+      ? new FacebookStrategy(config)
+      : null;
+  },
+},
+{
+  provide: GitHubStrategy,
+  inject: [ConfigService],
+  useFactory: (config: ConfigService) => {
+    const clientId = config.get<string>('GITHUB_CLIENT_ID');
+    const clientSecret = config.get<string>('GITHUB_CLIENT_SECRET');
+    const callback = config.get<string>('OAUTH_CALLBACK_BASE_URL');
+
+    return clientId && clientSecret && callback
+      ? new GitHubStrategy(config)
+      : null;
+  },
+},
     GoogleAuthGuard,
     FacebookAuthGuard,
     GitHubAuthGuard,
