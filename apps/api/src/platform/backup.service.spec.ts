@@ -39,8 +39,8 @@ describe('BackupService', () => {
         if (sql.includes('information_schema.tables')) return [{ table_name: 'tenant' }];
         if (sql.includes('FROM "tenant"')) return [{ id: 't1', name: 'Kottu Corner' }];
         if (sql.includes('FROM tax_document ')) return [{ id: 'doc1', documentNumber: '26DEC_BR1_00001' }];
-        if (sql.includes('FROM tax_document_request')) return [];
-        if (sql.includes('FROM ramis_submission')) return [];
+        if (sql.includes('FROM invoice_request')) return [];
+        if (sql.includes('FROM ramis_transmission')) return [];
         return [];
       }),
     };
