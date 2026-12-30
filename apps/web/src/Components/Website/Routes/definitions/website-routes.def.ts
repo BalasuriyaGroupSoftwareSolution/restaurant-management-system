@@ -18,4 +18,7 @@ export const WEBSITE_ROUTES = {
   FEEDBACK: 'feedback/:slug/:branch',
   /** Stop marketing emails; the token is in the link's #t=. */
   UNSUBSCRIBE: 'unsubscribe',
+  TERMS: 'terms',
+  PRIVACY: 'privacy',
+  REFUNDS: 'refunds',
 } as const;

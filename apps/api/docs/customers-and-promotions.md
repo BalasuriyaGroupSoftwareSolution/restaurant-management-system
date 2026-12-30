@@ -1,8 +1,8 @@
 # Customers, promotions and loyalty: API reference
 
 Location: `src/customers`, `src/promotions`, `src/loyalty`, `src/audit`, and the till routes in
-`src/sync`. The design and the reasons behind it are in
-[`docs/customer-intelligence-and-promotions.md`](../../../docs/customer-intelligence-and-promotions.md).
+`src/sync`. How staff use it is in
+[`docs/guides/customers-and-promotions.md`](../../../docs/guides/customers-and-promotions.md).
 
 Every back office route needs a signed-in staff member and the restaurant in the tenant header.
 The tenant always comes from that context (or from the paired till), never from the request body.
@@ -10,7 +10,7 @@ A row of another restaurant answers 404 or an empty list, never its data.
 
 ## Permissions
 
-New permissions (added in Stage 2, never renamed):
+Permissions (never renamed):
 
 | Permission | Lets a person | Roles that have it at the start |
 | --- | --- | --- |

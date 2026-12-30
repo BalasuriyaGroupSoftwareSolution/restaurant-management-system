@@ -33,6 +33,7 @@ import { AuditModule } from './audit/audit.module.js';
 import { CustomersModule } from './customers/customers.module.js';
 import { LoyaltyModule } from './loyalty/loyalty.module.js';
 import { KitchenModule } from './kitchen/kitchen.module.js';
+import { CustomerDisplayModule } from './customer-display/customer-display.module.js';
 import { TablesModule } from './tables/tables.module.js';
 import { ReservationsModule } from './reservations/reservations.module.js';
 import { PurchasingModule } from './purchasing/purchasing.module.js';
@@ -93,6 +94,7 @@ import { HealthModule } from './health/health.module.js';
     CustomersModule,
     LoyaltyModule,
     KitchenModule,
+    CustomerDisplayModule,
     TablesModule,
     ReservationsModule,
     PurchasingModule,

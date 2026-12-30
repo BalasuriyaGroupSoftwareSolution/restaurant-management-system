@@ -61,7 +61,7 @@ sequenceDiagram
 | `auth.controller.ts` | Endpoints under `/auth` for local authentication, device session management, password recovery, email verification, and social OAuth. |
 | `auth.service.ts` | Core authentication business logic: token generation, session rotation (RTR + grace period), password lockout, account linking, and OAuth handling. |
 | `origin-cookie.service.ts` | Origin validation, multi-tenant cookie prefix resolution (`web_`, `portal_`), secure cookie serialization and clearing. |
-| `guards/` | Admission control guards: `JwtCookieAuthGuard`, `OptionalJwtCookieAuthGuard`, `JwtRefreshGuard`, `LocalAuthGuard`, `AdaptiveCaptchaGuard`, `CaptchaGuard`, `JwtAuthGuard` (Bearer), `GoogleAuthGuard`, `FacebookAuthGuard`, `GitHubAuthGuard`. |
+| `guards/` | Admission control guards: `JwtCookieAuthGuard`, `OptionalJwtCookieAuthGuard`, `JwtRefreshGuard`, `LocalAuthGuard`, `AdaptiveCaptchaGuard`, `CaptchaGuard`, `GoogleAuthGuard`, `FacebookAuthGuard`, `GitHubAuthGuard`. |
 | `strategies/` | Passport strategies: `local`, `jwt` (Bearer header), `jwt-refresh` (cookie), `google`, `facebook`, `github`. |
 | `filters/` | `OAuthExceptionFilter`: Scoped exception filter for OAuth callbacks; maps failures to safe error codes and redirects the browser back to the frontend login page. |
 | `casl/` | Fine-grained RBAC/ABAC authorization: `CaslAbilityFactory`, `PoliciesGuard`, `@CheckPolicies()`, `Action` enum. |

@@ -191,6 +191,11 @@ export class FakeCloud {
         return json(401, { message: 'Invalid device credentials' });
       }
       if (u.endsWith('/terminals/me/staff')) return json(200, this.snapshot);
+      if (u.endsWith('/terminals/me/sold-out')) {
+        const { productId, soldOut } = JSON.parse(String(init?.body)) as { productId: string; soldOut: boolean };
+        this.change({ entity: 'branch_product', row: { id: `bp-${productId}`, branchId: PAIRED.branchId, productId, variantKey: '-', priceMinor: null, available: !soldOut } } as Parameters<FakeCloud['change']>[0]);
+        return new Response(null, { status: 204 });
+      }
       if (u.endsWith('/terminals/me/incoming-orders')) return json(200, this.incoming.orders);
       const inc = /\/terminals\/me\/incoming-orders\/([^/]+)\/(accept|reject)$/.exec(u);
       if (inc) {

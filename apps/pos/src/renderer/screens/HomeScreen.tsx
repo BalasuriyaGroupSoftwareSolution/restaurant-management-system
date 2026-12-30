@@ -9,8 +9,10 @@ import { OrderScreen } from './OrderScreen';
 import { ShiftPanel } from './ShiftPanel';
 import { KitchenScreen } from './KitchenScreen';
 import { PrinterSettings } from './PrinterSettings';
+import { CustomerDisplaySettings } from './CustomerDisplaySettings';
 import { HubSettings } from './HubSettings';
 import { IncomingOrders } from './IncomingOrders';
+import { SoldOut } from './SoldOut';
 
 const BLOCK_TEXT: Record<SellBlock, string> = {
   NOT_PAIRED: 'This till is not paired.',
@@ -49,6 +51,7 @@ export function HomeScreen({ state }: { state: PosState }) {
   const [page, setPage] = useState<Page>('orders');
   const [message, setMessage] = useState<string | null>(null);
   const [shiftOpen, setShiftOpen] = useState(false);
+  const [ordersTaken, setOrdersTaken] = useState(0);
   const now = new Date(useNow(1000));
 
   const act = async (work: () => Promise<{ ok: boolean; message?: string }>, done: string) => {
@@ -124,10 +127,21 @@ export function HomeScreen({ state }: { state: PosState }) {
 
         <main className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
           {state.canSell ? (
-            <span className="df-pill self-start bg-emerald-50 text-emerald-700">
-              <span className="h-2 w-2 rounded-full bg-emerald-500" />
-              Ready to sell
-            </span>
+            <div className="flex flex-wrap items-center gap-3">
+              <span className="df-pill bg-emerald-50 text-emerald-700">
+                <span className="h-2 w-2 rounded-full bg-emerald-500" />
+                Ready to sell
+              </span>
+              <IncomingOrders
+                canTake={session.permissions.includes('order.take')}
+                canManage={session.permissions.includes('settings.manage')}
+                onTaken={(receiptNo) => {
+                  setOrdersTaken((n) => n + 1);
+                  setMessage(`Order ${receiptNo} made and sent to the kitchen. Find it under open orders.`);
+                }}
+              />
+              <SoldOut canChange={session.permissions.includes('order.take')} online={state.online} onChanged={() => void refresh()} />
+            </div>
           ) : (
             <div className="rounded-2xl bg-amber-50 p-5 text-amber-900">
               <p className="mb-1 font-bold">Selling is paused</p>
@@ -136,7 +150,6 @@ export function HomeScreen({ state }: { state: PosState }) {
               ))}
             </div>
           )}
-          {state.canSell && <IncomingOrders canTake={session.permissions.includes('order.take')} onTaken={(receiptNo) => setMessage(`Order ${receiptNo} made and sent to the kitchen. Find it under open orders.`)} />}
           {message && <Notice tone="blue">{message}</Notice>}
           {state.update.status === 'READY' && state.update.availableVersion && (
             <div className="flex flex-wrap items-center gap-3 rounded-2xl bg-blue-50 p-4 text-blue-950">
@@ -183,7 +196,7 @@ export function HomeScreen({ state }: { state: PosState }) {
 
           {page === 'kitchen' && <KitchenScreen standalone={false} />}
           {page === 'orders' &&
-            (state.canSell ? <OrderScreen menuVersion={state.menuPulledAt} online={state.online} cardProvider={state.cardProvider} /> : <MenuBrowser version={state.menuPulledAt} />)}
+            (state.canSell ? <OrderScreen menuVersion={state.menuPulledAt} online={state.online} cardProvider={state.cardProvider} ordersTaken={ordersTaken} /> : <MenuBrowser version={state.menuPulledAt} />)}
           {page === 'settings' && <TillSettings state={state} canManage={session.permissions.includes('settings.manage')} message={message} act={act} />}
         </main>
       </div>
@@ -289,6 +302,7 @@ function TillSettings({
         </div>
       </section>
       {canManage && <PrinterSettings />}
+      {canManage && <CustomerDisplaySettings />}
       {canManage && <HubSettings />}
       <section className="df-card p-6">
         <h3 className="mb-3 text-lg font-bold">Backups on this till</h3>

@@ -102,6 +102,8 @@ export default defineConfig(({ command, mode }) => {
       open: applicationEntry,
       port: FRONTEND_PORT,
       cors: true,
+      // The website till has its own dev server: pnpm --filter @dineflow/web dev-till
+      proxy: { '^/till/': 'http://localhost:4001' },
       host: true,
     },
   };

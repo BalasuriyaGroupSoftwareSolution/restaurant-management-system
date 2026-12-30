@@ -24,6 +24,7 @@ import { ENTITLEMENT_ENTITIES } from '../entitlements/entities/entitlement.entit
 import { VOUCHER_ENTITIES } from '../vouchers/entities/voucher.entities.js';
 import { KITCHEN_ENTITIES } from '../kitchen/kitchen.entities.js';
 import { KITCHEN_RELAY_ENTITIES } from '../kitchen/kitchen-relay.entities.js';
+import { CustomerDisplayEntity } from '../customer-display/customer-display.entity.js';
 import { STAFF_TIME_ENTITIES } from '../staff-time/staff-time.entities.js';
 import { FINANCE_ENTITIES } from '../finance/finance.entities.js';
 import { ORDERING_ENTITIES } from '../ordering/ordering.entities.js';
@@ -67,6 +68,7 @@ export const ENTITIES = [
   ...VOUCHER_ENTITIES,
   ...KITCHEN_ENTITIES,
   ...KITCHEN_RELAY_ENTITIES,
+  CustomerDisplayEntity,
   ...STAFF_TIME_ENTITIES,
   ...FINANCE_ENTITIES,
   ...ORDERING_ENTITIES,

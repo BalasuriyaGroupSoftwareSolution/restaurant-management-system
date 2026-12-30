@@ -1,0 +1,59 @@
+plugins {
+    id 'com.android.application'
+}
+
+// Raise both for every APK you hand out. Android installs an update only when versionCode is higher.
+def appVersionCode = 1
+def appVersionName = '0.1.0'
+
+// The release key is made once and kept outside git (docs/guides/android-till.md). In CI it comes from secrets.
+def keyFile = System.getenv('DINEFLOW_KEYSTORE')
+
+android {
+    namespace = 'lk.balasuriyagroup.dineflow.till'
+    compileSdk = 36
+
+    defaultConfig {
+        applicationId = 'lk.balasuriyagroup.dineflow.till'
+        minSdk = 26
+        targetSdk = 36
+        versionCode = appVersionCode
+        versionName = appVersionName
+        // Filled in on first start, e.g. app.example.lk. Build with -PtillAddress=app.example.lk
+        buildConfigField 'String', 'TILL_ADDRESS', "\"${findProperty('tillAddress') ?: ''}\""
+    }
+    buildFeatures {
+        buildConfig = true
+    }
+    signingConfigs {
+        if (keyFile) {
+            release {
+                storeFile = file(keyFile)
+                storePassword = System.getenv('DINEFLOW_KEYSTORE_PASSWORD')
+                keyAlias = System.getenv('DINEFLOW_KEY_ALIAS') ?: 'dineflow'
+                keyPassword = System.getenv('DINEFLOW_KEY_PASSWORD') ?: System.getenv('DINEFLOW_KEYSTORE_PASSWORD')
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled = false
+            if (keyFile) signingConfig = signingConfigs.release
+        }
+    }
+    compileOptions {
+        sourceCompatibility = JavaVersion.VERSION_17
+        targetCompatibility = JavaVersion.VERSION_17
+    }
+    lint {
+        // The till is one landscape-or-portrait screen in English; the website holds the rest.
+        disable 'HardcodedText', 'SetTextI18n', 'MonochromeLauncherIcon'
+        // The till page opens only after MainActivity has checked for WEB_MESSAGE_LISTENER.
+        disable 'RequiresFeature'
+    }
+}
+
+dependencies {
+    implementation 'androidx.webkit:webkit:1.14.0'
+    testImplementation 'junit:junit:4.13.2'
+}

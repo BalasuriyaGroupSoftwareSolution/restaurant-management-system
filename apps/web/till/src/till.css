@@ -1,0 +1,17 @@
+@import '../../../pos/src/renderer/styles.css';
+@source '../../../pos/src/renderer';
+@source './';
+
+/* The browser's own bars take room on a tablet: use what is really visible. */
+.h-screen {
+  height: 100dvh;
+}
+html,
+body {
+  overscroll-behavior: none; /* no pull-to-refresh in the middle of an order */
+}
+
+/* The Android till app has one window: other kitchen screens connect over the shop Wi-Fi. */
+html[data-device] [data-testid='kitchen-window'] {
+  display: none;
+}

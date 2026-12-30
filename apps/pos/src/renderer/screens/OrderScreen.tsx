@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ComponentType } from 'react';
-import { Armchair, Bike, ChefHat, CreditCard, Gift, LayoutGrid, Minus, Pencil, Plus, Printer, ReceiptText, Search, ShoppingBag, Trash2, UserRound, X } from 'lucide-react';
+import { Armchair, Bike, ChefHat, CreditCard, Gift, LayoutGrid, Minus, Pencil, Plus, Printer, ReceiptText, Search, ShoppingBag, Split, Merge, Trash2, UserRound, X } from 'lucide-react';
 import { PromotionsPanel } from './PromotionsPanel';
 import { LoyaltyPanel } from './LoyaltyPanel';
 import { findVariant, type BranchMenu, type BranchMenuProduct, type BranchMenuVariant, type CustomerRecord, type TillFloorPlan, type TillReservation } from '@dineflow/shared-types';
@@ -8,6 +8,7 @@ import { formatMinor } from '@dineflow/tax-core';
 import type { InvoiceOutcome, PayResult, StaffTile } from '../../shared/ipc-contract';
 import { PayDialog } from './PayDialog';
 import { CustomerDialog } from './CustomerDialog';
+import { JoinBillDialog, SplitBillDialog } from './BillDialogs';
 import { Dialog, Notice, cn } from '../ui';
 import { matchProducts, parseQuickEntry } from '../quick-entry';
 import { popularProducts, recordSale } from '../popularity';
@@ -66,7 +67,13 @@ export const orderWho = (o: { tableLabel: string | null; customerName: string | 
  * Every change goes to the main process, which saves it (with its outbox
  * entry) before answering, so what is on screen is always what is on disk.
  */
-export function OrderScreen({ menuVersion, online, cardProvider }: { menuVersion: string | null; online: boolean; cardProvider: boolean }) {
+export function OrderScreen({ menuVersion, online, cardProvider, ordersTaken = 0 }: {
+  menuVersion: string | null;
+  online: boolean;
+  cardProvider: boolean;
+  /** Goes up when an online, kiosk or waiter order is taken, so the open orders list shows it at once. */
+  ordersTaken?: number;
+}) {
   const [menu, setMenu] = useState<BranchMenu | null>(null);
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const [open, setOpen] = useState<OrderSummary[]>([]);
@@ -91,7 +98,8 @@ export function OrderScreen({ menuVersion, online, cardProvider }: { menuVersion
   const [bookings, setBookings] = useState<TillReservation[]>([]);
   const [showTables, setShowTables] = useState(false);
   const entry = useRef<HTMLInputElement>(null);
-  const dialogOpen = !!(details || picking || pending || paying || paid);
+  const [billDialog, setBillDialog] = useState<'SPLIT' | 'JOIN' | null>(null);
+  const dialogOpen = !!(billDialog || details || picking || pending || paying || paid);
 
   useEffect(() => {
     let live = true;
@@ -109,7 +117,24 @@ export function OrderScreen({ menuVersion, online, cardProvider }: { menuVersion
     return () => {
       live = false;
     };
-  }, [tick]);
+  }, [tick, ordersTaken]);
+
+  // The order being started, until it is on screen: a quick second tap must go on it, not start another bill.
+  const starting = useRef<Promise<PosOrder | null> | null>(null);
+  useEffect(() => {
+    starting.current = null;
+  }, [order]);
+
+  // A waiter's order can add to the bill on this screen.
+  const orderId = order?.id ?? null;
+  useEffect(() => {
+    if (!ordersTaken || !orderId) return;
+    let live = true;
+    void window.dineflow.orders.get(orderId).then((o) => live && o && setOrder((now) => (now?.id === o.id && now.version < o.version ? o : now)));
+    return () => {
+      live = false;
+    };
+  }, [ordersTaken, orderId]);
 
   // Typing anywhere on the screen (or a barcode scanner) goes into the quick entry box.
   useEffect(() => {
@@ -122,6 +147,16 @@ export function OrderScreen({ menuVersion, online, cardProvider }: { menuVersion
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [dialogOpen]);
+
+  // The customer's screen follows the order here; it goes back to "Welcome" between orders and when this page closes.
+  const shownOrder = paid?.order ?? order;
+  const shownId = shownOrder?.id ?? null;
+  const shownVersion = shownOrder?.version ?? 0;
+  const stage = paid ? 'PAID' : paying ? 'PAYING' : 'ORDER';
+  useEffect(() => {
+    void window.dineflow.customerDisplay.show(shownId, stage);
+  }, [shownId, shownVersion, stage]);
+  useEffect(() => () => void window.dineflow.customerDisplay.show(null, 'ORDER'), []);
 
   // The saved customer on the order on screen, for the cart chip and the customer dialog.
   const customerId = order?.customerId ?? null;
@@ -172,15 +207,19 @@ export function OrderScreen({ menuVersion, online, cardProvider }: { menuVersion
     void startOrder(input);
   };
 
-  const startOrder = async (input: NewOrderInput): Promise<PosOrder | null> => {
-    const result = await window.dineflow.orders.create(input);
-    if (!result.ok) {
-      setMessage(result.message);
-      return null;
-    }
-    setOrder(result.order);
-    setTick((t) => t + 1);
-    return result.order;
+  const startOrder = (input: NewOrderInput): Promise<PosOrder | null> => {
+    const start = async () => {
+      const result = await window.dineflow.orders.create(input);
+      if (!result.ok) {
+        starting.current = null;
+        setMessage(result.message);
+        return null;
+      }
+      setOrder(result.order);
+      setTick((t) => t + 1);
+      return result.order;
+    };
+    return (starting.current = start());
   };
 
   /**
@@ -189,6 +228,9 @@ export function OrderScreen({ menuVersion, online, cardProvider }: { menuVersion
    * that one the details dialog opens first.
    */
   const withOrder = async (then: (o: PosOrder) => void) => {
+    // Not awaited when nothing is starting, or two taps would both get past this line.
+    const coming = starting.current && (await starting.current);
+    if (coming) return then(coming);
     if (isEditable(order)) return then(order);
     if (mode === 'DELIVERY')
       return setDetails({
@@ -394,13 +436,15 @@ export function OrderScreen({ menuVersion, online, cardProvider }: { menuVersion
             apply={apply}
             onPay={() => setPaying(true)}
             customer={customer}
+            onSplit={order.lines.reduce((n, l) => n + (l.voidedAt || l.rewardOf ? 0 : l.quantity), 0) > 1 ? () => setBillDialog('SPLIT') : null}
+            onJoin={open.some((x) => x.id !== order.id && x.channel === order.channel && x.lineCount > 0) ? () => setBillDialog('JOIN') : null}
             onDetails={() => setDetails({ input: detailsOf(order), orderId: order.id })}
             onCustomer={() => setChoosingCustomer(true)}
             onRemoveCustomer={() => void apply('Remove customer', () => window.dineflow.orders.updateDetails(order.id, { ...detailsOf(order), customerId: null, customerName: null, customerPhone: null }))}
-            onSent={(sent) => {
+            onSent={(sent, notice) => {
               // The kitchen has it; clear the screen for the next customer. It waits in the queue until paid.
               nextOrder();
-              setMessage(`${sent.receiptNo} sent to kitchen. Ready for the next order.`);
+              setMessage(`${sent.receiptNo} sent to kitchen. ${notice ?? 'Ready for the next order.'}`);
             }}
           />
         )}
@@ -488,6 +532,30 @@ export function OrderScreen({ menuVersion, online, cardProvider }: { menuVersion
           }}
         />
       )}
+      {billDialog === 'SPLIT' && isEditable(order) && (
+        <SplitBillDialog
+          order={order}
+          money={money}
+          onCancel={() => setBillDialog(null)}
+          onSplit={(items) => {
+            setBillDialog(null);
+            void apply('Split bill', () => window.dineflow.orders.splitBill(order.id, items));
+          }}
+        />
+      )}
+      {billDialog === 'JOIN' && isEditable(order) && (
+        <JoinBillDialog
+          order={order}
+          bills={open.filter((x) => x.id !== order.id && x.channel === order.channel && x.lineCount > 0)}
+          money={money}
+          who={orderWho}
+          onCancel={() => setBillDialog(null)}
+          onJoin={(otherId) => {
+            setBillDialog(null);
+            void apply('Join bills', () => window.dineflow.orders.joinBill(order.id, otherId));
+          }}
+        />
+      )}
       {paying && order && (
         <PayDialog
           order={order}
@@ -556,6 +624,8 @@ function Cart({
   money,
   apply,
   onPay,
+  onSplit,
+  onJoin,
   onDetails,
   onCustomer,
   onRemoveCustomer,
@@ -566,15 +636,28 @@ function Cart({
   money: (n: number) => string;
   apply: (title: string, run: (a?: Approval) => Promise<OrderResult>) => Promise<boolean>;
   onPay: () => void;
+  /** Null when there is nothing to split off, or no other bill to join. */
+  onSplit: (() => void) | null;
+  onJoin: (() => void) | null;
   onDetails: () => void;
   onCustomer: () => void;
   onRemoveCustomer: () => void;
-  onSent: (order: PosOrder) => void;
+  /** `notice`: sent, but something needs a look (its ticket did not print). */
+  onSent: (order: PosOrder, notice: string | null) => void;
 }) {
   const [discount, setDiscount] = useState('');
   const [reason, setReason] = useState('');
   const o = window.dineflow.orders;
   const editable = order.status === 'OPEN' || order.status === 'SENT_TO_KITCHEN';
+  const send = async () => {
+    let notice: string | null = null;
+    const sent = await apply('Send to kitchen', async () => {
+      const result = await o.sendToKitchen(order.id);
+      if (result.ok) notice = result.notice ?? null;
+      return result;
+    });
+    if (sent) onSent(order, notice);
+  };
   return (
     <>
       <div className="space-y-1 border-b p-4">
@@ -595,6 +678,22 @@ function Cart({
             </button>
           )}
         </div>
+        {editable && (onSplit || onJoin) && (
+          <div className="flex gap-1">
+            {onSplit && (
+              <button type="button" className="flex items-center gap-1.5 rounded-lg px-1 py-1 text-xs font-semibold text-ink hover:bg-gray-100" onClick={onSplit}>
+                <Split size={14} />
+                Split bill
+              </button>
+            )}
+            {onJoin && (
+              <button type="button" className="flex items-center gap-1.5 rounded-lg px-1 py-1 text-xs font-semibold text-ink hover:bg-gray-100" onClick={onJoin}>
+                <Merge size={14} />
+                Join bills
+              </button>
+            )}
+          </div>
+        )}
         {customer ? (
           <div className="flex items-center gap-1 rounded-xl bg-amber-50 py-1 pr-1 pl-2" data-testid="cart-customer">
             <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left" onClick={onCustomer}>
@@ -736,7 +835,7 @@ function Cart({
             {order.payments.map((p) => (
               <li key={p.id} className="flex justify-between">
                 <span>
-                  {p.method === 'CASH' ? 'Cash' : p.method === 'CARD_TERMINAL' ? 'Card machine' : 'Card'} {p.status !== 'APPROVED' ? `(${p.status.toLowerCase()})` : ''}
+                  {p.method === 'CASH' ? 'Cash' : p.method === 'CARD_TERMINAL' ? 'Card machine' : p.method === 'VOUCHER' ? 'Voucher' : 'Card'} {p.status !== 'APPROVED' ? `(${p.status.toLowerCase()})` : ''}
                 </span>
                 <span>{money(p.amountMinor)}</span>
               </li>
@@ -788,7 +887,7 @@ function Cart({
             </div>
             <input aria-label="Reason" className="df-input" placeholder="Reason for void" value={reason} onChange={(e) => setReason(e.target.value)} />
             <div className="grid grid-cols-2 gap-2">
-              <button type="button" className={`${btn} bg-orange-500 text-white hover:bg-orange-600`} onClick={() => void apply('Send to kitchen', () => o.sendToKitchen(order.id)).then((ok) => ok && onSent(order))}>
+              <button type="button" className={`${btn} bg-orange-500 text-white hover:bg-orange-600`} onClick={() => void send()}>
                 <ChefHat size={18} />
                 Send to kitchen
               </button>

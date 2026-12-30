@@ -34,6 +34,8 @@ export function createCorsOptions(configService: ConfigService): CorsOptions {
       'X-Requested-With',
       // The dashboard names the restaurant it works on in this header (Stage 2).
       TENANT_HEADER,
+      // A till running in a browser says which version it is, like a Windows till.
+      'X-DineFlow-POS-Version',
     ],
     exposedHeaders: ['x-client-ip', 'x-request-id'],
   };

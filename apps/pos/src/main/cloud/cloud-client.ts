@@ -173,6 +173,10 @@ export class CloudClient {
     return this.post(creds, `/terminals/me/incoming-orders/${encodeURIComponent(id)}/accept`, { posOrderId, receiptNo });
   }
 
+  setSoldOut(creds: DeviceCredentials, productId: string, soldOut: boolean): Promise<null> {
+    return this.post(creds, '/terminals/me/sold-out', { productId, soldOut });
+  }
+
   rejectIncoming(creds: DeviceCredentials, id: string, reason: string): Promise<null> {
     return this.post(creds, `/terminals/me/incoming-orders/${encodeURIComponent(id)}/reject`, { reason });
   }

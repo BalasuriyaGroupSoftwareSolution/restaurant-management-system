@@ -436,3 +436,16 @@
     display: none;
   }
 }
+
+// Company details in the footer.
+.site-company {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  margin-top: 6px;
+  font-style: normal;
+
+  a {
+    margin-left: 0;
+  }
+}

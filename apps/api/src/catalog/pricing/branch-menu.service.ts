@@ -73,6 +73,17 @@ export class BranchMenuService {
     });
   }
 
+  /** From a till: only whether the branch sells the item now. Its own price stays as it is. */
+  async setSoldOut(tenantId: string, branchId: string, productId: string, soldOut: boolean): Promise<void> {
+    if (!(await this.products.exists({ where: { id: productId, tenantId } }))) throw new BadRequestException('productId does not belong to this tenant');
+    const key = { tenantId, branchId, productId, variantKey: PRODUCT_ITSELF };
+    const existing = await this.overrides.findOne({ where: key });
+    if (!existing && !soldOut) return;
+    const row = existing ?? this.overrides.create({ ...key, priceMinor: null });
+    row.available = !soldOut;
+    await this.overrides.save(row);
+  }
+
   async listBranchProducts(ctx: TenantContext, branchId: string): Promise<BranchProductEntity[]> {
     await this.assertBranch(ctx, branchId);
     return this.overrides.find({ where: { tenantId: ctx.tenantId, branchId } });

@@ -1,7 +1,7 @@
 import { calculateOrder, type CountryTaxPack, type OrderInput } from '@dineflow/tax-core';
 import { evaluatePromotions, localMoment, promotionLinesOf, rewardPriceKey, type PromotionResult, type PromotionReward, type PromotionTarget, type PromotionUsage } from '@dineflow/promotion-core';
 import type { PromotionSnapshot } from './promotion-cache.js';
-import { DEFAULT_KITCHEN_STATION, Permission, orderTaxInput, serviceChargeRate, type BranchMenu, type KitchenTicket, type KitchenTicketStatus } from '@dineflow/shared-types';
+import { DEFAULT_KITCHEN_STATION, JOINED_REASON, Permission, orderTaxInput, serviceChargeRate, type BranchMenu, type KitchenTicket, type KitchenTicketStatus } from '@dineflow/shared-types';
 import { audit, getMeta, setMeta, type PosDatabase } from '../db/database.js';
 import { localDate, uuidv7 } from '../ids.js';
 import type { PinAuth } from './pin-auth.js';
@@ -18,6 +18,7 @@ import type {
   OrderPromotions,
   OrderLoyaltyRedemption,
   LoyaltyStatus,
+  MoveItem,
   RewardOption,
   PayInput,
   PosOrder,
@@ -410,6 +411,110 @@ export class OrderService {
       this.db.prepare('DELETE FROM voucher_local_use WHERE order_id = ?').run(order.id);
       audit(this.db, 'order.voided', staff, { orderId, approvedBy: by, reason: why });
     });
+  }
+
+  // ---------- splitting and joining bills ----------
+
+  /**
+   * Moves items to a new bill for the same table, so guests can pay for what
+   * they had. Items already in the kitchen keep their ticket, so nothing is
+   * cooked or printed twice. Returns the bill the items came from.
+   */
+  splitBill(orderId: string, items: MoveItem[]): { order: PosOrder; created: PosOrder } {
+    const staff = this.requireStaff(Permission.ORDER_TAKE);
+    this.sellable();
+    const from = this.movable(orderId);
+    if (items.length === 0) throw new OrderError('Choose the items for the new bill');
+    if (new Set(items.map((i) => i.lineId)).size !== items.length) throw new OrderError('The same item was chosen twice');
+    for (const item of items) {
+      const line = this.line(from, item.lineId);
+      if (line.rewardOf) throw new OrderError(FREE_ITEM_FIXED);
+      if (!Number.isInteger(item.quantity) || item.quantity < 1 || item.quantity > line.quantity) throw new OrderError(`Choose 1 to ${line.quantity} of ${line.name}`);
+    }
+    const chosen = new Map(items.map((i) => [i.lineId, i.quantity]));
+    if (from.lines.every((l) => l.voidedAt || l.rewardOf || chosen.get(l.id) === l.quantity)) throw new OrderError('Leave at least one item on this bill');
+    let createdId = '';
+    this.db.transaction(() => {
+      createdId = this.create({ channel: from.channel, tableLabel: from.tableLabel, customerPhone: from.customerPhone, deliveryAddress: from.deliveryAddress, note: `Split from ${from.receiptNo}` }).id;
+      // The same guests: a percent discount, removed promotions and the service charge rate stay what they were.
+      this.db.prepare('UPDATE orders SET order_discount = ?, excluded_promotions = ?, service_charge = ? WHERE id = ?').run(from.orderDiscount ? JSON.stringify(from.orderDiscount) : null, JSON.stringify(from.promotions?.excluded ?? []), from.serviceCharge ? JSON.stringify({ ...from.serviceCharge, netMinor: 0, taxMinor: 0, totalMinor: 0 }) : null, createdId);
+      this.write(createdId, 'order.items_moved', () => this.moveItems(from, createdId, items));
+      this.write(from.id, 'order.items_moved', () => audit(this.db, 'order.split', staff, { orderId: from.id, newOrderId: createdId, items }));
+    })();
+    return { order: this.get(from.id), created: this.get(createdId) };
+  }
+
+  /** Puts everything on another open bill onto this one (tables that pay together). The other bill is closed with nothing on it. */
+  joinBill(orderId: string, otherOrderId: string): PosOrder {
+    const staff = this.requireStaff(Permission.ORDER_TAKE);
+    this.sellable();
+    if (orderId === otherOrderId) throw new OrderError('Choose another bill');
+    const into = this.movable(orderId);
+    const other = this.movable(otherOrderId);
+    if (other.channel !== into.channel) throw new OrderError('Only bills of the same kind can be joined (dine-in, takeaway or delivery)');
+    if (other.orderDiscount || other.loyalty || other.promotions?.couponCodes.length) throw new OrderError(`Take the discount, points and coupons off ${other.receiptNo} first`);
+    const items = other.lines.filter((l) => !l.voidedAt && !l.rewardOf).map((l) => ({ lineId: l.id, quantity: l.quantity }));
+    if (items.length === 0) throw new OrderError(`${other.receiptNo} has no items`);
+    const note = [into.note, other.note].filter(Boolean).join('. ').slice(0, 300) || null;
+    this.db.transaction(() => {
+      this.write(into.id, 'order.items_moved', () => {
+        this.moveItems(other, into.id, items);
+        this.db.prepare('UPDATE orders SET note = ?, guests = ? WHERE id = ?').run(note, into.guests || other.guests ? Math.min(500, (into.guests ?? 0) + (other.guests ?? 0)) : null, into.id);
+      });
+      this.write(other.id, 'order.voided', () => {
+        this.db.prepare(`UPDATE orders SET status = 'VOIDED', voided_by = ?, void_reason = ? WHERE id = ?`).run(staff, `${JOINED_REASON} ${into.receiptNo}`, other.id);
+        audit(this.db, 'order.joined', staff, { orderId: into.id, fromOrderId: other.id });
+      });
+    })();
+    return this.get(into.id);
+  }
+
+  /** A bill whose items may move: open, nothing paid, and no free item already being cooked. */
+  private movable(orderId: string): PosOrder {
+    const order = this.editable(orderId);
+    if (order.payments.some((p) => p.status === 'APPROVED' || p.status === 'PENDING')) throw new OrderError(`${order.receiptNo} is already partly paid. Take the rest of the money on it as it is.`);
+    if (order.orderDiscount?.type === 'AMOUNT') throw new OrderError(`Take the discount off ${order.receiptNo} first`);
+    if (order.lines.some((l) => l.rewardOf && l.sentAt && !l.voidedAt)) throw new OrderError(`${order.receiptNo} has a free item from a promotion in the kitchen, so its items cannot be moved. Several people can still pay part of this bill each.`);
+    return order;
+  }
+
+  /** Moves (part of) lines with their share of the line discount, and their kitchen tickets with the state they are in. */
+  private moveItems(from: PosOrder, toOrderId: string, items: MoveItem[]): void {
+    const newId = new Map<string, string>();
+    let position = (this.db.prepare('SELECT coalesce(max(position), 0) AS p FROM order_lines WHERE order_id = ?').get(toOrderId) as { p: number }).p;
+    for (const { lineId, quantity } of items) {
+      const line = from.lines.find((l) => l.id === lineId)!;
+      const id = uuidv7(this.now());
+      newId.set(lineId, id);
+      const discount = quantity === line.quantity ? line.lineDiscountMinor : Math.floor((line.lineDiscountMinor * quantity) / line.quantity);
+      this.db
+        .prepare(
+          `INSERT INTO order_lines (id, order_id, position, product_id, variant_id, name, variant_name, modifiers, quantity,
+             unit_price_minor, price_mode, tax_category, unit_code, kitchen_station, note, line_discount_minor, sent_at)
+           SELECT ?, ?, ?, product_id, variant_id, name, variant_name, modifiers, ?,
+             unit_price_minor, price_mode, tax_category, unit_code, kitchen_station, note, ?, sent_at FROM order_lines WHERE id = ?`,
+        )
+        .run(id, toOrderId, ++position, quantity, discount, lineId);
+      if (quantity === line.quantity) this.db.prepare('DELETE FROM order_lines WHERE id = ?').run(lineId);
+      else this.db.prepare('UPDATE order_lines SET quantity = quantity - ?, line_discount_minor = line_discount_minor - ? WHERE id = ?').run(quantity, discount, lineId);
+      if (line.sentAt) this.db.prepare(`UPDATE orders SET status = 'SENT_TO_KITCHEN' WHERE id = ?`).run(toOrderId);
+    }
+    const gone = new Set(items.filter((i) => from.lines.find((l) => l.id === i.lineId)!.quantity === i.quantity).map((i) => i.lineId));
+    const tickets = this.db.prepare('SELECT * FROM kitchen_tickets WHERE order_id = ? ORDER BY created_at, rowid').all(from.id) as TicketRow[];
+    for (const t of tickets) {
+      const ids = JSON.parse(t.line_ids) as string[];
+      const moved = ids.filter((x) => newId.has(x)).map((x) => newId.get(x)!);
+      if (moved.length === 0) continue;
+      const left = ids.filter((x) => !gone.has(x));
+      if (left.length === 0) {
+        this.db.prepare('UPDATE kitchen_tickets SET order_id = ?, line_ids = ? WHERE id = ?').run(toOrderId, JSON.stringify(moved), t.id);
+        continue;
+      }
+      this.db.prepare('UPDATE kitchen_tickets SET line_ids = ? WHERE id = ?').run(JSON.stringify(left), t.id);
+      this.db
+        .prepare(`INSERT INTO kitchen_tickets (id, order_id, station, number, kind, status, line_ids, created_at, started_at, ready_at, done_at, print_count) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(uuidv7(this.now()), toOrderId, t.station, t.number, t.kind, t.status, JSON.stringify(moved), t.created_at, t.started_at, t.ready_at, t.done_at, t.print_count);
+    }
   }
 
   // ---------- promotions (customer intelligence, Stage 7) ----------
@@ -944,7 +1049,7 @@ export class OrderService {
 
   private editable(orderId: string): PosOrder {
     const order = this.get(orderId);
-    if (order.status === 'PAID' || order.status === 'VOIDED') throw new OrderError(`This order is ${order.status.toLowerCase()} and cannot be changed`);
+    if (order.status !== 'OPEN' && order.status !== 'SENT_TO_KITCHEN') throw new OrderError(`This order is ${order.status.toLowerCase()} and cannot be changed`);
     return order;
   }
 

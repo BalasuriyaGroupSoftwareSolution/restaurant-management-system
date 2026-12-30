@@ -13,10 +13,11 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../../Context/useAuth';
 import { portalHref } from '../portal-link';
+import { SiteFooter } from '../Legal/SiteFooter';
 import './Landing.scss';
 
 const FEATURES: { icon: LucideIcon; title: string; text: string }[] = [
-  { icon: WifiOff, title: 'Tills that keep selling offline', text: 'The Windows till saves every order on the PC and uploads when the internet is back. No lost sales during an outage.' },
+  { icon: WifiOff, title: 'Tills that keep selling offline', text: 'On a Windows PC, a tablet or an Android device. Orders are saved on the till and uploaded when the internet is back.' },
   { icon: ChefHat, title: 'Kitchen screen', text: 'Orders go straight to the kitchen and bar by station. Staff mark them ready; you see how long it takes.' },
   { icon: UtensilsCrossed, title: 'Menu and branch prices', text: 'One menu for every branch, with branch prices and items you can switch on or off per branch.' },
   { icon: Boxes, title: 'Stock', text: 'Recipes take stock off as you sell. Counts, deliveries and low-stock warnings in one place.' },
@@ -28,7 +29,7 @@ const FEATURES: { icon: LucideIcon; title: string; text: string }[] = [
 
 const STEPS = [
   { title: 'Create your account', text: 'Sign up, add your restaurant, tax details and first branch.' },
-  { title: 'Add the menu, pair a till', text: 'Enter your menu, install the DineFlow till on a Windows PC and pair it with a code.' },
+  { title: 'Add the menu, pair a till', text: 'Enter your menu, open the till on a Windows PC or a tablet and pair it with a code.' },
   { title: 'Start selling', text: 'Take orders at the till; watch sales, kitchen and stock from the back office anywhere.' },
 ];
 
@@ -80,7 +81,7 @@ export const Landing = () => {
             <span className="site-eyebrow">Restaurant POS and back office</span>
             <h1>Run every till, kitchen and branch from one place.</h1>
             <p>
-              DineFlow is a Windows till that keeps working offline, a kitchen screen, and a cloud back office for menu, stock, staff,
+              DineFlow is a till for Windows and tablets that keeps working offline, a kitchen screen, and a cloud back office for menu, stock, staff,
               sales and Sri Lanka VAT invoices.
             </p>
             <div className="site-hero-cta">
@@ -188,17 +189,7 @@ export const Landing = () => {
         </div>
       </section>
 
-      <footer className="site-footer">
-        <div className="site-wrap site-footer-row">
-          <span>
-            Dine<em>Flow</em> by Balasuriya Group Software Solutions
-          </span>
-          <span>
-            <a href={portalHref('login')}>Sign in</a>
-            <a href="#features">Features</a>
-          </span>
-        </div>
-      </footer>
+      <SiteFooter />
     </div>
   );
 };

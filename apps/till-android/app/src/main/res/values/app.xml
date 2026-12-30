@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">DineFlow Till</string>
+    <color name="ink">#1C1F24</color>
+    <style name="Till" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/ink</item>
+        <item name="android:colorAccent">#C8913A</item>
+    </style>
+</resources>

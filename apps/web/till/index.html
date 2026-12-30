@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <script>
+      // The till is drawn for 1024 x 768 or larger. A smaller tablet shows all of it, scaled down.
+      // Here and not in main.tsx: a browser picks the scale before the first drawing.
+      (function fit() {
+        var long = Math.max(screen.width, screen.height);
+        var short = Math.min(screen.width, screen.height);
+        var upright = window.matchMedia('(orientation: portrait)').matches;
+        var width = upright ? short : long;
+        var scale = Math.min(1, width / 1024, upright ? 1 : short / 768);
+        document.querySelector('meta[name=viewport]').content = 'width=' + Math.round(width / scale) + ', initial-scale=' + scale.toFixed(4);
+        if (!window.tillFits) {
+          window.tillFits = true;
+          window.matchMedia('(orientation: portrait)').addEventListener('change', fit);
+        }
+      })();
+    </script>
+    <meta name="theme-color" content="#1c1f24" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="DineFlow Till" />
+    <link rel="manifest" href="/till/till.webmanifest" />
+    <link rel="apple-touch-icon" href="/till/icon-192.png" />
+    <title>DineFlow Till</title>
+  </head>
+  <body class="bg-canvas text-gray-900 antialiased">
+    <div id="root"><p class="p-8 text-lg">Starting the till…</p></div>
+    <script type="module" src="./src/main.tsx"></script>
+  </body>
+</html>

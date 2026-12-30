@@ -1,6 +1,6 @@
 # DineFlow Cloud on one Linux server: Caddy (HTTPS + websites), API, Redis.
 # PostgreSQL and file storage are managed services outside this server.
-# deploy.ps1 copies this file to /opt/dineflow and starts it. See docs/release.md.
+# deploy.ps1 copies this file to /opt/dineflow and starts it. See docs/go-live.md.
 name: dineflow
 
 services:
@@ -13,6 +13,7 @@ services:
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - ./sites:/srv:ro
+      - ./downloads:/downloads:ro # till installers; deploy.ps1 never changes this folder
       - caddy-data:/data # HTTPS certificates; keep this volume
     depends_on: [api]
 

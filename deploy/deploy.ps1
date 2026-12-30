@@ -37,6 +37,9 @@ $env:VITE_WEBSITE_URL = "https://$Domain"
 $env:VITE_PRODUCT_NAME = 'DineFlow'
 $env:VITE_DEV_MODE = 'false'
 $env:VITE_CAPTCHA_SITE_KEY = ''
+foreach ($name in 'COMPANY_NAME', 'COMPANY_REGISTRATION', 'COMPANY_ADDRESS', 'COMPANY_PHONE', 'COMPANY_EMAIL') {
+  Set-Item "env:VITE_$name" ([string]$settings[$name])
+}
 if ($settings['CAPTCHA_ENABLED'] -eq 'true') { $env:VITE_CAPTCHA_SITE_KEY = $settings['CAPTCHA_SITE_KEY'] }
 pnpm install --frozen-lockfile; Check 'pnpm install'
 pnpm exec turbo run build '--filter=@dineflow/web'; Check 'Shared packages build'
@@ -64,7 +67,7 @@ try {
     'set -e', 'cd /opt/dineflow',
     'docker load -q -i incoming/api.tar', 'rm incoming/api.tar',
     'rm -rf sites', 'cp -a incoming/. .', 'rm -rf incoming',
-    'chmod 600 prod.env', 'chmod 644 db-ca.crt',
+    'mkdir -p downloads', 'chmod 600 prod.env', 'chmod 644 db-ca.crt',
     'docker compose up -d --remove-orphans',
     # The websites and Caddyfile are mounted from files that were just replaced.
     'docker compose up -d --force-recreate --no-deps caddy'

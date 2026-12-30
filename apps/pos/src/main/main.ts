@@ -5,6 +5,9 @@ import { MENU_PULL_INTERVAL_MS, OUTBOX_PUSH_INTERVAL_MS } from '@dineflow/shared
 import { KeyStore } from './secrets.js';
 import { PosService } from './pos/pos-service.js';
 import { registerIpc } from './ipc.js';
+import type { DrawPaper } from './printing/escpos.js';
+import { toDotsHtml } from './printing/receipt-html.js';
+import { CustomerDisplay } from './customer-display.js';
 import { checkInstallerPublisher } from './cloud/installer-signature.js';
 import { UpdateNotifier } from './cloud/update-notifier.js';
 import { MENU_IMAGE_SCHEME, MenuImageCache, useMenuImageCache } from './cloud/menu-images.js';
@@ -18,6 +21,7 @@ import {
 
 const CHECK_IN_EVERY_MS = 5 * 60_000;
 const BACKUP_EVERY_MS = 6 * 60 * 60_000;
+const PRINT_AGAIN_EVERY_MS = 10_000;
 /** How often the till asks itself whether it may install a downloaded update now. */
 const AUTO_UPDATE_TICK_MS = 60_000;
 
@@ -98,6 +102,7 @@ function startPos(): PosService {
         ? (installer) => checkInstallerPublisher(installer, process.execPath, undefined, (m) => console.warn(`[updates] ${m}`))
         : undefined,
     systemPrint,
+    drawPaper,
   });
 }
 
@@ -118,6 +123,41 @@ async function systemPrint(html: string, deviceName: string): Promise<void> {
     printWindow.destroy();
   }
 }
+
+/**
+ * Draws a receipt for a thermal printer, one pixel per dot, when it has
+ * letters the printer does not know (Sinhala, Tamil). Same hidden window
+ * with no scripts; the empty paper below the text is cut off.
+ */
+const drawPaper: DrawPaper = async (doc, widthDots) => {
+  const height = 200 + doc.parts.length * 140;
+  const paper = new BrowserWindow({
+    show: false,
+    frame: false,
+    useContentSize: true,
+    width: widthDots,
+    height,
+    webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false, offscreen: true },
+  });
+  try {
+    paper.setContentSize(widthDots, height);
+    await paper.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(toDotsHtml(doc, widthDots))}`);
+    const image = (await paper.webContents.capturePage()).resize({ width: widthDots });
+    const size = image.getSize();
+    const pixels = image.toBitmap(); // blue, green, red, alpha
+    const dark = new Uint8Array(size.width * size.height);
+    let bottom = 0;
+    for (let i = 0; i < dark.length; i++) {
+      if (pixels[i * 4]! + pixels[i * 4 + 1]! + pixels[i * 4 + 2]! >= 450) continue;
+      dark[i] = 1;
+      bottom = Math.floor(i / size.width) + 1;
+    }
+    if (bottom === 0) throw new Error('The page could not be drawn');
+    return { width: size.width, height: bottom, dark: dark.subarray(0, bottom * size.width) };
+  } finally {
+    paper.destroy();
+  }
+};
 
 function createWindow(): BrowserWindow {
   const window = new BrowserWindow({
@@ -207,19 +247,30 @@ void app.whenReady().then(() => {
     app.exit(1);
     return;
   }
+  const customerDisplay = new CustomerDisplay({
+    url: appUrl,
+    preload: join(__dirname, 'customer-preload.cjs'),
+    devTools: !app.isPackaged,
+    tillWindow: () => win,
+    config: () => pos!.customerDisplayConfig(),
+    idleView: () => pos!.customerView(null, 'ORDER'),
+  });
   registerIpc(
     ipcMain,
     () => pos!,
     () => appUrl,
     async () => (win ? (await win.webContents.getPrintersAsync()).map((p) => p.name) : []),
     openKitchenWindow,
+    customerDisplay,
   );
   win = createWindow();
+  customerDisplay.start();
 
   void pos.checkIn();
   setInterval(() => void pos?.checkIn(), CHECK_IN_EVERY_MS);
   setInterval(() => void pos?.pullMenu(), MENU_PULL_INTERVAL_MS);
   setInterval(() => void pos?.pushOutbox(), OUTBOX_PUSH_INTERVAL_MS);
+  setInterval(() => void pos?.printAgain(), PRINT_AGAIN_EVERY_MS);
   setInterval(() => pos?.backupNow(), BACKUP_EVERY_MS);
   // Development builds never replace themselves.
   if (app.isPackaged) setInterval(() => void pos?.autoUpdateTick(), AUTO_UPDATE_TICK_MS);

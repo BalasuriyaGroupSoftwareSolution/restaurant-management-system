@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { DataSource, IsNull, MoreThanOrEqual, type EntityManager } from 'typeorm';
 import bcrypt from 'bcryptjs';
-import { FeatureKey, serviceChargeRate, TenantStatus, type BranchMenu, type OrderChannel, type ServiceChargeSettings } from '@dineflow/shared-types';
+import { FeatureKey, JOINED_REASON, serviceChargeRate, TenantStatus, type BranchMenu, type OrderChannel, type ServiceChargeSettings } from '@dineflow/shared-types';
 import { calculateOrder, type PriceMode, type TaxCategory } from '@dineflow/tax-core';
 import type { TenantContext } from '../tenancy/context/tenant-context.js';
 import { assertBranchAccess } from '../tenancy/context/roles.js';
@@ -440,6 +440,8 @@ export class OrderingService {
     }
     const sale = o.posOrderId ? await this.dataSource.getRepository(SalesOrderEntity).findOne({ where: { tenantId: o.tenantId, posOrderId: o.posOrderId }, select: { id: true, status: true, snapshot: true } }) : null;
     if (sale?.status === 'PAID' && o.channel !== 'DELIVERY') return { stage: 'COMPLETED', reason: null };
+    // The table's bills were put together at the till: the food still comes.
+    if (sale?.status === 'VOIDED' && sale.snapshot.voidReason?.startsWith(JOINED_REASON)) return { stage: 'PREPARING', reason: null };
     if (sale?.status === 'VOIDED' || sale?.status === 'REFUNDED') return { stage: 'DECLINED', reason: 'Cancelled by the restaurant' };
     const tickets = (sale?.snapshot.kitchenTickets ?? []).filter((t) => t.kind === 'NEW');
     if (tickets.length && tickets.every((t) => t.readyAt)) return { stage: 'READY', reason: null };

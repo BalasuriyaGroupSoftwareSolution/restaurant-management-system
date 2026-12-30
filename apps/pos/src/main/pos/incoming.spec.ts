@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { IncomingOrder } from '../../shared/ipc-contract.js';
-import { setUpSellingTill } from '../test-helpers.js';
+import { fakeNetworkPrinter, setUpSellingTill } from '../test-helpers.js';
 
 const order = (id: string, extra: Partial<IncomingOrder> = {}): IncomingOrder => ({
   id,
@@ -90,5 +90,51 @@ describe('Incoming orders (online store, kiosks, waiters)', () => {
     expect(cloud.incoming.rejected).toEqual([{ id: 'inc-3', reason: 'Sold out' }]);
     expect(await pos.acceptIncoming('inc-4')).toMatchObject({ ok: false, message: 'This item is not on the menu any more' });
     expect(pos.orders.listOpen()).toEqual([]);
+  });
+
+  it("a waiter's next order goes on the table's open bill, and each order prints in the kitchen once", async () => {
+    const { pos, cloud } = await setUpSellingTill();
+    cloud.features = ['online_ordering.basic'];
+    await pos.checkIn();
+    const kitchen = await fakeNetworkPrinter();
+    await pos.pin.signIn('staff0000002', '1357');
+    pos.setKitchenPrinter('MAIN', { type: 'NETWORK', host: '127.0.0.1', port: kitchen.port, columns: 48 });
+    const waiter = (id: string, number: string) => order(id, { number, source: 'WAITER', channel: 'DINE_IN', tableLabel: '5', customerName: null, customerPhone: null, note: null });
+    const take = async (id: string) => {
+      const r = await pos.acceptIncoming(id);
+      if (!r.ok) throw new Error(r.message);
+      await vi.waitFor(() => expect(pos.orders.kitchenTickets().every((t) => t.printed)).toBe(true));
+      return r.orderId;
+    };
+    cloud.incoming.orders = [waiter('inc-1', 'W-1')];
+    const first = await take('inc-1');
+    cloud.incoming.orders = [waiter('inc-2', 'W-2')];
+    expect(await take('inc-2')).toBe(first);
+    expect(pos.orders.listOpen()).toHaveLength(1);
+    expect(pos.orders.get(first).lines).toHaveLength(4);
+    await kitchen.settle();
+    expect(kitchen.jobs.map((j) => /#(\d) TABLE 5/.exec(j.toString('latin1'))?.[1])).toEqual(['1', '2']);
+
+    // Not while the table is paying, and not when the cloud says another till has it: the bill stays as it was.
+    cloud.incoming.orders = [waiter('inc-3', 'W-3')];
+    pos.showCustomer(first, 'PAYING');
+    expect(await pos.acceptIncoming('inc-3')).toMatchObject({ ok: false, wait: true });
+    pos.showCustomer(first, 'ORDER');
+    cloud.incoming.takenElsewhere.add('inc-3');
+    expect((await pos.acceptIncoming('inc-3')).ok).toBe(false);
+    expect(pos.orders.get(first).lines.filter((l) => !l.voidedAt)).toHaveLength(4);
+    await kitchen.close();
+    pos.close();
+  });
+
+  it('only a manager can let waiter orders through by themselves', async () => {
+    const { pos, cloud } = await setUpSellingTill();
+    cloud.features = ['online_ordering.basic'];
+    await pos.checkIn();
+    expect(pos.setAutoTakeWaiter(true).ok).toBe(false);
+    await pos.pin.signIn('staff0000002', '1357');
+    expect(pos.setAutoTakeWaiter(true)).toEqual({ ok: true });
+    expect(await pos.incomingOrders()).toMatchObject({ autoWaiter: true });
+    pos.close();
   });
 });

@@ -14,7 +14,7 @@ Provides S3-compatible object storage integration using **Garage**, supporting d
 | `src/storage/storage.module.ts` | Core storage module exporting `StorageService`. |
 | `src/storage/storage.service.ts` | Service wrapping AWS SDK v3 `S3Client`, handling public URLs, presigned URLs, streaming, and deletions. |
 | `src/storage/interfaces/` | File type enums (`IMAGE`, `DOCUMENT`, `ALL`), MIME definitions, and `StorageDeliveryMode`. |
-| `src/storage/interceptors/` | Multer-S3 upload interceptor factories (`SingleFile`, `MultiFile`, `MultipleNamedFiles`). |
+| `src/storage/interceptors/` | Multer-S3 upload interceptor factories (`SingleFile`). |
 | `src/media/media.module.ts` | Dedicated media delivery module importing `StorageModule`, `AuthModule`, and `TypeOrmModule.forFeature([MediaAssetEntity])`. |
 | `src/media/entities/media-asset.entity.ts` | `MediaAssetEntity` extending `BaseEntity` tracking secure assets, storage keys, and user relations. |
 | `src/media/media.service.ts` | Business logic for asset lookup, ownership authorization, and file delivery. |

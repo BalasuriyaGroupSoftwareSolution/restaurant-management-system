@@ -22,7 +22,7 @@ export default defineConfig([
   {
     // Entry points mounted by Vite: they render the app and export nothing,
     // so the Fast Refresh export rule does not apply to them.
-    files: ['src/_Main/**/*.tsx'],
+    files: ['src/_Main/**/*.tsx', 'till/src/*.tsx'],
     rules: { 'react-refresh/only-export-components': 'off' },
   },
   {

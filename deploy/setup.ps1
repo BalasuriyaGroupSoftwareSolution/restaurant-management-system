@@ -29,6 +29,10 @@ $values = @{
   JWT_EMAIL_VERIFICATION_SECRET = New-Secret
   JWT_PASSWORD_RESET_SECRET     = New-Secret
   SHA_SECRET                    = New-Secret
+  # Cloudflare R2 (photos and nightly backups)
+  AWS_ENDPOINT                  = 'https://<account id>.r2.cloudflarestorage.com'
+  AWS_REGION                    = 'auto'
+  AWS_BUCKET_NAME               = 'dineflow'
   # Switched off until you have the accounts. The API starts without them.
   GOOGLE_CLIENT_ID = ''; GOOGLE_CLIENT_SECRET = ''
   FACEBOOK_CLIENT_ID = ''; FACEBOOK_CLIENT_SECRET = ''

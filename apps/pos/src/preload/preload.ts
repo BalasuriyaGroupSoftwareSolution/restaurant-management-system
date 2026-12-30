@@ -34,10 +34,15 @@ const bridge: DineflowBridge = {
     disconnect: () => ipcRenderer.invoke(IpcChannel.HUB_DISCONNECT),
     setCloud: (enabled) => ipcRenderer.invoke(IpcChannel.HUB_CLOUD, enabled),
   }),
+  soldOut: Object.freeze({
+    items: () => ipcRenderer.invoke(IpcChannel.SALE_ITEMS),
+    set: (productId, soldOut) => ipcRenderer.invoke(IpcChannel.SALE_SET, productId, soldOut),
+  }),
   incoming: Object.freeze({
     list: () => ipcRenderer.invoke(IpcChannel.INCOMING_LIST),
     accept: (id) => ipcRenderer.invoke(IpcChannel.INCOMING_ACCEPT, id),
     reject: (id, reason) => ipcRenderer.invoke(IpcChannel.INCOMING_REJECT, id, reason),
+    setAutoWaiter: (on) => ipcRenderer.invoke(IpcChannel.INCOMING_AUTO, on),
   }),
   attendance: Object.freeze({
     status: () => ipcRenderer.invoke(IpcChannel.ATTENDANCE_STATUS),
@@ -64,6 +69,8 @@ const bridge: DineflowBridge = {
     promotionStatus: () => ipcRenderer.invoke(IpcChannel.PROMOTION_STATUS),
     sendToKitchen: (orderId) => ipcRenderer.invoke(IpcChannel.ORDER_SEND, orderId),
     voidOrder: (orderId, reason, approval) => ipcRenderer.invoke(IpcChannel.ORDER_VOID, orderId, reason, approval),
+    splitBill: (orderId, items) => ipcRenderer.invoke(IpcChannel.ORDER_SPLIT, orderId, items),
+    joinBill: (orderId, otherOrderId) => ipcRenderer.invoke(IpcChannel.ORDER_JOIN, orderId, otherOrderId),
   }),
   payments: Object.freeze({
     pay: (orderId, input) => ipcRenderer.invoke(IpcChannel.PAY, orderId, input),
@@ -103,10 +110,16 @@ const bridge: DineflowBridge = {
     setPrinter: (station, config) => ipcRenderer.invoke(IpcChannel.KITCHEN_PRINTER_SET, station, config),
     openWindow: () => ipcRenderer.invoke(IpcChannel.KITCHEN_OPEN_WINDOW),
   }),
+  customerDisplay: Object.freeze({
+    show: (orderId, stage) => ipcRenderer.invoke(IpcChannel.CUSTOMER_DISPLAY_SHOW, orderId, stage),
+    status: () => ipcRenderer.invoke(IpcChannel.CUSTOMER_DISPLAY_STATUS),
+    set: (config) => ipcRenderer.invoke(IpcChannel.CUSTOMER_DISPLAY_SET, config),
+    preview: () => ipcRenderer.invoke(IpcChannel.CUSTOMER_DISPLAY_PREVIEW),
+  }),
   printer: Object.freeze({
     get: () => ipcRenderer.invoke(IpcChannel.PRINTER_GET),
     set: (config) => ipcRenderer.invoke(IpcChannel.PRINTER_SET, config),
-    test: () => ipcRenderer.invoke(IpcChannel.PRINTER_TEST),
+    test: (station) => ipcRenderer.invoke(IpcChannel.PRINTER_TEST, station),
     listSystem: () => ipcRenderer.invoke(IpcChannel.PRINTER_LIST_SYSTEM),
   }),
 };
