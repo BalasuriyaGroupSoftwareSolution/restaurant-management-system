@@ -1,14 +1,26 @@
 import { useEffect, useState } from 'react';
 import type { PrinterConfig } from '../../../../pos/src/shared/printer';
 import { THIS_DEVICE } from '../messages';
+import { deviceInfo } from '../device';
+import { AppPrinterSettings, ThisApp } from './AppPrinterSettings';
 import { ThisDevice } from './ThisDevice';
 
 type Paper = 58 | 80;
 const paperOf = (c: PrinterConfig | undefined): Paper | null => (c?.type === 'SYSTEM' ? c.widthMm : null);
 const config = (paper: Paper | null): PrinterConfig => (paper ? { type: 'SYSTEM', deviceName: THIS_DEVICE, widthMm: paper } : { type: 'NONE' });
 
-/** Printing from a tablet: receipts and kitchen tickets through the device's own print window. */
 export function PrinterSettings() {
+  if (!deviceInfo()) return <BrowserPrinting />;
+  return (
+    <>
+      <ThisApp />
+      <AppPrinterSettings />
+    </>
+  );
+}
+
+/** Printing from a browser: receipts and kitchen tickets through the device's own print window. */
+function BrowserPrinting() {
   const [receipt, setReceipt] = useState<Paper | null>(null);
   const [kitchen, setKitchen] = useState<Paper | null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -34,7 +46,7 @@ export function PrinterSettings() {
       <section className="df-card p-6" data-testid="tablet-printing">
         <h3 className="text-lg font-bold">Printing</h3>
         <p className="text-sm text-gray-600">
-          Receipts open this device&apos;s print window, where you choose the printer. The printer must first be set up on the device itself (AirPrint on an iPad, a print service on Android).
+          Receipts open this device&apos;s print window, where you choose the printer. The printer must first be set up on the device itself (AirPrint on an iPad, a print service on Android). With the DineFlow till app for Android, receipts and kitchen tickets print by themselves.
         </p>
         <div className="flex flex-wrap items-end gap-3 pt-3">
           <PaperChoice label="Receipts" value={receipt} onChange={(p) => void save('receipt', p)} none="Do not print" />

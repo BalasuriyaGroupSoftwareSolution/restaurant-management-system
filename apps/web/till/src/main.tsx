@@ -3,8 +3,10 @@ import { createRoot } from 'react-dom/client';
 import { App } from '../../../pos/src/renderer/App';
 import { usePos } from '../../../pos/src/renderer/store';
 import '../../../pos/src/preload/preload';
+import { callDevice, connectDevice, secondScreenOn, showSecondScreen } from './device';
+import { TabletChannel } from './messages';
 import { printPage } from './print';
-import { joinTill, startTill } from './till-link';
+import { invoke, joinTill, startTill } from './till-link';
 import { checkForUpdate, registerOffline, startUpdate } from './website-update';
 import { StartProblem } from './screens/StartProblem';
 import { keepKeyboardAway } from './touch-keyboard';
@@ -37,10 +39,21 @@ async function start(): Promise<void> {
     return show(<StartProblem title="The till is already open" text="It is open in another tab or window of this browser. Use that one, or close it and try again." />);
   }
   try {
-    await startTill(__TILL_VERSION__, {
-      changed: () => void usePos.getState().refresh(),
-      ask: (a) => (a.what === 'print' ? printPage(a.html) : a.what === 'check-update' ? checkForUpdate() : startUpdate()),
+    const device = await connectDevice(({ request }) => {
+      void (invoke(TabletChannel.HUB_REQUEST, request) as Promise<{ status: number; headers: Record<string, string>; body: string }>)
+        .catch(() => ({ status: 503, headers: {}, body: '{"message":"The till is not ready"}' }))
+        .then((answer) => callDevice('hub-answer', { request: request.id, ...answer }))
+        .catch(() => undefined); // The screen gave up; it asks again by itself.
     });
+    await startTill(__TILL_VERSION__, device, {
+      changed: () => void usePos.getState().refresh(),
+      ask: (a) => {
+        if (a.what === 'print') return printPage(a.html);
+        if (a.what === 'device') return callDevice(a.call, a.args);
+        return a.what === 'check-update' ? checkForUpdate() : startUpdate();
+      },
+    });
+    if (device?.secondScreen && secondScreenOn()) void showSecondScreen(true).catch(() => undefined);
   } catch (error) {
     return show(<StartProblem title="The till could not start" text={error instanceof Error ? error.message : String(error)} />);
   }

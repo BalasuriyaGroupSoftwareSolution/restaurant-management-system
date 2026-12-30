@@ -350,7 +350,7 @@ export function registerIpc(ipcMain: IpcMain, pos: () => PosService, appUrl: () 
   });
   handle(IpcChannel.PRINTER_GET, () => pos().printerConfig());
   handle(IpcChannel.PRINTER_SET, (config) => pos().setPrinter(obj(config)));
-  handle(IpcChannel.PRINTER_TEST, () => pos().testPrint());
+  handle(IpcChannel.PRINTER_TEST, (station) => pos().testPrint(station === undefined || station === null ? undefined : text(station, 40)));
   handle(IpcChannel.PRINTER_LIST_SYSTEM, () => listSystemPrinters());
   handle(IpcChannel.KITCHEN_LIST, (station) => pos().orders.kitchenTickets(station === undefined || station === null ? undefined : text(station, 40)));
   handle(IpcChannel.KITCHEN_DONE, () => pos().orders.doneTickets());
@@ -383,8 +383,11 @@ export function registerIpc(ipcMain: IpcMain, pos: () => PosService, appUrl: () 
     return pos().setKitchenCloud(enabled);
   });
   handle(IpcChannel.ATTENDANCE_STATUS, () => pos().attendanceStatus());
+  handle(IpcChannel.SALE_ITEMS, () => pos().saleItems());
+  handle(IpcChannel.SALE_SET, (productId, soldOut) => pos().setSoldOut(text(productId, 40), soldOut === true));
   handle(IpcChannel.INCOMING_LIST, () => pos().incomingOrders());
   handle(IpcChannel.INCOMING_ACCEPT, (id) => pos().acceptIncoming(text(id, 40)));
+  handle(IpcChannel.INCOMING_AUTO, (on) => pos().setAutoTakeWaiter(on === true));
   handle(IpcChannel.INCOMING_REJECT, (id, reason) => pos().rejectIncoming(text(id, 40), text(reason, 200)));
   handle(IpcChannel.ATTENDANCE_CLOCK, (staffId, pin) => pos().attendance.clock(text(staffId, 40), text(pin, 8)));
   handle(IpcChannel.TABLES_PLANS, () => pos().floorPlans());
@@ -393,7 +396,8 @@ export function registerIpc(ipcMain: IpcMain, pos: () => PosService, appUrl: () 
   handle(IpcChannel.KITCHEN_OPEN_WINDOW, () => openKitchenWindow());
   handle(IpcChannel.CUSTOMER_DISPLAY_SHOW, (orderId, stage) => {
     if (stage !== 'ORDER' && stage !== 'PAYING' && stage !== 'PAID') throw new Error('Invalid input');
-    customerDisplay?.show(pos().customerView(orderId === null ? null : id(orderId), stage));
+    const view = pos().showCustomer(orderId === null ? null : id(orderId), stage);
+    customerDisplay?.show(view);
   });
   if (customerDisplay) {
     handle(CUSTOMER_VIEW_GET, () => customerDisplay.current());

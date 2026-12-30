@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import qrcode from 'qrcode-generator';
 import { Notice } from '../../../../pos/src/renderer/ui';
+import { deviceInfo, secondScreenOn, showSecondScreen } from '../device';
 import { TabletChannel, type LinkedDisplay } from '../messages';
 import { invoke } from '../till-link';
 
@@ -44,7 +45,15 @@ export function CustomerDisplaySettings() {
       <h3 className="text-lg font-bold">Customer display</h3>
       <p className="text-sm text-gray-600">A screen facing the customer. It shows the items, the total to pay and the change, never names or phone numbers.</p>
 
-      <h4 className="pt-4 font-bold">Another phone or tablet</h4>
+      {deviceInfo() && <BuiltInScreen onProblem={setMessage} />}
+      {deviceInfo() && (
+        <>
+          <h4 className="pt-4 font-bold">Another tablet on the shop Wi-Fi</h4>
+          <p className="text-sm text-gray-600">Works with no internet. Turn on <b>Screens on Wi-Fi</b> below and follow the steps there.</p>
+        </>
+      )}
+
+      <h4 className="pt-4 font-bold">{deviceInfo() ? 'Another phone or tablet, through the internet' : 'Another phone or tablet'}</h4>
       <p className="text-sm text-gray-600">
         {display.token
           ? display.lastSeenAt
@@ -83,12 +92,36 @@ export function CustomerDisplaySettings() {
       </div>
       {display.token && display.error && <Notice>Not reaching the customer display: {display.error}</Notice>}
 
-      <h4 className="pt-4 font-bold">A second monitor on this device</h4>
-      <p className="text-sm text-gray-600">Opens a window to move to the other monitor. This works without the internet. Open it again after you restart the till.</p>
-      <button type="button" className="df-btn df-btn-light mt-3 h-11" onClick={() => void window.dineflow.customerDisplay.preview()}>
-        Open the customer window
-      </button>
+      {!deviceInfo() && (
+        <>
+          <h4 className="pt-4 font-bold">A second monitor on this device</h4>
+          <p className="text-sm text-gray-600">Opens a window to move to the other monitor. This works without the internet. Open it again after you restart the till.</p>
+          <button type="button" className="df-btn df-btn-light mt-3 h-11" onClick={() => void window.dineflow.customerDisplay.preview()}>
+            Open the customer window
+          </button>
+        </>
+      )}
       {message && <Notice tone="red">{message}</Notice>}
     </section>
+  );
+}
+
+/** Till tablets with a second screen facing the customer. */
+function BuiltInScreen({ onProblem }: { onProblem: (message: string | null) => void }) {
+  const [on, setOn] = useState(secondScreenOn);
+  if (!deviceInfo()?.secondScreen) return null;
+  const set = (to: boolean) =>
+    void showSecondScreen(to).then(
+      () => {
+        setOn(to);
+        onProblem(null);
+      },
+      (e: Error) => onProblem(e.message),
+    );
+  return (
+    <label className="flex items-center gap-2 pt-4 font-bold">
+      <input type="checkbox" checked={on} onChange={(e) => set(e.target.checked)} />
+      This tablet&apos;s own second screen
+    </label>
   );
 }

@@ -4,22 +4,27 @@ import sqlite3InitModule, { type SAHPoolUtil, type Sqlite3Static } from '@sqlite
 import { MENU_PULL_INTERVAL_MS, OUTBOX_PUSH_INTERVAL_MS, type TerminalStaffSnapshot } from '@dineflow/shared-types';
 import { CloudClient } from '../../../pos/src/main/cloud/cloud-client';
 import { getMeta, setMeta } from '../../../pos/src/main/db/database';
+import { HubError } from '../../../pos/src/main/hub/hub-devices';
 import { registerIpc } from '../../../pos/src/main/ipc';
 import { TerminalStore } from '../../../pos/src/main/pos/terminal-store';
 import { PosService } from '../../../pos/src/main/pos/pos-service';
 import { IpcChannel } from '../../../pos/src/shared/ipc-contract';
 import { CustomerDisplays } from './customer-displays';
+import { devicePrint, connectToDevice } from './device-worker';
+import { drawPaper } from './draw-paper';
 import { browserKeyStore } from './keys';
-import { THIS_DEVICE, type FromWorker, type ToWorker } from './messages';
+import { TabletChannel, THIS_DEVICE, type DeviceInfo, type FromWorker, type HubCall, type ToWorker } from './messages';
 import { bringOverOldCashier } from './old-cashier';
 import { sealPin } from './pin-vault';
 import { MenuImageCache, setMenuImageCache } from './shims/menu-images';
+import { HubServer } from './shims/hub-server';
 import { websiteUpdate } from './shims/pos-updater';
 import { opfsStore, setFileStore } from './shims/sqlite';
 
 /** The till itself: the Windows till's PosService, running in the browser. Does what apps/pos/src/main/main.ts does on Windows. */
 const CHECK_IN_EVERY_MS = 5 * 60_000;
 const BACKUP_EVERY_MS = 6 * 60 * 60_000;
+const PRINT_AGAIN_EVERY_MS = 10_000;
 /** A tablet is easy to pick up, so it signs out when nobody uses it. Open orders stay on the till. */
 const SIGN_OUT_AFTER_MS = 10 * 60_000;
 /** Database, its journal, keys, and 14 backups with one spare each. */
@@ -33,7 +38,7 @@ let nextAsk = 1;
 let lastActive = Date.now();
 let noticeChange = () => undefined as void;
 
-type AskBody = { what: 'print'; html: string } | { what: 'check-update' } | { what: 'start-update' };
+type AskBody = { what: 'print'; html: string } | { what: 'check-update' } | { what: 'start-update' } | { what: 'device'; call: string; args: Record<string, unknown> };
 function ask(body: AskBody): Promise<unknown> {
   const id = nextAsk++;
   return new Promise((resolve, reject) => {
@@ -65,7 +70,8 @@ async function openPool(sqlite3: Sqlite3Static): Promise<SAHPoolUtil> {
   }
 }
 
-async function start(appVersion: string): Promise<void> {
+async function start(appVersion: string, device: DeviceInfo | null): Promise<void> {
+  if (device) connectToDevice((call, args) => ask({ what: 'device', call, args }));
   const sqlite3 = await sqlite3InitModule();
   if (!('storage' in navigator) || !navigator.storage.getDirectory) {
     throw new Error('This browser is too old to keep sales safely. Update it, or use Chrome or Safari.');
@@ -87,10 +93,12 @@ async function start(appVersion: string): Promise<void> {
     appVersion,
     idleSeconds: () => (Date.now() - lastActive) / 1000,
     systemPrint: async (html) => void (await ask({ what: 'print', html })),
+    devicePrint,
+    drawPaper,
   });
   await bringOverOldCashier(pos.database, keys);
   const turnOnCloudKitchen = () => {
-    // The Wi-Fi hub needs a Windows till, so kitchen screens get a tablet's tickets through the cloud unless a manager turns it off.
+    // A browser cannot be the Wi-Fi hub, so kitchen screens get a tablet's tickets through the cloud unless a manager turns it off.
     if (pos.state().paired && getMeta(pos.database, 'kds_cloud') === null) setMeta(pos.database, 'kds_cloud', '1');
   };
   turnOnCloudKitchen();
@@ -108,6 +116,13 @@ async function start(appVersion: string): Promise<void> {
     displays,
   );
   for (const [channel, handler] of Object.entries(displays.handlers())) handlers.set(channel, handler);
+  handlers.set(TabletChannel.HUB_REQUEST, (_event, call) => {
+    const { body, ...request } = call as HubCall;
+    // The app already refuses more than the hub ever takes.
+    const text = (max: number) => (body.length > max ? Promise.reject(new HubError(413, 'Too much data')) : Promise.resolve(body));
+    if (!HubServer.current?.running) throw new Error('The hub is off');
+    return HubServer.current.answer({ ...request, text });
+  });
   const pair = handlers.get(IpcChannel.PAIR)!;
   handlers.set(IpcChannel.PAIR, async (...args) => {
     const result = await pair(...args);
@@ -137,6 +152,8 @@ async function start(appVersion: string): Promise<void> {
   setInterval(() => void tellIfChanged(() => pos.checkIn())(), CHECK_IN_EVERY_MS);
   setInterval(() => void tellIfChanged(() => pos.pullMenu())(), MENU_PULL_INTERVAL_MS);
   setInterval(() => void tellIfChanged(() => pos.pushOutbox())(), OUTBOX_PUSH_INTERVAL_MS);
+  // Only with real printers: in a browser every try would open the print window.
+  if (device) setInterval(() => void tellIfChanged(() => pos.printAgain())(), PRINT_AGAIN_EVERY_MS);
   setInterval(() => pos.backupNow(), BACKUP_EVERY_MS);
   setInterval(() => void pos.autoUpdateTick(), 60_000);
   setInterval(() => {
@@ -151,7 +168,7 @@ const trusted = { senderFrame: { url: scope.location.origin, parent: null } };
 scope.onmessage = ({ data }: MessageEvent<ToWorker>) => {
   switch (data.type) {
     case 'start':
-      start(data.appVersion).then(
+      start(data.appVersion, data.device).then(
         () => say({ type: 'started' }),
         (e: unknown) => say({ type: 'failed', message: e instanceof Error ? e.message : String(e) }),
       );

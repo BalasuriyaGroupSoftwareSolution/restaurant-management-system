@@ -163,4 +163,31 @@ describe('Branch hub screens', () => {
     expect(await pos.hubCloudOnce()).toBe(false); // off: nothing sent
     pos.close();
   });
+
+  it('a customer display on the shop Wi-Fi sees the bill, and nothing else', async () => {
+    const { pos } = await setUpSellingTill();
+    await pos.pin.signIn('staff0000002', '1357');
+    const port = 20000 + Math.floor(Math.random() * 20000);
+    expect(await pos.setHub(true, port)).toEqual({ ok: true });
+    const base = `http://127.0.0.1:${port}`;
+    expect(await (await fetch(`${base}/customer`)).text()).toContain('/customer.js');
+    expect((await fetch(`${base}/hub/customer/view`)).status).toBe(401);
+    const code = pos.hubPairingCode();
+    if (!code.ok) throw new Error(code.message);
+    const pair = await fetch(`${base}/hub/pair`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: code.code, kind: 'DISPLAY' }) });
+    const { token, device } = (await pair.json()) as { token: string; device: { name: string; kind: string } };
+    expect(device).toMatchObject({ name: 'Customer display', kind: 'DISPLAY' });
+    const headers = { authorization: `Bearer ${token}` };
+    const view = async () => (await (await fetch(`${base}/hub/customer/view`, { headers })).json()) as { kind: string; totalMinor?: number };
+    expect((await view()).kind).toBe('IDLE');
+
+    let order = pos.orders.create({ channel: 'DINE_IN', tableLabel: '7', customerName: 'Ruwan' });
+    order = pos.orders.addLine(order.id, { productId: 'p-fried-rice', quantity: 1, modifierIds: [] });
+    pos.showCustomer(order.id, 'ORDER');
+    expect(await view()).toMatchObject({ kind: 'ORDER', totalMinor: order.totalMinor });
+    expect(JSON.stringify(await view())).not.toContain('Ruwan');
+    for (const path of ['/hub/kitchen/tickets', '/hub/kitchen/stations']) expect((await fetch(base + path, { headers })).status).toBe(403);
+    await pos.setHub(false, port);
+    pos.close();
+  });
 });

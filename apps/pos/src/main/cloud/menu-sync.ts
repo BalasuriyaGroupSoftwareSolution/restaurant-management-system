@@ -1,5 +1,6 @@
 import {
   MenuEntity,
+  PRODUCT_ITSELF,
   resolveBranchMenu,
   type BranchMenu,
   type MenuRows,
@@ -58,7 +59,7 @@ export class MenuSync {
   }
 
   /** The menu this branch sells, read only from the local database. Works with no network. */
-  menu(branchId: string): BranchMenu | null {
+  menu(branchId: string, withSoldOut = false): BranchMenu | null {
     const settings = this.settings();
     if (!settings || !this.pulledAt()) return null;
     const rows = this.db.prepare('SELECT entity, data FROM menu_row').all() as { entity: string; data: string }[];
@@ -86,6 +87,7 @@ export class MenuSync {
           break;
       }
     }
+    if (withSoldOut) all.branchProducts = all.branchProducts.map((o) => (o.variantKey === PRODUCT_ITSELF ? { ...o, available: true } : o));
     return resolveBranchMenu(all, branchId, settings.currencyCode);
   }
 }

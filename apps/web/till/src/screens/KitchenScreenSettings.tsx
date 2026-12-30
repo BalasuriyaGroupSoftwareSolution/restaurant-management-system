@@ -1,9 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
+import { HubSettings as WifiHubSettings } from '../../../../pos/src/renderer/screens/HubSettings';
 import type { HubStatus } from '../../../../pos/src/shared/ipc-contract';
 import { Notice } from '../../../../pos/src/renderer/ui';
+import { deviceInfo } from '../device';
 
-/** Kitchen screens for a tablet till: through DineFlow Cloud, as a browser cannot be the Wi-Fi hub. */
+/** The Android till app can be the hub on the shop Wi-Fi, like a Windows till. */
 export function HubSettings() {
+  return deviceInfo() ? <WifiHubSettings /> : <CloudKitchenScreens />;
+}
+
+/** Kitchen screens for a till in a browser: through DineFlow Cloud, as a browser cannot be the Wi-Fi hub. */
+function CloudKitchenScreens() {
   const [cloud, setCloud] = useState<HubStatus['cloud'] | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const load = useCallback(() => void window.dineflow.hub.status().then((s) => setCloud(s.cloud)), []);

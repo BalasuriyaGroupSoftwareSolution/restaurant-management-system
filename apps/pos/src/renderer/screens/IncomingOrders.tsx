@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Bike, Globe, Monitor, Smartphone } from 'lucide-react';
-import type { IncomingOrder } from '../../shared/ipc-contract';
+import type { IncomingList, IncomingOrder } from '../../shared/ipc-contract';
+import { newArrivals } from '../chime';
 import { Dialog, Notice, cn } from '../ui';
 
 const POLL_MS = 15_000;
@@ -13,15 +14,45 @@ const money = (minor: number) => (minor / 100).toFixed(2);
  * asks DineFlow Cloud every 15 seconds; Take makes the till order and sends
  * it to the kitchen, Decline tells the customer why.
  */
-export function IncomingOrders({ canTake, onTaken }: { canTake: boolean; onTaken: (receiptNo: string) => void }) {
-  const [state, setState] = useState<{ enabled: boolean; online: boolean; orders: IncomingOrder[] }>({ enabled: false, online: true, orders: [] });
+export function IncomingOrders({ canTake, canManage, onTaken }: { canTake: boolean; canManage: boolean; onTaken: (receiptNo: string) => void }) {
+  const [state, setState] = useState<IncomingList>({ enabled: false, online: true, autoWaiter: false, orders: [] });
+  const [ring] = useState(newArrivals);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [declining, setDeclining] = useState<IncomingOrder | null>(null);
   const [reason, setReason] = useState('');
 
-  const load = useCallback(async () => setState(await window.dineflow.incoming.list()), []);
+  const taking = useRef(false);
+  /** Orders that could not be taken by themselves; someone must look at these. */
+  const byHand = useRef(new Set<string>());
+  const taken = useRef(onTaken);
+  useEffect(() => {
+    taken.current = onTaken;
+  });
+
+  const load = useCallback(async () => {
+    const now = await window.dineflow.incoming.list();
+    setState(now);
+    if (now.online) ring(now.orders.map((o) => o.id));
+    if (!now.autoWaiter || !canTake || taking.current) return;
+    taking.current = true;
+    try {
+      let left = now.orders;
+      for (const o of now.orders.filter((x) => x.source === 'WAITER' && !byHand.current.has(x.id))) {
+        const r = await window.dineflow.incoming.accept(o.id);
+        if (!r.ok) {
+          if (!r.wait) byHand.current.add(o.id);
+          continue;
+        }
+        taken.current(r.receiptNo);
+        left = left.filter((x) => x.id !== o.id);
+        setState({ ...now, orders: left });
+      }
+    } finally {
+      taking.current = false;
+    }
+  }, [canTake, ring]);
   useEffect(() => {
     const first = setTimeout(() => void load(), 0);
     const timer = setInterval(() => void load(), POLL_MS);
@@ -164,7 +195,11 @@ export function IncomingOrders({ canTake, onTaken }: { canTake: boolean; onTaken
               </div>
             </div>
           )}
-          <div className="mt-4 flex justify-end">
+          <div className="mt-4 flex items-center justify-between gap-4">
+            <label className="flex items-center gap-2 text-sm font-semibold">
+              <input type="checkbox" checked={state.autoWaiter} disabled={!canManage} onChange={(e) => void window.dineflow.incoming.setAutoWaiter(e.target.checked).then((r) => (r.ok ? load() : setProblem(r.message)))} />
+              Send waiters&apos; orders to the kitchen by themselves{canManage ? '' : ' (a manager can change this)'}
+            </label>
             <button type="button" className="df-btn df-btn-light h-10" onClick={() => setOpen(false)}>
               Close
             </button>

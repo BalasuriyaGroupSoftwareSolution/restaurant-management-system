@@ -72,7 +72,7 @@ export class CustomerDisplays implements CustomerDisplayPort {
     return this.linked();
   }
 
-  handlers(): Record<TabletChannel, () => unknown> {
+  handlers(): Partial<Record<TabletChannel, () => unknown>> {
     return {
       [TabletChannel.DISPLAY_GET]: () => this.linked(),
       [TabletChannel.DISPLAY_CONNECT]: () => this.connect(),

@@ -4,8 +4,8 @@ import { createHash, randomBytes, randomInt, timingSafeEqual } from 'node:crypto
 export interface HubDevice {
   id: string;
   name: string;
-  /** KDS = a kitchen screen; TILL = another till sending its tickets here. */
-  kind: 'KDS' | 'TILL';
+  /** KDS = a kitchen screen; TILL = another till sending its tickets here; DISPLAY = the screen facing the customer. */
+  kind: 'KDS' | 'TILL' | 'DISPLAY';
   tokenHash: string;
   createdAt: string;
   lastSeenAt: string | null;
@@ -67,8 +67,8 @@ export class HubDevices {
       throw new HubError(403, 'That code is not right');
     }
     this.pairing = null;
-    const cleanName = name.trim().slice(0, 40) || (kind === 'TILL' ? 'Till' : 'Kitchen screen');
-    const token = randomBytes(32).toString('base64url');
+    const cleanName = name.trim().slice(0, 40) || { KDS: 'Kitchen screen', TILL: 'Till', DISPLAY: 'Customer display' }[kind];
+    const token = randomBytes(32).toString('hex'); // Tablets' Buffer has no base64url.
     const device: HubDevice = { id: randomBytes(6).toString('hex'), name: cleanName, kind, tokenHash: hash(token), createdAt: new Date(this.now()).toISOString(), lastSeenAt: null };
     this.store.save([...this.store.load(), device]);
     return { token, device: view(device) };

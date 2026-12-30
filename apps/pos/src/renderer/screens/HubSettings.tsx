@@ -36,11 +36,11 @@ export function HubSettings() {
       <div className="flex flex-wrap items-center gap-3">
         <Wifi size={20} />
         <div>
-          <h3 className="text-lg font-bold">Kitchen screens on Wi-Fi</h3>
-          <p className="text-sm text-gray-600">Tablets or TVs in the kitchen show and bump tickets from this till over the shop network. Keep the shop Wi-Fi private.</p>
+          <h3 className="text-lg font-bold">Screens on Wi-Fi</h3>
+          <p className="text-sm text-gray-600">Kitchen screens and a customer display on other tablets or TVs, over the shop network. No internet needed. Keep the shop Wi-Fi private.</p>
         </div>
         <label className="ml-auto flex items-center gap-2 font-semibold">
-          <input type="checkbox" aria-label="Kitchen screens on Wi-Fi" checked={status.enabled} onChange={(e) => void run(() => window.dineflow.hub.set(e.target.checked, status.port))} />
+          <input type="checkbox" aria-label="Screens on Wi-Fi" checked={status.enabled} onChange={(e) => void run(() => window.dineflow.hub.set(e.target.checked, status.port))} />
           {status.enabled ? (status.running ? 'On' : 'Not running') : 'Off'}
         </label>
       </div>
@@ -60,7 +60,7 @@ export function HubSettings() {
             ) : (
               <strong>this till&apos;s network address on port {status.port}</strong>
             )}{' '}
-            and type in a code.
+            and type in a code. For a customer display, open the same address with <strong className="font-mono">/customer</strong> at the end instead of <strong className="font-mono">/kds</strong>.
           </p>
           <div className="flex items-center gap-3">
             <button
@@ -90,7 +90,7 @@ export function HubSettings() {
               {status.devices.map((d) => (
                 <li key={d.id} className="flex items-center gap-4 py-2">
                   <span className="font-semibold">{d.name}</span>
-                  <span className="text-sm">{d.kind === 'TILL' ? (status.sending.includes(d.id) ? 'Till, sending tickets' : 'Till, not sending now') : 'Kitchen screen'}</span>
+                  <span className="text-sm">{d.kind === 'TILL' ? (status.sending.includes(d.id) ? 'Till, sending tickets' : 'Till, not sending now') : d.kind === 'DISPLAY' ? 'Customer display' : 'Kitchen screen'}</span>
                   <span className="text-sm text-gray-500">{d.lastSeenAt ? `Last seen ${new Date(d.lastSeenAt).toLocaleString()}` : 'Not seen yet'}</span>
                   <button type="button" className="df-btn df-btn-danger ml-auto h-9" onClick={() => window.confirm(`Disconnect ${d.name}?`) && void run(() => window.dineflow.hub.remove(d.id))}>
                     Disconnect

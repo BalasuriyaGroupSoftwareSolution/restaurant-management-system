@@ -2,7 +2,7 @@ import { copyFileSync, rmSync } from 'node:fs';
 import { hostname } from 'node:os';
 import { dirname, join } from 'node:path';
 import { POS_MAX_OFFLINE_HOURS } from '@dineflow/shared-types';
-import type { ActionResult, CustomerSummaryResult, HubStatus, IncomingOrder, OnShiftEntry, PosState, SellBlock } from '../../shared/ipc-contract.js';
+import type { ActionResult, CustomerSummaryResult, HubStatus, IncomingList, IncomingTaken, OnShiftEntry, PosState, SaleItem, SellBlock } from '../../shared/ipc-contract.js';
 import { audit, getMeta, openPosDatabase, setMeta, type PosDatabase } from '../db/database.js';
 import { CloudClient, CloudRequestError, CloudUnreachableError, DeviceRevokedError, type CustomerInput, type DeviceCredentials } from '../cloud/cloud-client.js';
 import { isNewerVersion, PosUpdater } from '../cloud/pos-updater.js';
@@ -29,8 +29,9 @@ import { OrderError, OrderService, type OrderContext } from './order-service.js'
 import { ShiftService } from './shift-service.js';
 import { AttendanceService } from './attendance.js';
 import { NoCardProvider, type CardProvider } from './card-provider.js';
-import { NetworkPrinter, NoPrinter, validPrinterConfig, type Printer, type PrinterConfig } from '../printing/printers.js';
+import { EscPosPrinter, NetworkPrinter, NoPrinter, validPrinterConfig, type Printer, type PrinterConfig } from '../printing/printers.js';
 import { kitchenDoc, receiptDoc, shiftDoc, taxDocumentDoc, type PrintDoc } from '../printing/receipt.js';
+import type { DrawPaper } from '../printing/escpos.js';
 import { toHtml } from '../printing/receipt-html.js';
 import type { Approval, InvoiceRequestInput, PayInput, PosOrder, TaxDocumentView, VoucherPayInput } from '../../shared/orders.js';
 import type { InvoiceOutcome } from '../../shared/ipc-contract.js';
@@ -63,6 +64,10 @@ export interface PosServiceOptions {
   cards?: CardProvider;
   /** Prints an HTML page on a Windows printer (set by the Electron main process). */
   systemPrint?: (html: string, deviceName: string) => Promise<void>;
+  /** Sends ESC/POS bytes to a USB or Bluetooth printer of this device (Android till app). */
+  devicePrint?: (id: string, bytes: Buffer) => Promise<void>;
+  /** Draws a page for thermal printers, for text they have no letters for (Sinhala, Tamil). */
+  drawPaper?: DrawPaper;
   /** How long a payment waits for the cloud to issue a requested tax invoice before printing a receipt instead. Default 10 s. */
   invoiceWaitMs?: number;
 }
@@ -83,6 +88,8 @@ export interface PayOutcome {
  */
 /** Port the branch hub listens on unless a manager picks another. */
 export const HUB_PORT = 7420;
+/** A kitchen ticket that could not print is tried again for this long. After that the food is out or the kitchen has asked. */
+const PRINT_AGAIN_FOR_MS = 30 * 60_000;
 
 export class PosService {
   private db: PosDatabase;
@@ -105,6 +112,12 @@ export class PosService {
   private readonly hub: HubServer;
   private readonly forwarder: HubForwarder;
   private readonly cloudKitchen: HubForwarder;
+  /** What the customer's screen shows now. */
+  private showing: { orderId: string | null; stage: CustomerDisplayStage } = { orderId: null, stage: 'ORDER' };
+  /** Kitchen tickets on their way to a printer, so none prints twice at once. */
+  private readonly printing = new Set<string>();
+  /** Kitchen tickets whose printer did not answer, and since when. */
+  private readonly unprinted = new Map<string, number>();
 
   constructor(private readonly options: PosServiceOptions) {
     this.now = options.now ?? Date.now;
@@ -147,6 +160,8 @@ export class PosService {
         stations: () => this.kitchenStations(),
       },
       this.now,
+      undefined,
+      () => this.customerView(this.showing.orderId, this.showing.stage),
     );
     // Another till can be the hub: this one then sends its kitchen tickets there.
     this.forwarder = new HubForwarder(
@@ -491,10 +506,17 @@ export class PosService {
     });
   }
 
-  async testPrint(): Promise<ActionResult> {
+  /** The till shows this order now: notes it for customer displays on the shop Wi-Fi. */
+  showCustomer(orderId: string | null, stage: CustomerDisplayStage): CustomerView {
+    this.showing = { orderId, stage };
+    return this.customerView(orderId, stage);
+  }
+
+  /** Prints a test page on the receipt printer, or on a kitchen station's printer. */
+  async testPrint(station?: string): Promise<ActionResult> {
     try {
-      await this.printer().print({
-        parts: [{ kind: 'title', text: 'DineFlow' }, { kind: 'center', text: 'Printer test' }, { kind: 'rule' }, { kind: 'text', text: new Date(this.now()).toISOString() }, { kind: 'feed' }],
+      await (station ? this.printerFrom(this.kitchenPrinterFor(station)) : this.printer()).print({
+        parts: [{ kind: 'title', text: 'DineFlow' }, { kind: 'center', text: station ? `Printer test: ${station}` : 'Printer test' }, { kind: 'rule' }, { kind: 'text', text: new Date(this.now()).toISOString() }, { kind: 'feed' }],
         openDrawer: false,
       });
       return { ok: true };
@@ -508,30 +530,54 @@ export class PosService {
   /**
    * Prints the order's kitchen tickets that have not printed yet, each on its
    * station's printer (or the MAIN station's, if the station has none). A
-   * ticket that cannot print still shows on the kitchen screen, marked "not printed".
+   * ticket that cannot print still shows on the kitchen screen, marked "not
+   * printed", and is tried again (printAgain).
    */
   async printKitchenTickets(orderId: string): Promise<ActionResult> {
-    const settings = this.menus.settings();
     const failures: string[] = [];
-    const order = this.orderService.get(orderId);
-    for (const t of order.kitchenTickets) {
-      const view = this.orderService.ticket(t.id);
-      if (view.printed) continue;
-      const config = this.kitchenPrinterFor(t.station);
-      if (config.type === 'NONE') continue;
-      try {
-        await this.printerFrom(config).print(kitchenDoc(view, settings?.timeZone ?? 'UTC'));
-        this.orderService.countTicketPrint(t.id);
-      } catch (error) {
-        failures.push(`${t.station}: ${describe(error)}`);
-      }
+    for (const t of this.orderService.get(orderId).kitchenTickets) {
+      const problem = await this.printTicket(t.id);
+      if (!problem) continue;
+      this.unprinted.set(t.id, this.now());
+      failures.push(`${t.station}: ${problem}`);
     }
     return failures.length
       ? {
           ok: false,
-          message: `Kitchen ticket not printed (${failures.join('; ')})`,
+          message: `Kitchen ticket not printed yet (${failures.join('; ')}). It prints by itself when the printer answers.`,
         }
       : { ok: true };
+  }
+
+  /** Prints one kitchen ticket if it still needs it; returns what went wrong, or null. */
+  private async printTicket(ticketId: string): Promise<string | null> {
+    const view = this.orderService.ticket(ticketId);
+    if (view.printed || this.printing.has(ticketId)) return null;
+    const config = this.kitchenPrinterFor(view.station);
+    if (config.type === 'NONE') return null;
+    this.printing.add(ticketId);
+    try {
+      await this.printerFrom(config).print(kitchenDoc(view, this.menus.settings()?.timeZone ?? 'UTC'));
+      this.orderService.countTicketPrint(ticketId);
+      return null;
+    } catch (error) {
+      return describe(error);
+    } finally {
+      this.printing.delete(ticketId);
+    }
+  }
+
+  /** Tries the kitchen tickets that could not print again. Runs every few seconds. */
+  async printAgain(): Promise<void> {
+    for (const [ticketId, since] of [...this.unprinted]) {
+      let over = this.now() - since > PRINT_AGAIN_FOR_MS;
+      try {
+        over ||= this.orderService.ticket(ticketId).status === 'DONE' || !(await this.printTicket(ticketId));
+      } catch {
+        over = true; // The ticket is gone (a backup was restored).
+      }
+      if (over) this.unprinted.delete(ticketId);
+    }
   }
 
   async reprintKitchenTicket(ticketId: string): Promise<ActionResult> {
@@ -569,6 +615,7 @@ export class PosService {
     return raw ? (JSON.parse(raw) as Record<string, PrinterConfig>) : {};
   }
 
+  /** `{ type: 'SAME_AS_MAIN' }` takes away a station's own printer, so it prints with the main kitchen again. */
   setKitchenPrinter(station: string, input: unknown): ActionResult {
     if (!this.auth.can('settings.manage'))
       return {
@@ -583,9 +630,10 @@ export class PosService {
       };
     try {
       const all = this.kitchenPrinters();
-      all[name] = validPrinterConfig(input);
+      if ((input as { type?: unknown } | null)?.type === 'SAME_AS_MAIN') delete all[name];
+      else all[name] = validPrinterConfig(input);
       setMeta(this.db, 'kitchen_printers', JSON.stringify(all));
-      audit(this.db, 'printer.kitchen_changed', this.auth.current()?.staffId ?? null, { station: name, config: all[name] });
+      audit(this.db, 'printer.kitchen_changed', this.auth.current()?.staffId ?? null, { station: name, config: all[name] ?? 'SAME_AS_MAIN' });
       return { ok: true };
     } catch (error) {
       return { ok: false, message: describe(error) };
@@ -602,7 +650,12 @@ export class PosService {
   }
 
   private printerFrom(config: PrinterConfig): Printer {
-    if (config.type === 'NETWORK') return new NetworkPrinter(config);
+    if (config.type === 'NETWORK') return new NetworkPrinter(config, this.options.drawPaper);
+    if (config.type === 'DEVICE') {
+      const send = this.options.devicePrint;
+      if (!send) return new NoPrinter();
+      return new EscPosPrinter(config.columns, (bytes) => send(config.id, bytes), this.options.drawPaper);
+    }
     if (config.type === 'SYSTEM') {
       const print = this.options.systemPrint;
       if (!print) return new NoPrinter();
@@ -1021,6 +1074,34 @@ export class PosService {
   }
 
   /** Pulls menu changes only. Runs every 30 seconds while online, so a price change reaches the till within a minute. */
+  /** Every item of the branch's menu, and whether it is off sale now. */
+  saleItems(): SaleItem[] {
+    const terminal = this.terminals.get();
+    const all = terminal && this.menus.menu(terminal.branchId, true);
+    if (!all) return [];
+    const selling = new Set(this.menus.menu(terminal.branchId)!.products.map((p) => p.id));
+    const category = new Map(all.categories.map((c) => [c.id, c.name]));
+    return all.products.map((p) => ({ productId: p.id, name: p.name, category: category.get(p.categoryId) ?? '', soldOut: !selling.has(p.id) }));
+  }
+
+  /**
+   * The kitchen ran out of something (or has it again): every till, waiter
+   * phone, kiosk and the online shop of this branch follow, so this needs
+   * the internet.
+   */
+  async setSoldOut(productId: string, soldOut: boolean): Promise<ActionResult> {
+    const creds = this.terminals.credentials();
+    if (!creds) return { ok: false, message: 'This till is not paired' };
+    if (!this.auth.can(Permission.ORDER_TAKE)) return { ok: false, message: 'Changing this needs someone who may take orders' };
+    try {
+      await this.cloud.setSoldOut(creds, productId, soldOut);
+    } catch (error) {
+      return { ok: false, message: describe(error) };
+    }
+    audit(this.db, soldOut ? 'menu.sold_out' : 'menu.back_on_sale', this.auth.current()?.staffId ?? null, { productId });
+    return this.pullMenu();
+  }
+
   async pullMenu(): Promise<ActionResult> {
     const creds = this.terminals.credentials();
     if (!creds) return { ok: false, message: 'This till is not paired' };
@@ -1079,26 +1160,30 @@ export class PosService {
   }
 
   /** Asks the cloud for new orders; empty (and online: false) when it cannot be reached. */
-  async incomingOrders(): Promise<{ enabled: boolean; online: boolean; orders: IncomingOrder[] }> {
+  async incomingOrders(): Promise<IncomingList> {
     const creds = this.terminals.credentials();
-    if (!creds || !this.incomingEnabled()) return { enabled: false, online: false, orders: [] };
+    if (!creds || !this.incomingEnabled()) return { enabled: false, online: false, autoWaiter: false, orders: [] };
+    const autoWaiter = getMeta(this.db, 'incoming_auto_waiter') === '1';
     try {
-      return { enabled: true, online: true, orders: await this.cloud.incomingOrders(creds) };
+      return { enabled: true, online: true, autoWaiter, orders: await this.cloud.incomingOrders(creds) };
     } catch {
-      return { enabled: true, online: false, orders: [] };
+      return { enabled: true, online: false, autoWaiter, orders: [] };
     }
   }
 
   /**
    * Takes an incoming order in: makes the till order with its lines, tells
    * the cloud (which refuses if another till took it first), then sends it
-   * to the kitchen. If anything fails before the kitchen, the till order is
-   * voided, so nothing is cooked twice.
+   * to the kitchen, screen and printer. If anything fails before the kitchen,
+   * the till order is voided, so nothing is cooked twice.
+   *
+   * A waiter's next order for a table goes on that table's open bill.
    */
-  async acceptIncoming(id: string): Promise<{ ok: true; orderId: string; receiptNo: string } | { ok: false; message: string }> {
+  async acceptIncoming(id: string): Promise<IncomingTaken> {
     const creds = this.terminals.credentials();
     if (!creds) return { ok: false, message: 'This till is not paired' };
-    let orderId: string | null = null;
+    let made: string | null = null;
+    let added: { orderId: string; lineIds: string[] } | null = null;
     try {
       const incoming = (await this.cloud.incomingOrders(creds)).find((o) => o.id === id);
       if (!incoming) return { ok: false, message: 'This order was taken by another till or cancelled' };
@@ -1112,7 +1197,10 @@ export class PosService {
       ].filter(Boolean);
       // A signed-in customer already on this till is attached, so points and history follow the order.
       const known = incoming.customerId ? (this.db.prepare(`SELECT id FROM customer_cache WHERE id = ? AND status = 'ACTIVE'`).get(incoming.customerId) as { id: string } | undefined) : undefined;
-      const order = this.orders.create({
+      const bill = incoming.source === 'WAITER' ? this.openBillOf(incoming.tableLabel) : null;
+      if (bill && this.showing.orderId === bill.id && this.showing.stage === 'PAYING') return { ok: false, wait: true, message: `Table ${incoming.tableLabel} is paying now. Take this order after the payment.` };
+      if (bill) added = { orderId: bill.id, lineIds: [] };
+      const order = bill ?? this.orders.create({
         channel: incoming.channel,
         tableLabel: incoming.tableLabel,
         customerName: incoming.customerName,
@@ -1121,16 +1209,39 @@ export class PosService {
         deliveryAddress: incoming.deliveryAddress,
         note: `${from} ${incoming.number}${asks.length ? `. ${asks.join('. ')}` : ''}${fee}${incoming.note ? `. ${incoming.note}` : ''}`.slice(0, 300),
       });
-      orderId = order.id;
-      for (const l of incoming.lines) this.orders.addLine(order.id, { productId: l.productId, variantId: l.variantId, modifierIds: l.modifierIds, quantity: l.quantity, note: l.note });
+      if (!bill) made = order.id;
+      for (const l of incoming.lines) {
+        const after = this.orders.addLine(order.id, { productId: l.productId, variantId: l.variantId, modifierIds: l.modifierIds, quantity: l.quantity, note: l.note });
+        // A promotion can add free items of its own; those follow the items they came with.
+        const line = after.lines.filter((x) => !x.rewardOf).at(-1);
+        if (line) added?.lineIds.push(line.id);
+      }
       await this.cloud.acceptIncoming(creds, id, order.id, order.receiptNo);
       this.orders.sendToKitchen(order.id);
+      // Not waited for: a printer that is switched off must not hold up the till.
+      void this.printKitchenTickets(order.id);
       audit(this.db, 'incoming.accepted', this.auth.current()?.staffId ?? null, { incomingId: id, number: incoming.number, orderId: order.id });
       return { ok: true, orderId: order.id, receiptNo: order.receiptNo };
     } catch (error) {
-      if (orderId) await this.orders.voidOrder(orderId, 'Online order not taken').catch(() => undefined);
+      if (made) await this.orders.voidOrder(made, 'Online order not taken').catch(() => undefined);
+      for (const lineId of added?.lineIds ?? []) await this.orders.voidLine(added!.orderId, lineId, 'Waiter order not taken').catch(() => undefined);
       return { ok: false, message: describe(error) };
     }
+  }
+
+  /** The one open, unpaid dine-in bill of a table; null when there is none, or more than one to choose from. */
+  private openBillOf(tableLabel: string | null): PosOrder | null {
+    if (!tableLabel) return null;
+    const open = this.orders.listOpen().filter((o) => o.channel === 'DINE_IN' && o.tableLabel === tableLabel);
+    const order = open.length === 1 ? this.orders.get(open[0]!.id) : null;
+    return order && order.payments.length === 0 ? order : null;
+  }
+
+  setAutoTakeWaiter(on: boolean): ActionResult {
+    if (!this.auth.can('settings.manage')) return { ok: false, message: 'Only a manager with settings permission can change this' };
+    setMeta(this.db, 'incoming_auto_waiter', on ? '1' : '0');
+    audit(this.db, 'incoming.auto_waiter', this.auth.current()?.staffId ?? null, { on });
+    return { ok: true };
   }
 
   async rejectIncoming(id: string, reason: string): Promise<ActionResult> {

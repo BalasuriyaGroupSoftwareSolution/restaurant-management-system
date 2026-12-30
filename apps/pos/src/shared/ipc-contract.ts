@@ -105,6 +105,9 @@ export const IpcChannel = {
   INCOMING_LIST: 'pos:incoming-list',
   INCOMING_ACCEPT: 'pos:incoming-accept',
   INCOMING_REJECT: 'pos:incoming-reject',
+  INCOMING_AUTO: 'pos:incoming-auto',
+  SALE_ITEMS: 'pos:sale-items',
+  SALE_SET: 'pos:sale-set',
   ATTENDANCE_CLOCK: 'pos:attendance-clock',
 } as const;
 export type IpcChannel = (typeof IpcChannel)[keyof typeof IpcChannel];
@@ -262,6 +265,24 @@ export interface IncomingOrder {
   pointsValueMinor?: number;
 }
 
+/** `wait`: nothing is wrong, the table is paying; try again in a moment. */
+export type IncomingTaken = { ok: true; orderId: string; receiptNo: string } | { ok: false; message: string; wait?: true };
+
+export interface IncomingList {
+  enabled: boolean;
+  online: boolean;
+  /** Waiters' orders go to the kitchen without anyone pressing Take. */
+  autoWaiter: boolean;
+  orders: IncomingOrder[];
+}
+
+export interface SaleItem {
+  productId: string;
+  name: string;
+  category: string;
+  soldOut: boolean;
+}
+
 /** Someone clocked in on this till. */
 export interface OnShiftEntry {
   staffId: string;
@@ -313,12 +334,20 @@ export interface DineflowBridge {
     /** Also send kitchen tickets through DineFlow Cloud, for screens paired in the portal. */
     setCloud(enabled: boolean): Promise<ActionResult>;
   };
+  soldOut: {
+    /** Every item of this branch's menu, with whether it is off sale. */
+    items(): Promise<SaleItem[]>;
+    /** For the whole branch: tills, waiters, kiosks and the online shop. Needs the internet. */
+    set(productId: string, soldOut: boolean): Promise<ActionResult>;
+  };
   incoming: {
     /** New orders from the online store, kiosks and waiter phones (asks the cloud each time). */
-    list(): Promise<{ enabled: boolean; online: boolean; orders: IncomingOrder[] }>;
+    list(): Promise<IncomingList>;
     /** Makes the till order, sends it to the kitchen, and tells the cloud. Needs a signed-in person who may take orders. */
-    accept(id: string): Promise<{ ok: true; orderId: string; receiptNo: string } | { ok: false; message: string }>;
+    accept(id: string): Promise<IncomingTaken>;
     reject(id: string, reason: string): Promise<ActionResult>;
+    /** Managers: take waiters' orders by themselves while someone is signed in. */
+    setAutoWaiter(on: boolean): Promise<ActionResult>;
   };
   attendance: {
     /** Whether the plan has attendance, and who is clocked in on this till. */
@@ -400,7 +429,7 @@ export interface DineflowBridge {
     printers(): Promise<Record<string, PrinterConfig>>;
     /** Station names and target minutes set in the cloud. */
     stations(): Promise<{ code: string; name: string; targetMinutes: number }[]>;
-    setPrinter(station: string, config: PrinterConfig): Promise<ActionResult>;
+    setPrinter(station: string, config: PrinterConfig | { type: 'SAME_AS_MAIN' }): Promise<ActionResult>;
     openWindow(): Promise<void>;
   };
   /** The screen facing the customer on a second monitor. */
@@ -416,7 +445,8 @@ export interface DineflowBridge {
   printer: {
     get(): Promise<PrinterConfig>;
     set(config: PrinterConfig): Promise<ActionResult>;
-    test(): Promise<ActionResult>;
+    /** The receipt printer, or a kitchen station's. */
+    test(station?: string): Promise<ActionResult>;
     listSystem(): Promise<string[]>;
   };
 }
@@ -430,7 +460,7 @@ export interface HubStatus {
   addresses: string[];
   error: string | null;
   pairingOpen: boolean;
-  devices: { id: string; name: string; kind: 'KDS' | 'TILL'; createdAt: string; lastSeenAt: string | null }[];
+  devices: { id: string; name: string; kind: 'KDS' | 'TILL' | 'DISPLAY'; createdAt: string; lastSeenAt: string | null }[];
   /** Ids of connected tills that sent tickets in the last two minutes. */
   sending: string[];
   /** Set when this till sends its tickets to another till's hub. */

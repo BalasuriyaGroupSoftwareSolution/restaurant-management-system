@@ -106,7 +106,7 @@ describe('Kitchen tickets', () => {
     order = pos.orders.addLine(order.id, { productId: 'p-biryani', quantity: 1 });
     order = pos.orders.sendToKitchen(order.id);
     const printed = await pos.printKitchenTickets(order.id);
-    expect(printed).toMatchObject({ ok: false, message: expect.stringMatching(/Kitchen ticket not printed \(MAIN/) });
+    expect(printed).toMatchObject({ ok: false, message: expect.stringMatching(/Kitchen ticket not printed yet \(MAIN/) });
     expect(order.status).toBe('SENT_TO_KITCHEN'); // the order is sent whatever the printer does
     expect(pos.orders.kitchenTickets()[0]).toMatchObject({ printed: false });
 
@@ -173,5 +173,37 @@ describe('Kitchen tickets', () => {
     await t.pos.checkIn();
     expect(t.pos.reservations().map((r) => r.guestName)).toEqual(['Perera']);
     t.pos.close();
+  });
+
+  it('prints a ticket by itself, once, when a printer that was off is back', async () => {
+    const { pos, clock, main, bar } = await kitchenTill();
+    await main.close();
+    const send = () => {
+      const o = pos.orders.create({ channel: 'TAKEAWAY' });
+      pos.orders.addLine(o.id, { productId: 'p-biryani', quantity: 1 });
+      return pos.orders.sendToKitchen(o.id).id;
+    };
+    expect(await pos.printKitchenTickets(send())).toMatchObject({ ok: false, message: expect.stringContaining('prints by itself') as string });
+    await pos.printAgain(); // still off
+    const back = await fakeNetworkPrinter();
+    await pos.pin.signIn('staff0000002', '1357');
+    pos.setKitchenPrinter('MAIN', { type: 'NETWORK', host: '127.0.0.1', port: back.port, columns: 48 });
+    await Promise.all([pos.printAgain(), pos.printAgain()]);
+    await pos.printAgain();
+    await back.settle();
+    expect(back.jobs).toHaveLength(1);
+
+    // Half an hour later nobody wants it on paper any more.
+    await back.close();
+    await pos.printKitchenTickets(send());
+    clock.now += 31 * 60_000;
+    const late = await fakeNetworkPrinter();
+    pos.setKitchenPrinter('MAIN', { type: 'NETWORK', host: '127.0.0.1', port: late.port, columns: 48 });
+    await pos.printAgain();
+    await late.settle();
+    expect(late.jobs).toHaveLength(0);
+    await late.close();
+    await bar.close();
+    pos.close();
   });
 });

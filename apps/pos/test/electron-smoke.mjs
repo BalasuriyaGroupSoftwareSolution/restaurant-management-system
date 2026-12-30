@@ -4,7 +4,7 @@
 import { execFileSync } from 'node:child_process';
 import { createServer } from 'node:http';
 import { createServer as createTcpServer } from 'node:net';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createRequire } from 'node:module';
@@ -330,7 +330,7 @@ try {
     bridge: Object.keys(window.dineflow).sort().join(','),
   }));
   check(exposure.require === 'undefined' && exposure.process === 'undefined', 'No Node.js in the screens');
-  check(exposure.bridge === 'attendance,backupNow,checkIn,customerDisplay,customers,getMenu,getState,giftVouchers,hub,incoming,kitchen,listBackups,listStaff,orders,pair,payments,printer,pullMenu,restoreBackup,shifts,signIn,signOut,updates', 'Only the POS bridge is exposed');
+  check(exposure.bridge === 'attendance,backupNow,checkIn,customerDisplay,customers,getMenu,getState,giftVouchers,hub,incoming,kitchen,listBackups,listStaff,orders,pair,payments,printer,pullMenu,restoreBackup,shifts,signIn,signOut,soldOut,updates', 'Only the POS bridge is exposed');
   const prefs = await app.evaluate(({ BrowserWindow }) => {
     const p = BrowserWindow.getAllWindows()[0].webContents.getLastWebPreferences();
     return {
@@ -720,6 +720,19 @@ try {
     sale?.loyalty?.points === 100 && sale?.loyalty?.amountMinor === 10000 && sale?.promotions?.applied?.[0]?.couponCode === 'SMOKE-ABC234' && sale?.totalMinor === 98000,
     `Back online: the cloud got the sale with the code and 100 points (total ${sale?.totalMinor})`,
   );
+
+  // Thermal printers have no Sinhala letters: such a ticket is drawn and printed as a picture, as wide as the paper.
+  await again.evaluate(async (port) => {
+    await window.dineflow.signIn('staff0000002', '1357');
+    await window.dineflow.kitchen.setPrinter('MAIN', { type: 'NETWORK', host: '127.0.0.1', port, columns: 48 });
+    const made = await window.dineflow.orders.create({ channel: 'TAKEAWAY' });
+    const product = (await window.dineflow.getMenu()).products.find((p) => p.name === 'Biryani');
+    await window.dineflow.orders.addLine(made.order.id, { productId: product.id, quantity: 1, note: 'මිරිස් අඩුවෙන්' });
+    await window.dineflow.orders.sendToKitchen(made.order.id);
+  }, printer.address().port);
+  const picture = await waitFor(() => printed.find((p) => p.includes('\x1dv0\x00\x48\x00')));
+  if (shots && picture) writeFileSync(join(shots, 'sinhala-ticket.bin'), picture, 'latin1');
+  check(!!picture && /[^\x00]{40}/.test(picture.slice(20)), 'A kitchen ticket with Sinhala prints as a picture');
 } catch (error) {
   check(false, String(error));
   const page = app.windows()[0];

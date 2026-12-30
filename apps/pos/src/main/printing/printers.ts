@@ -1,5 +1,5 @@
 import { Socket } from 'node:net';
-import { drawerKick, toEscPos } from './escpos.js';
+import { dotsAcross, drawerKick, needsPicture, pictureToEscPos, toEscPos, type DrawPaper } from './escpos.js';
 import type { PrintDoc } from './receipt.js';
 
 export type { PrinterConfig } from '../../shared/printer.js';
@@ -12,31 +12,46 @@ export interface Printer {
 
 const TIMEOUT_MS = 5_000;
 
-export class NetworkPrinter implements Printer {
-  constructor(private readonly config: Extract<PrinterConfig, { type: 'NETWORK' }>) {}
+/** Any ESC/POS printer: how the bytes reach it is up to `send`. */
+export class EscPosPrinter implements Printer {
+  constructor(
+    private readonly columns: 32 | 48,
+    private readonly send: (bytes: Buffer) => Promise<void>,
+    /** Draws text the printer has no letters for (Sinhala, Tamil). Without it those print as "?". */
+    private readonly draw?: DrawPaper,
+  ) {}
 
-  print(doc: PrintDoc): Promise<void> {
-    return this.send(toEscPos(doc, this.config.columns));
+  async print(doc: PrintDoc): Promise<void> {
+    if (this.draw && needsPicture(doc)) return this.send(pictureToEscPos(await this.draw(doc, dotsAcross(this.columns)), doc.openDrawer));
+    return this.send(toEscPos(doc, this.columns));
   }
 
   openDrawer(): Promise<void> {
     return this.send(drawerKick());
   }
+}
 
-  private send(bytes: Buffer): Promise<void> {
-    return new Promise((resolve, reject) => {
-      const socket = new Socket();
-      const fail = (message: string) => {
-        socket.destroy();
-        reject(new Error(message));
-      };
-      socket.setTimeout(TIMEOUT_MS, () => fail(`The printer at ${this.config.host} did not answer`));
-      socket.once('error', (e) => fail(`Cannot reach the printer at ${this.config.host}: ${e.message}`));
-      socket.connect(this.config.port, this.config.host, () => {
-        socket.end(bytes, () => resolve());
-      });
-    });
+type NetworkConfig = Extract<PrinterConfig, { type: 'NETWORK' }>;
+
+export class NetworkPrinter extends EscPosPrinter {
+  constructor(config: NetworkConfig, draw?: DrawPaper) {
+    super(config.columns, (bytes) => sendOverNetwork(config, bytes), draw);
   }
+}
+
+function sendOverNetwork(config: NetworkConfig, bytes: Buffer): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const socket = new Socket();
+    const fail = (message: string) => {
+      socket.destroy();
+      reject(new Error(message));
+    };
+    socket.setTimeout(TIMEOUT_MS, () => fail(`The printer at ${config.host} did not answer`));
+    socket.once('error', (e) => fail(`Cannot reach the printer at ${config.host}: ${e.message}`));
+    socket.connect(config.port, config.host, () => {
+      socket.end(bytes, () => resolve());
+    });
+  });
 }
 
 export class NoPrinter implements Printer {
@@ -61,6 +76,13 @@ export function validPrinterConfig(input: unknown): PrinterConfig {
     if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Port must be 1 to 65535 (usually 9100)');
     if (columns !== 32 && columns !== 48) throw new Error('Paper must be 58 mm (32) or 80 mm (48)');
     return { type: 'NETWORK', host, port, columns };
+  }
+  if (c.type === 'DEVICE') {
+    const id = String(c.id ?? '').trim();
+    const columns = Number(c.columns ?? 48);
+    if (!/^(bt|usb):[A-Za-z0-9:._-]{1,100}$/.test(id)) throw new Error('Choose the printer');
+    if (columns !== 32 && columns !== 48) throw new Error('Paper must be 58 mm (32) or 80 mm (48)');
+    return { type: 'DEVICE', id, name: String(c.name ?? '').trim().slice(0, 80) || id, columns };
   }
   if (c.type === 'SYSTEM') {
     const deviceName = String(c.deviceName ?? '').trim();

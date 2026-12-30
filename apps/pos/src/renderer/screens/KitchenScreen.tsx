@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { KitchenTicketStatus } from '@dineflow/shared-types';
 import { ChefHat, MonitorUp, Printer } from 'lucide-react';
 import type { KitchenTicketView } from '../../shared/kitchen';
+import { newArrivals } from '../chime';
 import { Notice, cn } from '../ui';
 
 const NEXT: Record<KitchenTicketStatus, KitchenTicketStatus | null> = { NEW: 'PREPARING', PREPARING: 'READY', READY: 'DONE', DONE: null };
@@ -32,6 +33,7 @@ export function KitchenScreen({ standalone }: { standalone: boolean }) {
   const [now, setNow] = useState(() => Date.now());
   const [tick, setTick] = useState(0);
   const [message, setMessage] = useState<string | null>(null);
+  const [ring] = useState(newArrivals);
   const [config, setConfig] = useState<{ code: string; name: string; targetMinutes: number }[]>([]);
 
   useEffect(() => {
@@ -42,12 +44,16 @@ export function KitchenScreen({ standalone }: { standalone: boolean }) {
 
   useEffect(() => {
     let live = true;
-    void window.dineflow.kitchen.list(station || undefined).then((t) => live && setTickets(t));
+    void window.dineflow.kitchen.list(station || undefined).then((t) => {
+      if (!live) return;
+      setTickets(t);
+      ring(t.map((x) => x.id));
+    });
     void window.dineflow.kitchen.done().then((t) => live && setDone(t));
     return () => {
       live = false;
     };
-  }, [station, tick]);
+  }, [station, tick, ring]);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -88,7 +94,7 @@ export function KitchenScreen({ standalone }: { standalone: boolean }) {
           {tickets.length} tickets waiting
         </span>
         {!standalone && (
-          <button type="button" className="df-btn df-btn-light h-10" onClick={() => void window.dineflow.kitchen.openWindow()}>
+          <button type="button" data-testid="kitchen-window" className="df-btn df-btn-light h-10" onClick={() => void window.dineflow.kitchen.openWindow()}>
             <MonitorUp size={16} />
             Open on another screen
           </button>

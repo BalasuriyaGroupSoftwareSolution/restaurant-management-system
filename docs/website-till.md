@@ -6,6 +6,9 @@ extras, discounts, promotions, vouchers, split payment, change, refunds, voids, 
 
 Address: `https://app.<your domain>/till/`
 
+On Android, use the [DineFlow till app](android-till.md) if the restaurant has thermal printers, a cash drawer, or kitchen screens
+that must work with no internet. It is this same till, with those added.
+
 ## Set up a tablet (manager, about 5 minutes)
 
 1. On the tablet, open the address above in Chrome (Android) or Safari (iPad).

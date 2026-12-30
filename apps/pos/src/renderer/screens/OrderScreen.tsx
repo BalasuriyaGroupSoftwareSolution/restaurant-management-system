@@ -117,6 +117,17 @@ export function OrderScreen({ menuVersion, online, cardProvider, ordersTaken = 0
     };
   }, [tick, ordersTaken]);
 
+  // A waiter's order can add to the bill on this screen.
+  const orderId = order?.id ?? null;
+  useEffect(() => {
+    if (!ordersTaken || !orderId) return;
+    let live = true;
+    void window.dineflow.orders.get(orderId).then((o) => live && o && setOrder((now) => (now?.id === o.id && now.version < o.version ? o : now)));
+    return () => {
+      live = false;
+    };
+  }, [ordersTaken, orderId]);
+
   // Typing anywhere on the screen (or a barcode scanner) goes into the quick entry box.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -413,10 +424,10 @@ export function OrderScreen({ menuVersion, online, cardProvider, ordersTaken = 0
             onDetails={() => setDetails({ input: detailsOf(order), orderId: order.id })}
             onCustomer={() => setChoosingCustomer(true)}
             onRemoveCustomer={() => void apply('Remove customer', () => window.dineflow.orders.updateDetails(order.id, { ...detailsOf(order), customerId: null, customerName: null, customerPhone: null }))}
-            onSent={(sent) => {
+            onSent={(sent, notice) => {
               // The kitchen has it; clear the screen for the next customer. It waits in the queue until paid.
               nextOrder();
-              setMessage(`${sent.receiptNo} sent to kitchen. Ready for the next order.`);
+              setMessage(`${sent.receiptNo} sent to kitchen. ${notice ?? 'Ready for the next order.'}`);
             }}
           />
         )}
@@ -585,12 +596,22 @@ function Cart({
   onDetails: () => void;
   onCustomer: () => void;
   onRemoveCustomer: () => void;
-  onSent: (order: PosOrder) => void;
+  /** `notice`: sent, but something needs a look (its ticket did not print). */
+  onSent: (order: PosOrder, notice: string | null) => void;
 }) {
   const [discount, setDiscount] = useState('');
   const [reason, setReason] = useState('');
   const o = window.dineflow.orders;
   const editable = order.status === 'OPEN' || order.status === 'SENT_TO_KITCHEN';
+  const send = async () => {
+    let notice: string | null = null;
+    const sent = await apply('Send to kitchen', async () => {
+      const result = await o.sendToKitchen(order.id);
+      if (result.ok) notice = result.notice ?? null;
+      return result;
+    });
+    if (sent) onSent(order, notice);
+  };
   return (
     <>
       <div className="space-y-1 border-b p-4">
@@ -804,7 +825,7 @@ function Cart({
             </div>
             <input aria-label="Reason" className="df-input" placeholder="Reason for void" value={reason} onChange={(e) => setReason(e.target.value)} />
             <div className="grid grid-cols-2 gap-2">
-              <button type="button" className={`${btn} bg-orange-500 text-white hover:bg-orange-600`} onClick={() => void apply('Send to kitchen', () => o.sendToKitchen(order.id)).then((ok) => ok && onSent(order))}>
+              <button type="button" className={`${btn} bg-orange-500 text-white hover:bg-orange-600`} onClick={() => void send()}>
                 <ChefHat size={18} />
                 Send to kitchen
               </button>

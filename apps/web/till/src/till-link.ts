@@ -1,5 +1,6 @@
 import { IpcChannel } from '../../../pos/src/shared/ipc-contract';
-import type { FromWorker, ToWorker } from './messages';
+import { deviceInfo, showSecondScreen } from './device';
+import type { DeviceInfo, FromWorker, ToWorker } from './messages';
 
 /** The page's side of the till: sends each call to the worker that holds the till's data. */
 type Ask = Extract<FromWorker, { type: 'ask' }>;
@@ -56,6 +57,7 @@ export function invoke(channel: string, ...args: unknown[]): Promise<never> {
     return Promise.resolve(undefined as never);
   }
   if (channel === IpcChannel.CUSTOMER_DISPLAY_PREVIEW) {
+    if (deviceInfo()?.secondScreen) return showSecondScreen(true) as Promise<never>;
     window.open('/till/display.html', 'dineflow-customer', 'popup,width=1024,height=768');
     return Promise.resolve(undefined as never);
   }
@@ -69,7 +71,7 @@ export function invoke(channel: string, ...args: unknown[]): Promise<never> {
   });
 }
 
-export function startTill(appVersion: string, on: { ask: (a: Ask) => Promise<unknown>; changed: () => void }): Promise<void> {
+export function startTill(appVersion: string, device: DeviceInfo | null, on: { ask: (a: Ask) => Promise<unknown>; changed: () => void }): Promise<void> {
   return new Promise((resolve, reject) => {
     worker = new Worker(new URL('./till-worker.ts', import.meta.url), { type: 'module', name: 'dineflow-till' });
     worker.onerror = (e) => reject(new Error(e.message || 'The till could not start in this browser'));
@@ -95,6 +97,6 @@ export function startTill(appVersion: string, on: { ask: (a: Ask) => Promise<unk
         send({ type: 'active' });
       });
     }
-    send({ type: 'start', appVersion });
+    send({ type: 'start', appVersion, device });
   });
 }

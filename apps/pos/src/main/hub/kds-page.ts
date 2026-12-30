@@ -15,7 +15,7 @@ export const KDS_HTML = `<!doctype html>
 <header><strong>DineFlow kitchen</strong><select id="station" aria-label="Station"><option value="">All stations</option></select><span id="state"></span></header>
 <section id="pair" hidden>
   <h1>Connect this screen</h1>
-  <p>On the till, open Till settings, Kitchen screens on Wi-Fi, and press Show code.</p>
+  <p>On the till, open Till settings, turn on Screens on Wi-Fi, and press Show code.</p>
   <label>Code <input id="code" inputmode="numeric" maxlength="6" autocomplete="off"></label>
   <label>Name of this screen <input id="name" maxlength="40" value="Kitchen screen"></label>
   <button id="go">Connect</button>
@@ -75,9 +75,26 @@ export const KDS_JS = `(() => {
       const st = $('station').value;
       const tickets = await call('/hub/kitchen/tickets' + (st ? '?station=' + encodeURIComponent(st) : ''));
       render(tickets);
+      ring(tickets);
       $('state').textContent = 'Updated ' + new Date().toLocaleTimeString();
     } catch (e) { $('state').textContent = e.message; }
   }
+
+  // A bell for new tickets. Browsers stay silent until the screen is touched once.
+  let audio = null;
+  let known = null;
+  function ring(tickets) {
+    const fresh = known && tickets.some((t) => !known.has(t.id));
+    known = new Set([...(known || []), ...tickets.map((t) => t.id)]);
+    if (!fresh || !audio || audio.state !== 'running') return;
+    [[0, 880], [0.18, 1175]].forEach(([at, pitch]) => {
+      const tone = audio.createOscillator(); const level = audio.createGain(); const t = audio.currentTime + at;
+      tone.frequency.value = pitch;
+      level.gain.setValueAtTime(0.0001, t); level.gain.exponentialRampToValueAtTime(0.5, t + 0.02); level.gain.exponentialRampToValueAtTime(0.0001, t + 0.5);
+      tone.connect(level).connect(audio.destination); tone.start(t); tone.stop(t + 0.55);
+    });
+  }
+  document.addEventListener('pointerdown', () => { try { audio = audio || new AudioContext(); audio.resume(); } catch { /* no sound here */ } });
 
   function render(tickets) {
     const now = Date.now();

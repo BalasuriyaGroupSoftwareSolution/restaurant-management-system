@@ -34,10 +34,15 @@ const bridge: DineflowBridge = {
     disconnect: () => ipcRenderer.invoke(IpcChannel.HUB_DISCONNECT),
     setCloud: (enabled) => ipcRenderer.invoke(IpcChannel.HUB_CLOUD, enabled),
   }),
+  soldOut: Object.freeze({
+    items: () => ipcRenderer.invoke(IpcChannel.SALE_ITEMS),
+    set: (productId, soldOut) => ipcRenderer.invoke(IpcChannel.SALE_SET, productId, soldOut),
+  }),
   incoming: Object.freeze({
     list: () => ipcRenderer.invoke(IpcChannel.INCOMING_LIST),
     accept: (id) => ipcRenderer.invoke(IpcChannel.INCOMING_ACCEPT, id),
     reject: (id, reason) => ipcRenderer.invoke(IpcChannel.INCOMING_REJECT, id, reason),
+    setAutoWaiter: (on) => ipcRenderer.invoke(IpcChannel.INCOMING_AUTO, on),
   }),
   attendance: Object.freeze({
     status: () => ipcRenderer.invoke(IpcChannel.ATTENDANCE_STATUS),
@@ -112,7 +117,7 @@ const bridge: DineflowBridge = {
   printer: Object.freeze({
     get: () => ipcRenderer.invoke(IpcChannel.PRINTER_GET),
     set: (config) => ipcRenderer.invoke(IpcChannel.PRINTER_SET, config),
-    test: () => ipcRenderer.invoke(IpcChannel.PRINTER_TEST),
+    test: (station) => ipcRenderer.invoke(IpcChannel.PRINTER_TEST, station),
     listSystem: () => ipcRenderer.invoke(IpcChannel.PRINTER_LIST_SYSTEM),
   }),
 };

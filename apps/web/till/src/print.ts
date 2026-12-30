@@ -13,6 +13,7 @@ export function printPage(html: string): Promise<void> {
 }
 
 async function printNow(html: string): Promise<void> {
+  if (window.dineflowDevice) throw new Error('Choose the printer again in Till settings');
   if (typeof window.print !== 'function') throw new Error('This browser cannot print');
   const doc = new DOMParser().parseFromString(html, 'text/html');
   const css = doc.querySelector('style')?.textContent ?? '';

@@ -12,6 +12,7 @@ import { PrinterSettings } from './PrinterSettings';
 import { CustomerDisplaySettings } from './CustomerDisplaySettings';
 import { HubSettings } from './HubSettings';
 import { IncomingOrders } from './IncomingOrders';
+import { SoldOut } from './SoldOut';
 
 const BLOCK_TEXT: Record<SellBlock, string> = {
   NOT_PAIRED: 'This till is not paired.',
@@ -133,11 +134,13 @@ export function HomeScreen({ state }: { state: PosState }) {
               </span>
               <IncomingOrders
                 canTake={session.permissions.includes('order.take')}
+                canManage={session.permissions.includes('settings.manage')}
                 onTaken={(receiptNo) => {
                   setOrdersTaken((n) => n + 1);
                   setMessage(`Order ${receiptNo} made and sent to the kitchen. Find it under open orders.`);
                 }}
               />
+              <SoldOut canChange={session.permissions.includes('order.take')} online={state.online} onChanged={() => void refresh()} />
             </div>
           ) : (
             <div className="rounded-2xl bg-amber-50 p-5 text-amber-900">
