@@ -6,6 +6,7 @@ import type { TillVoucherAnswer } from '@dineflow/shared-types';
 
 /** A voucher check as the Pay screen shows it. */
 export type VoucherCheckResult = (TillVoucherAnswer & { mode: 'ONLINE' | 'OFFLINE' }) | { ok: false; reason: 'ERROR'; message: string; voucher: null; overridable: false; mode: 'OFFLINE' };
+import type { CustomerDisplayConfig, CustomerDisplayStage, CustomerDisplayStatus } from './customer-display.js';
 import type { PrinterConfig } from './printer.js';
 import type { GiftVoucherSaleStatus, GiftVoucherVoidResult, LocalVoucherSale, SellGiftVoucherResult, SellVoucherInput } from './voucher-sales.js';
 import type { CustomerRecord, CustomerSummary } from '@dineflow/shared-types';
@@ -82,6 +83,10 @@ export const IpcChannel = {
   TABLES_BOOKINGS: 'pos:tables-bookings',
   KITCHEN_PRINTER_SET: 'pos:kitchen-printer-set',
   KITCHEN_OPEN_WINDOW: 'pos:kitchen-open-window',
+  CUSTOMER_DISPLAY_SHOW: 'pos:customer-display-show',
+  CUSTOMER_DISPLAY_STATUS: 'pos:customer-display-status',
+  CUSTOMER_DISPLAY_SET: 'pos:customer-display-set',
+  CUSTOMER_DISPLAY_PREVIEW: 'pos:customer-display-preview',
   INVOICE_REQUEST: 'pos:invoice-request',
   INVOICE_ISSUE: 'pos:invoice-issue',
   INVOICE_DOCUMENTS: 'pos:invoice-documents',
@@ -397,6 +402,16 @@ export interface DineflowBridge {
     stations(): Promise<{ code: string; name: string; targetMinutes: number }[]>;
     setPrinter(station: string, config: PrinterConfig): Promise<ActionResult>;
     openWindow(): Promise<void>;
+  };
+  /** The screen facing the customer on a second monitor. */
+  customerDisplay: {
+    /** The order now on the till's screen (null = none). The main process decides what the customer may see of it. */
+    show(orderId: string | null, stage: CustomerDisplayStage): Promise<void>;
+    status(): Promise<CustomerDisplayStatus>;
+    /** Managers with settings rights. */
+    set(config: CustomerDisplayConfig): Promise<ActionResult>;
+    /** Opens the same screen in an ordinary window, to try it with one monitor. */
+    preview(): Promise<void>;
   };
   printer: {
     get(): Promise<PrinterConfig>;

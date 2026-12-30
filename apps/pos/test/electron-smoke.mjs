@@ -330,7 +330,7 @@ try {
     bridge: Object.keys(window.dineflow).sort().join(','),
   }));
   check(exposure.require === 'undefined' && exposure.process === 'undefined', 'No Node.js in the screens');
-  check(exposure.bridge === 'attendance,backupNow,checkIn,customers,getMenu,getState,giftVouchers,hub,incoming,kitchen,listBackups,listStaff,orders,pair,payments,printer,pullMenu,restoreBackup,shifts,signIn,signOut,updates', 'Only the POS bridge is exposed');
+  check(exposure.bridge === 'attendance,backupNow,checkIn,customerDisplay,customers,getMenu,getState,giftVouchers,hub,incoming,kitchen,listBackups,listStaff,orders,pair,payments,printer,pullMenu,restoreBackup,shifts,signIn,signOut,updates', 'Only the POS bridge is exposed');
   const prefs = await app.evaluate(({ BrowserWindow }) => {
     const p = BrowserWindow.getAllWindows()[0].webContents.getLastWebPreferences();
     return {
@@ -459,8 +459,19 @@ try {
   await page.getByRole('dialog', { name: 'Shift' }).getByRole('button', { name: 'Close', exact: true }).click();
   check(true, 'Shift opened with a LKR 5,000.00 float');
   await page.getByTestId('open-order').filter({ hasText: 'T1-000001' }).click();
+  // The customer display, in its preview window (a build machine has one monitor).
+  const customerOpened = app.waitForEvent('window', { timeout: 60_000 });
+  await page.evaluate(() => window.dineflow.customerDisplay.preview());
+  const customer = await customerOpened;
+  const customerShows = (kind, text) => customer.locator(`[data-kind="${kind}"]`).getByText(text).first().waitFor();
+  await customerShows('ORDER', 'Biryani');
+  await customer.getByTestId('customer-amount').getByText('3,900.00').waitFor();
+  const customerCan = await customer.evaluate(() => ({ till: typeof window.dineflow, api: Object.keys(window.dineflowCustomer).sort().join(','), text: document.body.innerText }));
+  check(customerCan.till === 'undefined' && customerCan.api === 'getView,onView', 'Customer display shows the order and cannot call the till');
+  check(!customerCan.text.includes('Saman'), 'Customer display does not show the customer’s name');
   await page.getByRole('button', { name: 'Pay', exact: true }).click();
   await page.getByTestId('due').getByText('LKR 3,900.00').waitFor();
+  await customerShows('PAYING', 'To pay');
   // Stage 10: the customer asks for a VAT tax invoice. The till checks the TIN and saves the request with the order.
   await page.getByRole('button', { name: 'Tax invoice', exact: true }).click();
   await page.getByLabel('Customer TIN').fill('12345');
@@ -476,6 +487,9 @@ try {
   await page.getByRole('button', { name: 'Take cash' }).click();
   await page.getByTestId('change').getByText('LKR 1,100.00').waitFor();
   check(true, 'Cash payment: change LKR 1,100.00 shown');
+  await customerShows('PAID', 'Thank you!');
+  await customer.getByTestId('customer-amount').getByText('1,100.00').waitFor();
+  check(true, 'Customer display shows the change and thanks the customer');
   await page.getByTestId('invoice-status').getByText('Tax invoice 26DEC_BR1_00001 issued by DineFlow Cloud').waitFor();
   const invoice = (await waitFor(() => printed[0])) ?? '';
   check(invoice.includes('TAX INVOICE') && invoice.includes('26DEC_BR1_00001') && invoice.includes('TIN 987654321'), 'The tax invoice the cloud issued was printed instead of a receipt');
@@ -487,6 +501,9 @@ try {
   const receipt = (await waitFor(() => printed.find((p) => p.includes('RECEIPT T1-000001')))) ?? '';
   check(receipt.includes('TOTAL LKR (incl. VAT)') && receipt.includes('This is not a tax invoice.'), 'Receipt printed on the network printer, marked not a tax invoice');
   await page.getByRole('button', { name: 'Next order' }).click();
+  await customerShows('IDLE', 'Lanka Bites');
+  await customer.close();
+  check(true, 'Customer display goes back to the welcome screen');
 
   // 50 more orders through the app's own bridge, then the app is killed without warning.
   const taken = await page.evaluate(async () => {

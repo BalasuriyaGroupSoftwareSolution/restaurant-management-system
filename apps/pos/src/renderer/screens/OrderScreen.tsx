@@ -123,6 +123,16 @@ export function OrderScreen({ menuVersion, online, cardProvider }: { menuVersion
     return () => window.removeEventListener('keydown', onKey);
   }, [dialogOpen]);
 
+  // The customer's screen follows the order here; it goes back to "Welcome" between orders and when this page closes.
+  const shownOrder = paid?.order ?? order;
+  const shownId = shownOrder?.id ?? null;
+  const shownVersion = shownOrder?.version ?? 0;
+  const stage = paid ? 'PAID' : paying ? 'PAYING' : 'ORDER';
+  useEffect(() => {
+    void window.dineflow.customerDisplay.show(shownId, stage);
+  }, [shownId, shownVersion, stage]);
+  useEffect(() => () => void window.dineflow.customerDisplay.show(null, 'ORDER'), []);
+
   // The saved customer on the order on screen, for the cart chip and the customer dialog.
   const customerId = order?.customerId ?? null;
   useEffect(() => {

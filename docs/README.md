@@ -12,6 +12,7 @@
 | Customers, groups, promotions, coupons and loyalty points: user guide | [`docs/customers-and-promotions-guide.md`](customers-and-promotions-guide.md) |
 | Customers and promotions: design and plan | [`docs/customer-intelligence-and-promotions.md`](customer-intelligence-and-promotions.md) |
 | Menu photos and the photo till screen | [`docs/menu-photos-and-smart-till.md`](menu-photos-and-smart-till.md) |
+| Customer display: the second monitor facing the customer | [`docs/customer-display.md`](customer-display.md) |
 | Web app | [`apps/web/README.md`](../apps/web/README.md) |
 
 Architecture decisions are recorded here as `docs/decisions/NNNN-title.md` from Stage 2 onwards.

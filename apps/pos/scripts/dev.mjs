@@ -17,6 +17,7 @@ const buildMain = () =>
     [
       ['src/main/main.ts', 'dist/main/main.cjs'],
       ['src/preload/preload.ts', 'dist/main/preload.cjs'],
+      ['src/preload/customer-preload.ts', 'dist/main/customer-preload.cjs'],
     ].map(([entry, outfile]) =>
       build({
         entryPoints: [entry],

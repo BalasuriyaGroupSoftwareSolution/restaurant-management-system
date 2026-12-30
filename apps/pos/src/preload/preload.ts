@@ -103,6 +103,12 @@ const bridge: DineflowBridge = {
     setPrinter: (station, config) => ipcRenderer.invoke(IpcChannel.KITCHEN_PRINTER_SET, station, config),
     openWindow: () => ipcRenderer.invoke(IpcChannel.KITCHEN_OPEN_WINDOW),
   }),
+  customerDisplay: Object.freeze({
+    show: (orderId, stage) => ipcRenderer.invoke(IpcChannel.CUSTOMER_DISPLAY_SHOW, orderId, stage),
+    status: () => ipcRenderer.invoke(IpcChannel.CUSTOMER_DISPLAY_STATUS),
+    set: (config) => ipcRenderer.invoke(IpcChannel.CUSTOMER_DISPLAY_SET, config),
+    preview: () => ipcRenderer.invoke(IpcChannel.CUSTOMER_DISPLAY_PREVIEW),
+  }),
   printer: Object.freeze({
     get: () => ipcRenderer.invoke(IpcChannel.PRINTER_GET),
     set: (config) => ipcRenderer.invoke(IpcChannel.PRINTER_SET, config),

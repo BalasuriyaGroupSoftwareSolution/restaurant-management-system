@@ -1,5 +1,6 @@
 import type { IpcMain, IpcMainInvokeEvent } from 'electron';
 import { IpcChannel } from '../shared/ipc-contract.js';
+import { CUSTOMER_VIEW_GET, type CustomerDisplayStatus, type CustomerView } from '../shared/customer-display.js';
 import { isTrustedSender } from './security.js';
 import type { PayOutcome, PosService } from './pos/pos-service.js';
 import { OrderError } from './pos/order-service.js';
@@ -157,12 +158,21 @@ function text(value: unknown, max: number): string {
   return value;
 }
 
+/** The customer display window, as the screens may use it (see customer-display.ts). */
+export interface CustomerDisplayPort {
+  show(view: CustomerView): void;
+  current(): CustomerView;
+  status(): CustomerDisplayStatus;
+  place(): void;
+  openPreview(): void;
+}
+
 /**
  * Registers every channel the screens may call. Each handler checks who is
  * calling and what it was given; nothing is passed to the database or the
  * file system without that check.
  */
-export function registerIpc(ipcMain: IpcMain, pos: () => PosService, appUrl: () => string, listSystemPrinters: () => Promise<string[]> = () => Promise.resolve([]), openKitchenWindow: () => void = () => undefined): void {
+export function registerIpc(ipcMain: IpcMain, pos: () => PosService, appUrl: () => string, listSystemPrinters: () => Promise<string[]> = () => Promise.resolve([]), openKitchenWindow: () => void = () => undefined, customerDisplay?: CustomerDisplayPort): void {
   /** After a change that may create kitchen tickets: print them, and say so if that failed. */
   const withTickets = async (work: () => PosOrder | Promise<PosOrder>): Promise<OrderResult> => {
     const result = await orderAction(work);
@@ -170,7 +180,7 @@ export function registerIpc(ipcMain: IpcMain, pos: () => PosService, appUrl: () 
     const printed = await pos().printKitchenTickets(result.order.id);
     return printed.ok ? result : { ...result, notice: printed.message };
   };
-  const handle = (channel: IpcChannel, handler: (...args: unknown[]) => unknown) => {
+  const handle = (channel: IpcChannel | typeof CUSTOMER_VIEW_GET, handler: (...args: unknown[]) => unknown) => {
     ipcMain.handle(channel, (event: IpcMainInvokeEvent, ...args: unknown[]) => {
       const frame = event.senderFrame;
       if (!frame || !isTrustedSender(frame.url, frame.parent === null, appUrl())) {
@@ -381,6 +391,20 @@ export function registerIpc(ipcMain: IpcMain, pos: () => PosService, appUrl: () 
   handle(IpcChannel.TABLES_BOOKINGS, () => pos().reservations());
   handle(IpcChannel.KITCHEN_PRINTER_SET, (station, config) => pos().setKitchenPrinter(text(station, 40), obj(config)));
   handle(IpcChannel.KITCHEN_OPEN_WINDOW, () => openKitchenWindow());
+  handle(IpcChannel.CUSTOMER_DISPLAY_SHOW, (orderId, stage) => {
+    if (stage !== 'ORDER' && stage !== 'PAYING' && stage !== 'PAID') throw new Error('Invalid input');
+    customerDisplay?.show(pos().customerView(orderId === null ? null : id(orderId), stage));
+  });
+  if (customerDisplay) {
+    handle(CUSTOMER_VIEW_GET, () => customerDisplay.current());
+    handle(IpcChannel.CUSTOMER_DISPLAY_STATUS, () => customerDisplay.status());
+    handle(IpcChannel.CUSTOMER_DISPLAY_SET, (config) => {
+      const result = pos().setCustomerDisplay(config);
+      if (result.ok) customerDisplay.place();
+      return result;
+    });
+    handle(IpcChannel.CUSTOMER_DISPLAY_PREVIEW, () => customerDisplay.openPreview());
+  }
   handle(IpcChannel.LIST_BACKUPS, () => pos().listBackups());
   handle(IpcChannel.RESTORE_BACKUP, (file) => {
     if (!pos().pin.can('settings.manage')) {

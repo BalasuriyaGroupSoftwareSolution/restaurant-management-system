@@ -17,6 +17,7 @@ const common = {
 const entries = [
   { ...common, entryPoints: ['src/main/main.ts'], outfile: 'dist/main/main.cjs' },
   { ...common, entryPoints: ['src/preload/preload.ts'], outfile: 'dist/main/preload.cjs' },
+  { ...common, entryPoints: ['src/preload/customer-preload.ts'], outfile: 'dist/main/customer-preload.cjs' },
 ];
 
 if (watch) {

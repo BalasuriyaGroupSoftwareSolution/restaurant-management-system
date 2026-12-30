@@ -5,6 +5,7 @@ import { MENU_PULL_INTERVAL_MS, OUTBOX_PUSH_INTERVAL_MS } from '@dineflow/shared
 import { KeyStore } from './secrets.js';
 import { PosService } from './pos/pos-service.js';
 import { registerIpc } from './ipc.js';
+import { CustomerDisplay } from './customer-display.js';
 import { checkInstallerPublisher } from './cloud/installer-signature.js';
 import { UpdateNotifier } from './cloud/update-notifier.js';
 import { MENU_IMAGE_SCHEME, MenuImageCache, useMenuImageCache } from './cloud/menu-images.js';
@@ -207,14 +208,24 @@ void app.whenReady().then(() => {
     app.exit(1);
     return;
   }
+  const customerDisplay = new CustomerDisplay({
+    url: appUrl,
+    preload: join(__dirname, 'customer-preload.cjs'),
+    devTools: !app.isPackaged,
+    tillWindow: () => win,
+    config: () => pos!.customerDisplayConfig(),
+    idleView: () => pos!.customerView(null, 'ORDER'),
+  });
   registerIpc(
     ipcMain,
     () => pos!,
     () => appUrl,
     async () => (win ? (await win.webContents.getPrintersAsync()).map((p) => p.name) : []),
     openKitchenWindow,
+    customerDisplay,
   );
   win = createWindow();
+  customerDisplay.start();
 
   void pos.checkIn();
   setInterval(() => void pos?.checkIn(), CHECK_IN_EVERY_MS);

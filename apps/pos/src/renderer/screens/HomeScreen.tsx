@@ -9,6 +9,7 @@ import { OrderScreen } from './OrderScreen';
 import { ShiftPanel } from './ShiftPanel';
 import { KitchenScreen } from './KitchenScreen';
 import { PrinterSettings } from './PrinterSettings';
+import { CustomerDisplaySettings } from './CustomerDisplaySettings';
 import { HubSettings } from './HubSettings';
 import { IncomingOrders } from './IncomingOrders';
 
@@ -289,6 +290,7 @@ function TillSettings({
         </div>
       </section>
       {canManage && <PrinterSettings />}
+      {canManage && <CustomerDisplaySettings />}
       {canManage && <HubSettings />}
       <section className="df-card p-6">
         <h3 className="mb-3 text-lg font-bold">Backups on this till</h3>

@@ -9,6 +9,8 @@ import { isNewerVersion, PosUpdater } from '../cloud/pos-updater.js';
 import { decideAutoInstall, hourIn, nextPostponeUntil, type InstallAttempt } from '../cloud/update-policy.js';
 import type { KeyStore } from '../secrets.js';
 import { TerminalStore } from './terminal-store.js';
+import { CUSTOMER_DISPLAY_OFF, customerView, validCustomerDisplayConfig } from './customer-view.js';
+import type { CustomerDisplayConfig, CustomerDisplayStage, CustomerView } from '../../shared/customer-display.js';
 import { PinAuth } from './pin-auth.js';
 import { saveStaffSnapshot } from './staff-sync.js';
 import { BackupService } from './backup.js';
@@ -453,6 +455,40 @@ export class PosService {
     } catch (error) {
       return { ok: false, message: describe(error) };
     }
+  }
+
+  /** The screen facing the customer (second monitor). Off until a manager turns it on. */
+  customerDisplayConfig(): CustomerDisplayConfig {
+    const raw = getMeta(this.db, 'customer_display');
+    return raw ? (JSON.parse(raw) as CustomerDisplayConfig) : CUSTOMER_DISPLAY_OFF;
+  }
+
+  setCustomerDisplay(input: unknown): ActionResult {
+    if (!this.auth.can('settings.manage')) return { ok: false, message: 'Only a manager with settings permission can change the customer display' };
+    try {
+      const config = validCustomerDisplayConfig(input);
+      setMeta(this.db, 'customer_display', JSON.stringify(config));
+      audit(this.db, 'customer_display.changed', this.auth.current()?.staffId ?? null, config);
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, message: describe(error) };
+    }
+  }
+
+  /** What the customer may see of the order on the till (null = welcome screen). */
+  customerView(orderId: string | null, stage: CustomerDisplayStage): CustomerView {
+    const settings = this.menus.settings();
+    let order: PosOrder | null = null;
+    try {
+      order = orderId === null ? null : this.orders.get(orderId);
+    } catch (error) {
+      if (!(error instanceof OrderError)) throw error;
+    }
+    return customerView(order, stage, {
+      businessName: settings?.receiptHeader?.businessName ?? null,
+      branchName: settings?.receiptHeader?.branchName ?? null,
+      currencyCode: settings?.currencyCode ?? '',
+    });
   }
 
   async testPrint(): Promise<ActionResult> {
