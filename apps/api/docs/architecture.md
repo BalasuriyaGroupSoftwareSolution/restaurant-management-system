@@ -70,7 +70,7 @@ api/
 | **Email Verification** | ✅ Production Ready | Out-of-band email tokens with 24h expiration, single-use activation, and DNS MX domain checking. |
 | **Password Management** | ✅ Production Ready | 15m reset tokens with version bumping (`resetTokenVersion`) and global session termination across all devices. |
 | **Structured Logging** | ✅ Production Ready | Winston-based `AppLogger` supporting colored console in dev and structured JSON output in production (`STDOUT_IN_JSON`). |
-| **Test Suite** | ✅ 100% Passing | 22 test suites with 73 unit tests passing cleanly in Vitest (hermetic DNS mocking, using `@balasuriya-software.com`). |
+| **Test Suite** | See `docs/testing.md` | Unit tests with Vitest, end-to-end tests against PostgreSQL. |
 
 ---
 

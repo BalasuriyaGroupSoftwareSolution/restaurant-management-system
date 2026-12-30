@@ -1,7 +1,7 @@
 {
   "name": "@dineflow/pos",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.0.0",
   "type": "module",
   "description": "DineFlow POS for Windows: works offline, syncs with DineFlow Cloud.",
   "author": "Balasuriya Group Software Solutions",

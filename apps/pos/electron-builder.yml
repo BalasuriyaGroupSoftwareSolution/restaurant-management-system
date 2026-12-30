@@ -1,6 +1,6 @@
 # Windows installer for the DineFlow POS (Stage 4; finished in Stage 12).
 # Build on Windows:  pnpm --filter @dineflow/pos dist:win   -> apps/pos/release/
-# or on GitHub: Actions, "Release POS installer" (see docs/release.md).
+# or on GitHub: Actions, "Release POS installer" (see docs/releases.md).
 appId: lk.balasuriyagroup.dineflow.pos
 productName: DineFlow POS
 copyright: Copyright © Balasuriya Group Software Solutions
@@ -44,7 +44,7 @@ nsis:
   # till update itself silently: a per-machine install needs a Windows admin (UAC)
   # prompt for every update, which nobody is there to click at 3 am.
   # Tills that were installed per-machine before must be uninstalled and
-  # reinstalled once (see docs/pos-auto-update.md). Till data is kept.
+  # reinstalled once (see docs/guides/pos-auto-update.md). Till data is kept.
   oneClick: true
   perMachine: false
   runAfterFinish: true

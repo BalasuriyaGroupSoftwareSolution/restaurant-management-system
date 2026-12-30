@@ -95,4 +95,4 @@ jobs:
           $files = Get-ChildItem apps/pos/release/*.exe, apps/pos/release/*.exe.sha256, apps/pos/release/*.exe.blockmap, apps/pos/release/latest.yml -ErrorAction SilentlyContinue
           gh release create "${{ github.ref_name }}" $files.FullName `
             --draft --title "DineFlow POS ${{ github.ref_name }}" `
-            --notes "Windows installer for DineFlow POS. Publish the release, then register its download URL and SHA-512 in Platform > POS updates so tills auto-update. See docs/release.md."
+            --notes "Windows installer for DineFlow POS. Publish the release, then register its download URL and SHA-512 in Platform > POS updates so tills auto-update. See docs/releases.md."

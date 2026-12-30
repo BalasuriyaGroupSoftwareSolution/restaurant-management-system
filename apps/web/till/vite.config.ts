@@ -6,9 +6,9 @@ import { defineConfig, type Plugin } from 'vite';
 import { windowsTillInBrowser } from './till-plugin.ts';
 
 const here = import.meta.dirname;
-// e.g. 0.1.0-web.2612301845 (UTC build time): shown on the Tills page like a Windows till's version.
+// e.g. 1.0.0-web.2612301845 (UTC build time): shown on the Tills page like a Windows till's version.
 const built = new Date().toISOString().replace(/\D/g, '').slice(2, 12);
-const version = process.env.TILL_VERSION ?? `0.1.0-web.${built}`;
+const version = process.env.TILL_VERSION ?? `1.0.0-web.${built}`;
 
 /** Writes the service worker with the list of this build's files. */
 function offline(): Plugin {

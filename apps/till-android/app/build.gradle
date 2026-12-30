@@ -6,7 +6,7 @@ plugins {
 def appVersionCode = 1
 def appVersionName = '0.1.0'
 
-// The release key is made once and kept outside git (docs/android-till.md). In CI it comes from secrets.
+// The release key is made once and kept outside git (docs/guides/android-till.md). In CI it comes from secrets.
 def keyFile = System.getenv('DINEFLOW_KEYSTORE')
 
 android {

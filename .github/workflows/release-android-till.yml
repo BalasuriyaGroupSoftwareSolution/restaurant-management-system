@@ -1,6 +1,6 @@
 name: Release Android till app
 
-# Builds the APK of the DineFlow till app for Android (docs/android-till.md).
+# Builds the APK of the DineFlow till app for Android (docs/guides/android-till.md).
 # Run by hand: Actions > "Release Android till app" > Run workflow. The APK is
 # attached to the run (kept 30 days). Every pull request that touches the app also
 # tests and builds it, without signing.
@@ -43,7 +43,7 @@ jobs:
           DINEFLOW_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           TILL_ADDRESS: ${{ inputs.till_address }}
         run: |
-          if [ -z "$KEY" ]; then echo '::error::Add the secret ANDROID_KEYSTORE_BASE64 first (docs/android-till.md)'; exit 1; fi
+          if [ -z "$KEY" ]; then echo '::error::Add the secret ANDROID_KEYSTORE_BASE64 first (docs/guides/android-till.md)'; exit 1; fi
           export DINEFLOW_KEYSTORE="$RUNNER_TEMP/release.keystore"
           echo "$KEY" | base64 -d > "$DINEFLOW_KEYSTORE"
           ./gradlew assembleRelease "-PtillAddress=$TILL_ADDRESS"

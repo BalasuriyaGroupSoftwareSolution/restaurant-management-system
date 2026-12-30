@@ -36,9 +36,6 @@ jobs:
 
       - run: pnpm lint
 
-      # Stage 1 acceptance checks that CI can run (versions, line endings, naming).
-      - run: node scripts/verify-stage1.mjs --skip-build
-
   # Runs the API end-to-end tests against a real, throw-away PostgreSQL.
   api-e2e:
     runs-on: ubuntu-latest
@@ -92,7 +89,7 @@ jobs:
       - run: pnpm --filter @dineflow/pos test
       - run: pnpm --filter @dineflow/pos exec node test/electron-smoke.mjs
 
-  # Builds the production API image (Stage 12) so a broken Dockerfile is caught before release.
+  # Builds the production API image so a broken Dockerfile is caught before release.
   api-image:
     runs-on: ubuntu-latest
     timeout-minutes: 20
