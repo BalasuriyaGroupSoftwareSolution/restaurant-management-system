@@ -9,6 +9,8 @@ import { KioskPage } from '../Ordering/KioskPage';
 import { WaiterPage } from '../Ordering/WaiterPage';
 import { FeedbackFormPage } from '../Feedback/FeedbackFormPage';
 import { UnsubscribePage } from '../Unsubscribe/UnsubscribePage';
+import { PolicyPage } from '../Legal/PolicyPage';
+import { PRIVACY, REFUNDS, TERMS } from '../Legal/policies';
 import { portalHref } from '../portal-link';
 import { WEBSITE_ROUTES } from './definitions/website-routes.def';
 
@@ -49,6 +51,9 @@ export function WebsiteRoutes() {
       <Route path={WEBSITE_ROUTES.WAITER} element={<WaiterPage />} />
       <Route path={WEBSITE_ROUTES.FEEDBACK} element={<FeedbackFormPage />} />
       <Route path={WEBSITE_ROUTES.UNSUBSCRIBE} element={<UnsubscribePage />} />
+      <Route path={WEBSITE_ROUTES.TERMS} element={<PolicyPage policy={TERMS} />} />
+      <Route path={WEBSITE_ROUTES.PRIVACY} element={<PolicyPage policy={PRIVACY} />} />
+      <Route path={WEBSITE_ROUTES.REFUNDS} element={<PolicyPage policy={REFUNDS} />} />
       {TO_PORTAL.map((p) => (
         <Route key={p} path={p} element={<ToPortal path={p} />} />
       ))}

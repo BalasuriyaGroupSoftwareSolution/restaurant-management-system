@@ -1,0 +1,33 @@
+@use '../../../Styles/variables' as *;
+
+.legal {
+  a {
+    color: $color-text;
+  }
+
+  max-width: 760px;
+  padding-top: 48px;
+  padding-bottom: 64px;
+  line-height: 1.65;
+
+  h1 {
+    margin: 0 0 4px;
+    font-size: 34px;
+  }
+  h2 {
+    margin: 32px 0 8px;
+    font-size: 19px;
+  }
+  p,
+  ul {
+    margin: 0 0 10px;
+  }
+  ul {
+    padding-left: 20px;
+  }
+  .legal-date {
+    margin-bottom: 20px;
+    color: $color-text-muted;
+    font-size: 14px;
+  }
+}
