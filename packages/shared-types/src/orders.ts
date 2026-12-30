@@ -413,3 +413,6 @@ export interface TillReservation {
   tableIds: string[];
   status: 'BOOKED' | 'SEATED';
 }
+
+/** How the void reason of a bill starts when its items were joined to another bill: it was not cancelled. */
+export const JOINED_REASON = 'Joined to';

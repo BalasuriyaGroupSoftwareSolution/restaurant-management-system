@@ -1,7 +1,7 @@
 import type { BranchMenu, TillFloorPlan, TillReservation } from '@dineflow/shared-types';
 import type { KitchenTicketStatus, PosShift } from '@dineflow/shared-types';
 import type { KitchenTicketView } from './kitchen.js';
-import type { AddLineInput, Approval, InvoiceRequestInput, LoyaltyStatus, NewOrderInput, OrderDiscountInput, OrderResult, OrderSummary, PayInput, PosOrder, VoucherPayInput } from './orders.js';
+import type { AddLineInput, Approval, InvoiceRequestInput, LoyaltyStatus, MoveItem, NewOrderInput, OrderDiscountInput, OrderResult, OrderSummary, PayInput, PosOrder, VoucherPayInput } from './orders.js';
 import type { TillVoucherAnswer } from '@dineflow/shared-types';
 
 /** A voucher check as the Pay screen shows it. */
@@ -51,6 +51,8 @@ export const IpcChannel = {
   PROMOTION_STATUS: 'pos:promotion-status',
   ORDER_SEND: 'pos:order-send',
   ORDER_VOID: 'pos:order-void',
+  ORDER_SPLIT: 'pos:order-split',
+  ORDER_JOIN: 'pos:order-join',
   PAY: 'pos:pay',
   PAY_CHECK_CARD: 'pos:pay-check-card',
   VOUCHER_STATUS: 'pos:voucher-status',
@@ -371,6 +373,10 @@ export interface DineflowBridge {
     setOrderDiscount(orderId: string, discount: OrderDiscountInput, approval?: Approval): Promise<OrderResult>;
     sendToKitchen(orderId: string): Promise<OrderResult>;
     voidOrder(orderId: string, reason: string, approval?: Approval): Promise<OrderResult>;
+    /** Moves the chosen items to a new bill for the same table. Answers with this bill; the new one waits in the open orders. */
+    splitBill(orderId: string, items: MoveItem[]): Promise<OrderResult>;
+    /** Puts another open bill's items onto this one and closes the other. */
+    joinBill(orderId: string, otherOrderId: string): Promise<OrderResult>;
     /** Automatic promotions: take one off the order (discount rights or a manager's PIN), or put it back. */
     removePromotion(orderId: string, promotionId: string, approval?: Approval): Promise<OrderResult>;
     restorePromotion(orderId: string, promotionId: string): Promise<OrderResult>;

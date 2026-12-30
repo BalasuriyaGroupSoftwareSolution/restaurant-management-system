@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ComponentType } from 'react';
-import { Armchair, Bike, ChefHat, CreditCard, Gift, LayoutGrid, Minus, Pencil, Plus, Printer, ReceiptText, Search, ShoppingBag, Trash2, UserRound, X } from 'lucide-react';
+import { Armchair, Bike, ChefHat, CreditCard, Gift, LayoutGrid, Minus, Pencil, Plus, Printer, ReceiptText, Search, ShoppingBag, Split, Merge, Trash2, UserRound, X } from 'lucide-react';
 import { PromotionsPanel } from './PromotionsPanel';
 import { LoyaltyPanel } from './LoyaltyPanel';
 import { findVariant, type BranchMenu, type BranchMenuProduct, type BranchMenuVariant, type CustomerRecord, type TillFloorPlan, type TillReservation } from '@dineflow/shared-types';
@@ -8,6 +8,7 @@ import { formatMinor } from '@dineflow/tax-core';
 import type { InvoiceOutcome, PayResult, StaffTile } from '../../shared/ipc-contract';
 import { PayDialog } from './PayDialog';
 import { CustomerDialog } from './CustomerDialog';
+import { JoinBillDialog, SplitBillDialog } from './BillDialogs';
 import { Dialog, Notice, cn } from '../ui';
 import { matchProducts, parseQuickEntry } from '../quick-entry';
 import { popularProducts, recordSale } from '../popularity';
@@ -97,7 +98,8 @@ export function OrderScreen({ menuVersion, online, cardProvider, ordersTaken = 0
   const [bookings, setBookings] = useState<TillReservation[]>([]);
   const [showTables, setShowTables] = useState(false);
   const entry = useRef<HTMLInputElement>(null);
-  const dialogOpen = !!(details || picking || pending || paying || paid);
+  const [billDialog, setBillDialog] = useState<'SPLIT' | 'JOIN' | null>(null);
+  const dialogOpen = !!(billDialog || details || picking || pending || paying || paid);
 
   useEffect(() => {
     let live = true;
@@ -116,6 +118,12 @@ export function OrderScreen({ menuVersion, online, cardProvider, ordersTaken = 0
       live = false;
     };
   }, [tick, ordersTaken]);
+
+  // The order being started, until it is on screen: a quick second tap must go on it, not start another bill.
+  const starting = useRef<Promise<PosOrder | null> | null>(null);
+  useEffect(() => {
+    starting.current = null;
+  }, [order]);
 
   // A waiter's order can add to the bill on this screen.
   const orderId = order?.id ?? null;
@@ -199,15 +207,19 @@ export function OrderScreen({ menuVersion, online, cardProvider, ordersTaken = 0
     void startOrder(input);
   };
 
-  const startOrder = async (input: NewOrderInput): Promise<PosOrder | null> => {
-    const result = await window.dineflow.orders.create(input);
-    if (!result.ok) {
-      setMessage(result.message);
-      return null;
-    }
-    setOrder(result.order);
-    setTick((t) => t + 1);
-    return result.order;
+  const startOrder = (input: NewOrderInput): Promise<PosOrder | null> => {
+    const start = async () => {
+      const result = await window.dineflow.orders.create(input);
+      if (!result.ok) {
+        starting.current = null;
+        setMessage(result.message);
+        return null;
+      }
+      setOrder(result.order);
+      setTick((t) => t + 1);
+      return result.order;
+    };
+    return (starting.current = start());
   };
 
   /**
@@ -216,6 +228,9 @@ export function OrderScreen({ menuVersion, online, cardProvider, ordersTaken = 0
    * that one the details dialog opens first.
    */
   const withOrder = async (then: (o: PosOrder) => void) => {
+    // Not awaited when nothing is starting, or two taps would both get past this line.
+    const coming = starting.current && (await starting.current);
+    if (coming) return then(coming);
     if (isEditable(order)) return then(order);
     if (mode === 'DELIVERY')
       return setDetails({
@@ -421,6 +436,8 @@ export function OrderScreen({ menuVersion, online, cardProvider, ordersTaken = 0
             apply={apply}
             onPay={() => setPaying(true)}
             customer={customer}
+            onSplit={order.lines.reduce((n, l) => n + (l.voidedAt || l.rewardOf ? 0 : l.quantity), 0) > 1 ? () => setBillDialog('SPLIT') : null}
+            onJoin={open.some((x) => x.id !== order.id && x.channel === order.channel && x.lineCount > 0) ? () => setBillDialog('JOIN') : null}
             onDetails={() => setDetails({ input: detailsOf(order), orderId: order.id })}
             onCustomer={() => setChoosingCustomer(true)}
             onRemoveCustomer={() => void apply('Remove customer', () => window.dineflow.orders.updateDetails(order.id, { ...detailsOf(order), customerId: null, customerName: null, customerPhone: null }))}
@@ -515,6 +532,30 @@ export function OrderScreen({ menuVersion, online, cardProvider, ordersTaken = 0
           }}
         />
       )}
+      {billDialog === 'SPLIT' && isEditable(order) && (
+        <SplitBillDialog
+          order={order}
+          money={money}
+          onCancel={() => setBillDialog(null)}
+          onSplit={(items) => {
+            setBillDialog(null);
+            void apply('Split bill', () => window.dineflow.orders.splitBill(order.id, items));
+          }}
+        />
+      )}
+      {billDialog === 'JOIN' && isEditable(order) && (
+        <JoinBillDialog
+          order={order}
+          bills={open.filter((x) => x.id !== order.id && x.channel === order.channel && x.lineCount > 0)}
+          money={money}
+          who={orderWho}
+          onCancel={() => setBillDialog(null)}
+          onJoin={(otherId) => {
+            setBillDialog(null);
+            void apply('Join bills', () => window.dineflow.orders.joinBill(order.id, otherId));
+          }}
+        />
+      )}
       {paying && order && (
         <PayDialog
           order={order}
@@ -583,6 +624,8 @@ function Cart({
   money,
   apply,
   onPay,
+  onSplit,
+  onJoin,
   onDetails,
   onCustomer,
   onRemoveCustomer,
@@ -593,6 +636,9 @@ function Cart({
   money: (n: number) => string;
   apply: (title: string, run: (a?: Approval) => Promise<OrderResult>) => Promise<boolean>;
   onPay: () => void;
+  /** Null when there is nothing to split off, or no other bill to join. */
+  onSplit: (() => void) | null;
+  onJoin: (() => void) | null;
   onDetails: () => void;
   onCustomer: () => void;
   onRemoveCustomer: () => void;
@@ -632,6 +678,22 @@ function Cart({
             </button>
           )}
         </div>
+        {editable && (onSplit || onJoin) && (
+          <div className="flex gap-1">
+            {onSplit && (
+              <button type="button" className="flex items-center gap-1.5 rounded-lg px-1 py-1 text-xs font-semibold text-ink hover:bg-gray-100" onClick={onSplit}>
+                <Split size={14} />
+                Split bill
+              </button>
+            )}
+            {onJoin && (
+              <button type="button" className="flex items-center gap-1.5 rounded-lg px-1 py-1 text-xs font-semibold text-ink hover:bg-gray-100" onClick={onJoin}>
+                <Merge size={14} />
+                Join bills
+              </button>
+            )}
+          </div>
+        )}
         {customer ? (
           <div className="flex items-center gap-1 rounded-xl bg-amber-50 py-1 pr-1 pl-2" data-testid="cart-customer">
             <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left" onClick={onCustomer}>
@@ -773,7 +835,7 @@ function Cart({
             {order.payments.map((p) => (
               <li key={p.id} className="flex justify-between">
                 <span>
-                  {p.method === 'CASH' ? 'Cash' : p.method === 'CARD_TERMINAL' ? 'Card machine' : 'Card'} {p.status !== 'APPROVED' ? `(${p.status.toLowerCase()})` : ''}
+                  {p.method === 'CASH' ? 'Cash' : p.method === 'CARD_TERMINAL' ? 'Card machine' : p.method === 'VOUCHER' ? 'Voucher' : 'Card'} {p.status !== 'APPROVED' ? `(${p.status.toLowerCase()})` : ''}
                 </span>
                 <span>{money(p.amountMinor)}</span>
               </li>

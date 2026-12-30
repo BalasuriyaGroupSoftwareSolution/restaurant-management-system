@@ -269,6 +269,22 @@ export function registerIpc(ipcMain: IpcMain, pos: () => PosService, appUrl: () 
   handle(IpcChannel.PROMOTION_STATUS, () => pos().promotionStatus());
   handle(IpcChannel.ORDER_SEND, (orderId) => withTickets(() => pos().orders.sendToKitchen(id(orderId))));
   handle(IpcChannel.ORDER_VOID, (orderId, reason, appr) => withTickets(() => pos().orders.voidOrder(id(orderId), text(reason, 400), approval(appr))));
+  handle(IpcChannel.ORDER_SPLIT, async (orderId, items) => {
+    if (!Array.isArray(items) || items.length > 500) throw new Error('Invalid input');
+    let receiptNo = '';
+    const result = await orderAction(() => {
+      const split = pos().orders.splitBill(id(orderId), items.map((i) => {
+        const v = obj<{ lineId?: unknown; quantity?: unknown }>(i);
+        return { lineId: id(v.lineId), quantity: int(v.quantity) };
+      }));
+      receiptNo = split.created.receiptNo;
+      // A ticket the printer had not printed yet is now on two bills; print both parts.
+      void pos().printKitchenTickets(split.created.id);
+      return split.order;
+    });
+    return result.ok ? { ...result, notice: `New bill ${receiptNo} made. It is in the open orders.` } : result;
+  });
+  handle(IpcChannel.ORDER_JOIN, (orderId, otherId) => withTickets(() => pos().orders.joinBill(id(orderId), id(otherId))));
   handle(IpcChannel.PAY, (orderId, input) => payAction(() => pos().pay(id(orderId), payInput(input))));
   handle(IpcChannel.PAY_CHECK_CARD, (orderId) => orderAction(() => pos().orders.checkPendingCard(id(orderId))));
   handle(IpcChannel.VOUCHER_STATUS, () => pos().voucherStatus());

@@ -44,6 +44,12 @@ export interface Approval {
   pin: string;
 }
 
+/** One item (or some of its quantity) to move to a new bill. */
+export interface MoveItem {
+  lineId: string;
+  quantity: number;
+}
+
 export interface OrderSummary {
   id: string;
   receiptNo: string;

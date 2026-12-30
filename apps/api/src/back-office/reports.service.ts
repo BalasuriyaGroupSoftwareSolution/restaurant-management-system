@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { DataSource } from 'typeorm';
-import type { PaymentMethod } from '@dineflow/shared-types';
+import { JOINED_REASON, type PaymentMethod } from '@dineflow/shared-types';
 import { TenantEntity } from '../tenancy/entities/tenant.entity.js';
 import { BranchEntity } from '../tenancy/entities/branch.entity.js';
 import { assertBranchAccess } from '../tenancy/context/roles.js';
@@ -93,7 +93,7 @@ export class ReportsService {
       orders: {
         paid: paid.length,
         refunded: refunded.length,
-        voided: orders.filter((o) => o.status === 'VOIDED').length,
+        voided: orders.filter((o) => o.status === 'VOIDED' && !o.snapshot.voidReason?.startsWith(JOINED_REASON)).length,
         open: orders.filter((o) => o.status === 'OPEN' || o.status === 'SENT_TO_KITCHEN').length,
       },
       salesMinor: sum(paid, 'totalMinor'),

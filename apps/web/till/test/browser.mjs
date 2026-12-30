@@ -176,6 +176,25 @@ try {
     return JSON.stringify(orders).includes(receipt(4));
   });
 
+  await tap('Takeaway', true);
+  // Two very quick taps with no order on screen: one bill, not two.
+  await page.evaluate(() => {
+    for (const name of ['Chicken Kottu', 'Chicken Burger']) [...document.querySelectorAll('button')].find((b) => b.textContent.includes(name) && b.textContent.includes('LKR')).click();
+  });
+  await shows(receipt(5));
+  await page.getByRole('button', { name: 'Split bill' }).waitFor();
+  await tap('Split bill');
+  await tap('More Chicken Burger on the new bill');
+  await tap('Make new bill');
+  await shows(receipt(6));
+  await tap('Join bills');
+  await dialog().getByRole('button', { name: new RegExp(receipt(6)) }).click();
+  await dialog().getByRole('button', { name: 'Join bills' }).click();
+  await payCash('3000');
+  await shows(`Paid ${receipt(5)}`);
+  ok('a bill is split, joined again and paid in full', true);
+  await tap('Next order');
+
   await serve();
   const second = await browser.newPage();
   await second.goto(TILL);
@@ -185,8 +204,8 @@ try {
 
   await page.bringToFront();
   await tap('Shift', true);
-  await shows('LKR 6,200.00'); // 5,000 float + 1,800 - 1,800 + 1,200
-  await page.getByLabel('Amount').fill('6200');
+  await shows('LKR 9,200.00'); // 5,000 float + 1,800 - 1,800 + 1,200 + 3,000
+  await page.getByLabel('Amount').fill('9200');
   await tap('Close shift with this cash count');
   await shows('Shift closed');
   ok('the shift closes on the counted cash', true);

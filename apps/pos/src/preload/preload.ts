@@ -69,6 +69,8 @@ const bridge: DineflowBridge = {
     promotionStatus: () => ipcRenderer.invoke(IpcChannel.PROMOTION_STATUS),
     sendToKitchen: (orderId) => ipcRenderer.invoke(IpcChannel.ORDER_SEND, orderId),
     voidOrder: (orderId, reason, approval) => ipcRenderer.invoke(IpcChannel.ORDER_VOID, orderId, reason, approval),
+    splitBill: (orderId, items) => ipcRenderer.invoke(IpcChannel.ORDER_SPLIT, orderId, items),
+    joinBill: (orderId, otherOrderId) => ipcRenderer.invoke(IpcChannel.ORDER_JOIN, orderId, otherOrderId),
   }),
   payments: Object.freeze({
     pay: (orderId, input) => ipcRenderer.invoke(IpcChannel.PAY, orderId, input),
