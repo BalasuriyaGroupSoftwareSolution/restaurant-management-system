@@ -8,3 +8,5 @@
 .git
 apps/pos
 apps/web
+deploy/*.env
+deploy/*.crt

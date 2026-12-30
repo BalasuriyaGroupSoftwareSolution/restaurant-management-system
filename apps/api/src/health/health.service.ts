@@ -4,7 +4,7 @@ import {
   type HealthIndicatorResult,
   HealthIndicatorService,
 } from '@nestjs/terminus';
-import { HeadBucketCommand, S3Client } from '@aws-sdk/client-s3';
+import { ListObjectsV2Command, S3Client } from '@aws-sdk/client-s3';
 import type { Redis } from 'ioredis';
 import { ENV_KEYS } from '../config/env.keys.js';
 
@@ -31,7 +31,9 @@ export class HealthService {
     const indicator = this.healthIndicatorService.check('s3');
     try {
       await this.s3.send(
-        new HeadBucketCommand({
+        // Listing works with a key that may only use the objects of one bucket.
+        new ListObjectsV2Command({
+          MaxKeys: 1,
           Bucket: this.configService.getOrThrow<string>(
             ENV_KEYS.AWS_BUCKET_NAME,
           ),
