@@ -1,44 +1,36 @@
 # DineFlow
 
-Restaurant management SaaS by Balasuriya Group Software Solutions: a cloud dashboard
-and API, plus an offline-capable Windows POS.
+Restaurant software by Balasuriya Group Software Solutions: a cloud service with a back office and online ordering, and tills that keep selling with no internet.
 
-## Repository layout
+**Taking over the project?** Start with [docs/handover.md](docs/handover.md). All documents: [docs/README.md](docs/README.md).
 
 ```
 apps/
-  api/            NestJS API (PostgreSQL, Redis, S3 storage)       -> @dineflow/api
-  web/            Cloud dashboard and website (React + Vite)       -> @dineflow/web
-  pos/            Windows POS (Electron + React)                   -> added in Stage 4
-packages/
-  shared-types/   Types and constants shared by all apps           -> @dineflow/shared-types
-  validation/     Validation rules shared by API, dashboard, POS   -> @dineflow/validation
+  api/            Cloud API (NestJS, PostgreSQL, Redis, S3 storage)
+  web/            Back office and public website (React, Vite)
+  web/till/       Website till for tablets; runs the code of apps/pos in the browser
+  pos/            Windows till (Electron, React, encrypted SQLite)
+  till-android/   Android app around the website till: printers, cash drawer, second screen
+packages/         Code shared by the cloud and the tills: types, validation,
+                  tax (core and Sri Lanka), promotions, loyalty, vouchers
+deploy/           Puts everything on one server: setup.ps1, deploy.ps1
+docs/             Handover, set-up, operation, user manual, architecture
 ```
 
-The workspace is managed with **pnpm** workspaces and **Turborepo**.
-
-## First-time setup (Windows, PowerShell)
+## Quick start (Windows, PowerShell, Docker Desktop running)
 
 ```powershell
 npm install -g pnpm@12.26.0
 pnpm install
-pnpm build
-pnpm test
+copy apps\api\example.dev.env apps\api\.env
+copy apps\web\.env.example apps\web\.env
+pnpm dev:api      # window 1
+pnpm dev:web      # window 2: http://localhost:4000/_Pages/Portal/
 ```
 
-## Everyday commands
+Demo data, test sign-ins and the other commands: [docs/developer-setup.md](docs/developer-setup.md).
+Put it online: [docs/go-live.md](docs/go-live.md).
 
-| Command | What it does |
-| --- | --- |
-| `pnpm dev` | Runs the API and the web app together |
-| `pnpm dev:api` | Runs only the API (starts Docker services) |
-| `pnpm dev:web` | Runs only the web app |
-| `pnpm build` | Builds every package in dependency order |
-| `pnpm test` | Runs all unit tests |
-| `pnpm lint` / `pnpm typecheck` | Static checks |
-| `pnpm --filter @dineflow/api migration:generate src/database/migrations/<Name>` | Writes a migration from your entity changes (then add it to `migrations/index.ts`) |
-| `pnpm --filter @dineflow/api migration:run` | Applies pending migrations (the API also does this on start-up) |
-| `pnpm --filter @dineflow/api test:e2e` | API end-to-end tests against a throw-away database (needs `E2E_DATABASE=true`) |
-| `pnpm --filter @dineflow/api add <pkg>` | Adds a dependency to one app |
+DineFlow is not IRD-approved software. Tills print receipts; the cloud issues VAT tax invoices, which are filed with IRD by hand.
 
-See `apps/api/README.md` and `apps/web/README.md` for app-specific details.
+Proprietary. See [LICENSE](LICENSE).
