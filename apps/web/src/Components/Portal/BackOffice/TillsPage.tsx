@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { API_URL } from '../../../constants';
 import { dfApi } from '../../../API/dineflowApi';
 import { Ban, KeyRound, Monitor, Plus, ShieldAlert } from 'lucide-react';
+import { isWebsiteTill, TILL_PATH } from './till-link';
 import { useTenantBranch } from './useTenantBranch';
 import { Badge, Drawer, EmptyState, ErrorBanner, Field, PageHeader, Panel, RowMenu, type Tone } from '../UI/ui';
 import { ago, dayTime } from '../UI/format';
@@ -112,7 +113,7 @@ export const TillsPage = () => {
     <div className="ui-page">
       <PageHeader
         title="Tills"
-        description="The POS computers at this branch. Add a till, then type its one-time pairing code on the till."
+        description="The tills at this branch: Windows computers, and tablets that use the website till. Add a till, then type its one-time pairing code on it."
         actions={
           <button type="button" className="btn btn-primary" disabled={!branchId} onClick={() => setAdding(true)}>
             <Plus size={18} />
@@ -126,7 +127,7 @@ export const TillsPage = () => {
         <Panel
           testId="pairing-code"
           title={`Pair ${pairing.till}`}
-          description='On the till, open DineFlow POS and fill in "Set up this till".'
+          description='On the till, fill in "Set up this till".'
           actions={
             <button type="button" className="btn btn-outline btn-sm" onClick={() => setPairing(null)}>
               Done
@@ -135,8 +136,12 @@ export const TillsPage = () => {
         >
           <div role="status" className="tills-pairing">
             <div>
-              <span className="ui-sub">Cloud address</span>
+              <span className="ui-sub">Windows computer: open DineFlow POS, cloud address</span>
               <strong>{API_URL}</strong>
+            </div>
+            <div>
+              <span className="ui-sub">Tablet or any browser: open this address on it</span>
+              <strong data-testid="website-till">{`${window.location.origin}${TILL_PATH}`}</strong>
             </div>
             <div>
               <span className="ui-sub">Pairing code</span>
@@ -153,7 +158,7 @@ export const TillsPage = () => {
             <tr>
               <th>Till</th>
               <th>Status</th>
-              <th>Computer</th>
+              <th>Device</th>
               <th>App version</th>
               <th>Last seen</th>
               <th />
@@ -170,7 +175,10 @@ export const TillsPage = () => {
                   <Badge tone={STATUS_TONE[t.status]}>{STATUS_TEXT[t.status]}</Badge>
                 </td>
                 <td>{t.deviceLabel ?? <span className="muted">Not paired yet</span>}</td>
-                <td>{t.appVersion ? `v${t.appVersion}` : ''}</td>
+                <td>
+                  {t.appVersion ? `v${t.appVersion}` : ''}
+                  {isWebsiteTill(t.appVersion) && <span className="ui-sub">Website till</span>}
+                </td>
                 <td>
                   {t.lastSeenAt ? ago(t.lastSeenAt) : ''}
                   {t.lastSeenAt && <span className="ui-sub">{when(t.lastSeenAt)}</span>}
@@ -198,7 +206,7 @@ export const TillsPage = () => {
                   <EmptyState
                     icon={Monitor}
                     title="No tills at this branch yet"
-                    text="Add a till for each POS computer. You get a code to type on the till."
+                    text="Add one for each POS computer or tablet. You get a code to type on it."
                     action={
                       <button type="button" className="btn btn-primary" disabled={!branchId} onClick={() => setAdding(true)}>
                         Add till

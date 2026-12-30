@@ -4,6 +4,7 @@ import { API_URL } from '../../../constants';
 import { dfApi } from '../../../API/dineflowApi';
 import { dayTime, errorText, usePlatformMe } from './platform';
 import { PageHeader } from '../UI/ui';
+import { isWebsiteTill } from '../BackOffice/till-link';
 import '../Menu/Menu.scss';
 
 interface FleetTill {
@@ -295,7 +296,7 @@ export const PlatformUpdatesPage = () => {
           </thead>
           <tbody>
             {(data?.tills ?? []).map((t) => {
-              const outdated = data?.latestVersion && t.appVersion && t.appVersion !== data.latestVersion;
+              const outdated = data?.latestVersion && t.appVersion && !isWebsiteTill(t.appVersion) && t.appVersion !== data.latestVersion;
               const note = !outdated
                 ? null
                 : t.offeredLatest

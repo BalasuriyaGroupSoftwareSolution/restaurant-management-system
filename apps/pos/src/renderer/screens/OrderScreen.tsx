@@ -66,7 +66,13 @@ export const orderWho = (o: { tableLabel: string | null; customerName: string | 
  * Every change goes to the main process, which saves it (with its outbox
  * entry) before answering, so what is on screen is always what is on disk.
  */
-export function OrderScreen({ menuVersion, online, cardProvider }: { menuVersion: string | null; online: boolean; cardProvider: boolean }) {
+export function OrderScreen({ menuVersion, online, cardProvider, ordersTaken = 0 }: {
+  menuVersion: string | null;
+  online: boolean;
+  cardProvider: boolean;
+  /** Goes up when an online, kiosk or waiter order is taken, so the open orders list shows it at once. */
+  ordersTaken?: number;
+}) {
   const [menu, setMenu] = useState<BranchMenu | null>(null);
   const [categoryId, setCategoryId] = useState<string | null>(null);
   const [open, setOpen] = useState<OrderSummary[]>([]);
@@ -109,7 +115,7 @@ export function OrderScreen({ menuVersion, online, cardProvider }: { menuVersion
     return () => {
       live = false;
     };
-  }, [tick]);
+  }, [tick, ordersTaken]);
 
   // Typing anywhere on the screen (or a barcode scanner) goes into the quick entry box.
   useEffect(() => {
