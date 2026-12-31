@@ -24,7 +24,7 @@ import { EntitlementsService } from '../src/entitlements/entitlements.service.js
 import { VouchersModule } from '../src/vouchers/vouchers.module.js';
 import { VoucherReportsModule } from '../src/voucher-reports/voucher-reports.module.js';
 import type { UserEntity } from '../src/user-domain/user/entities/user.entity.js';
-import { as, createTestApp, makeUser, pairTerminal, runE2e, setUpTenant } from './e2e-helpers.js';
+import { as, createTestApp, makeUser, pairTerminal, runE2e, setUpTenant, shopDate } from './e2e-helpers.js';
 
 let seq = 0;
 const key = () => `vch-key-${process.pid}-${++seq}-${Math.random().toString(36).slice(2, 8)}`;
@@ -47,7 +47,7 @@ runE2e('Vouchers: campaigns, issuing and redemption (e2e)', () => {
   let meal: string;
   const api = () => request(app.getHttpServer());
   const db = () => app.get(DataSource);
-  const today = new Date().toISOString().slice(0, 10);
+  const today = shopDate();
 
   /** A paid takeaway order: one fried rice at LKR 1,350, paid with the vouchers and cash given. */
   const order = (n: number, o: { till?: string; status?: PosOrder['status']; version?: number; at?: string; vouchers?: { code: string; amountMinor: number; mode?: 'ONLINE' | 'OFFLINE'; reservationKey?: string | null }[]; coupon?: { code: string; promotionId: string } } = {}): PosOrder => {

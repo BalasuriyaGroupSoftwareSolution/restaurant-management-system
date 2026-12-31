@@ -8,8 +8,8 @@ import { TenantEntity } from '../tenancy/entities/tenant.entity.js';
 import { EntitlementsService } from '../entitlements/entitlements.service.js';
 import { CorporateAgreementEntity } from '../vouchers/entities/voucher.entities.js';
 import { CorporateService } from '../corporate/corporate.service.js';
+import { isLocalDate } from '../reservations/zoned-time.js';
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
 const n = (v: unknown) => Number(v ?? 0);
 
 /**
@@ -36,7 +36,7 @@ export class VoucherReportsService {
     const today = localMoment(new Date(), tz).date;
     const to = q.to ?? today;
     const from = q.from ?? `${to.slice(0, 7)}-01`;
-    if (!DATE.test(from) || !DATE.test(to) || to < from) throw new BadRequestException('Choose a period (from and to dates)');
+    if (!isLocalDate(from) || !isLocalDate(to) || to < from) throw new BadRequestException('Choose a period (from and to dates)');
     // Branch-limited staff only ever see their own branch.
     const branchId = ctx.branchId ?? q.branchId ?? null;
     const advanced = await this.entitlements.has(ctx.tenantId, FeatureKey.VOUCHER_ADVANCED_ANALYTICS);

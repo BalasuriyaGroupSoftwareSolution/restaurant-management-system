@@ -8,5 +8,9 @@ export default defineConfig({
     globals: true,
     environment: 'node',
     include: ['src/**/*.spec.ts'],
+    // Each till test makes a real encrypted database. GitHub's Windows machines
+    // are sometimes slow at that and went over the standard 5 seconds.
+    testTimeout: 30_000,
+    hookTimeout: 30_000,
   },
 });

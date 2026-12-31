@@ -17,7 +17,7 @@ import { PromotionsModule } from '../src/promotions/promotions.module.js';
 import { SyncModule } from '../src/sync/sync.module.js';
 import { CustomerIntelligenceService } from '../src/customers/customer-intelligence.service.js';
 import type { UserEntity } from '../src/user-domain/user/entities/user.entity.js';
-import { as, createTestApp, makeUser, pairTerminal, runE2e, setUpTenant } from './e2e-helpers.js';
+import { as, createTestApp, makeUser, pairTerminal, runE2e, setUpTenant, shopDate } from './e2e-helpers.js';
 
 let seq = 0;
 const key = () => `ci-key-${process.pid}-${++seq}-${Math.random().toString(36).slice(2, 8)}`;
@@ -233,8 +233,8 @@ runE2e('Customer figures and groups (e2e)', () => {
   it('suggests personal offers; a manager approves one into a promotion for that customer only', async () => {
     const intel = app.get(CustomerIntelligenceService);
     // Three recent paid rice orders and a birthday in 5 days.
-    const today = new Date().toISOString().slice(0, 10);
-    const birthday = new Date(Date.now() + 5 * DAY).toISOString().slice(5, 10);
+    const today = shopDate();
+    const birthday = shopDate(new Date(Date.now() + 5 * DAY)).slice(5);
     await api().patch(`/customers/${customerId}`).set(as(owner, tenantId)).send({ dateOfBirth: `1990-${birthday}` }).expect(200);
     await push(order(6, 8));
     await intel.refreshCustomers(tenantId, [customerId]);

@@ -155,9 +155,9 @@ runE2e('Promotions (e2e)', () => {
     const res = await api()
       .put(`/promotions/${soupId}`)
       .set(as(manager, tenantId))
-      .send({ ...freeSoup(), endsOn: '2026-12-31' })
+      .send({ ...freeSoup(), endsOn: '2099-12-31' })
       .expect(200);
-    expect(res.body).toMatchObject({ status: 'DRAFT', version: 2, endsOn: '2026-12-31' });
+    expect(res.body).toMatchObject({ status: 'DRAFT', version: 2, endsOn: '2099-12-31' });
     const view = await api().get(`/promotions/${soupId}`).set(as(manager, tenantId)).expect(200);
     expect(view.body.history[0]).toMatchObject({ action: 'promotion.updated', detail: { fields: ['endsOn'], version: 2, previousStatus: 'ACTIVE' } });
     await api().post(`/promotions/${soupId}/submit`).set(as(manager, tenantId)).expect(201);
