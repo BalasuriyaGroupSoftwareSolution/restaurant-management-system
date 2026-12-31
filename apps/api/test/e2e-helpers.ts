@@ -13,6 +13,7 @@ import { DataSource } from 'typeorm';
 import { TENANT_HEADER } from '@dineflow/shared-types';
 import { buildDataSourceOptions } from '../src/database/data-source.options.js';
 import { CryptoModule } from '../src/crypto/crypto.module.js';
+import { localDateOf } from '../src/reservations/zoned-time.js';
 import { UserEntity } from '../src/user-domain/user/entities/user.entity.js';
 import { IS_PUBLIC_KEY } from '../src/auth/decorators/public.decorator.js';
 
@@ -29,6 +30,9 @@ class TestAuthGuard implements CanActivate {
     return true;
   }
 }
+
+/** The day it is at the test restaurants (Sri Lanka), which is not the UTC day between 18:30 and midnight UTC. */
+export const shopDate = (at: Date = new Date()): string => localDateOf(at, 'Asia/Colombo');
 
 /** describe() that runs only when E2E_DATABASE=true (it needs a throw-away PostgreSQL). */
 export function runE2e(name: string, fn: () => void): void {

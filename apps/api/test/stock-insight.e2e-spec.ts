@@ -15,7 +15,7 @@ import { BackOfficeModule } from '../src/back-office/back-office.module.js';
 import { StockInsightModule } from '../src/stock-insight/stock-insight.module.js';
 import { EntitlementsService } from '../src/entitlements/entitlements.service.js';
 import type { UserEntity } from '../src/user-domain/user/entities/user.entity.js';
-import { addBranch, as, createTestApp, makeUser, pairTerminal, runE2e, setUpTenant } from './e2e-helpers.js';
+import { addBranch, as, createTestApp, makeUser, pairTerminal, runE2e, setUpTenant, shopDate } from './e2e-helpers.js';
 
 const DAY = '2026-12-04';
 
@@ -32,7 +32,7 @@ runE2e('Stock insight (e2e)', () => {
   let curry: string;
   let rice: string;
   let chicken: string;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = shopDate();
   const api = () => request(app.getHttpServer());
 
   beforeAll(async () => {
